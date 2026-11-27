@@ -83,10 +83,19 @@ dialog.overlay .edform input:not([type='checkbox']):not([type='radio']):not([typ
   min-height: 0;
   display: flex;
   flex-direction: column;
+  isolation: isolate;
+  border-radius: var(--r-card);
+}
+/* Fill and blur sit on a ::before: a blurred panel would drop the blur of its header and footer layers (nested glass). */
+.sb-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--card);
   -webkit-backdrop-filter: var(--card-blur);
   backdrop-filter: var(--card-blur);
-  border-radius: var(--r-card);
 }
 /* The scroller. It pads past the measured header and footer (--sb-head, --sb-foot), so rows start below the header. */
 .sb-body {

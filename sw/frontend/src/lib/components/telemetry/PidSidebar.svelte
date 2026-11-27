@@ -94,6 +94,9 @@
     background: none;
     border-radius: 0;
   }
+  .sb.bar :global(.sb-panel)::before {
+    display: none;
+  }
   .sb.bar :global(.sb-body) {
     padding-left: 0;
     padding-right: 0;
