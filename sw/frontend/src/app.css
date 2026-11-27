@@ -72,6 +72,7 @@
 	--var-ring: #6d7fb8;
 	--scrim: rgba(40, 22, 8, 0.42);
 	--shadow-float: 0 16px 44px rgba(80, 40, 10, 0.22);
+	--shadow-card: 0 4px 18px rgb(80 40 10 / 0.16);
 	--grid: rgba(60, 45, 30, 0.24);
 	--hair: rgba(60, 45, 30, 0.16);
 	--track: #7a7065;
@@ -118,6 +119,7 @@
 		--var-ring: #7f90cc;
 		--scrim: rgba(5, 2, 0, 0.45);
 		--shadow-float: 0 18px 50px rgba(0, 0, 0, 0.55);
+		--shadow-card: 0 6px 24px rgb(0 0 0 / 0.55);
 		--grid: rgba(255, 240, 225, 0.2);
 		--hair: rgba(255, 240, 225, 0.16);
 		--track: #8f857a;
@@ -164,6 +166,7 @@
 	--var-ring: #7f90cc;
 	--scrim: rgba(5, 2, 0, 0.45);
 	--shadow-float: 0 18px 50px rgba(0, 0, 0, 0.55);
+	--shadow-card: 0 6px 24px rgb(0 0 0 / 0.55);
 	--grid: rgba(255, 240, 225, 0.2);
 	--hair: rgba(255, 240, 225, 0.16);
 	--track: #8f857a;
@@ -321,7 +324,23 @@ body::before {
 	background: var(--bg-image) 0 0 / auto no-repeat;
 }
 
-/* Surfaces in page flow: translucent fill, no border, no shadow, no blur. */
+/* Every in-flow card surface gets the same soft shadow. A new `background: var(--card)` container joins this list. */
+.card,
+.icon-rail,
+.db-card,
+.db-panel,
+.st-card,
+.st-rail,
+.rv-head,
+.rv-list,
+.rv-pane,
+.sb-panel::before,
+.ov,
+.cell {
+	box-shadow: var(--shadow-card);
+}
+
+/* Surfaces in page flow: translucent fill, no border. */
 .card {
 	background: var(--card);
 	-webkit-backdrop-filter: var(--card-blur);

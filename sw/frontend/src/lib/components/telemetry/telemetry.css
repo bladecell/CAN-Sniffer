@@ -30,7 +30,7 @@
 /* Clicks leave no ring; the keyboard focus ring (:focus-visible) stays. Pico also rings the whole group
    (role=group) while a button inside has focus, so the group is reset too. */
 button:focus:not(:focus-visible),
-[role='group']:has(button:focus:not(:focus-visible)) {
+[role='group']:not(.icon-rail):has(button:focus:not(:focus-visible)) {
   outline: none;
   box-shadow: none;
 }
@@ -515,7 +515,7 @@ dialog.overlay .edform input:not([type='checkbox']):not([type='radio']):not([typ
   outline: none !important;
   box-shadow: none !important;
 }
-.sb [role='group'],
+.sb [role='group']:not(.icon-rail),
 .sb-panel [role='group'] {
   box-shadow: none !important;
   outline: none !important;

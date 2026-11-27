@@ -68,6 +68,9 @@
     flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
+    /* clip with a margin, so the panel's card shadow is not cut off (hidden stays as the fallback) */
+    overflow: clip;
+    overflow-clip-margin: 32px;
     opacity: 1;
     transition:
       opacity 0.28s var(--ease-out),
