@@ -8,6 +8,7 @@ export type MeteorOpts = {
   bgColor: string; bgColor2: string;
   colors: [string, string, string]; // streak colours; one tail-to-head gradient each
   opacity: number;
+  density?: number; // multiplier on the streak count, 1 = designed
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -16,7 +17,7 @@ const COS45 = Math.SQRT1_2;
 
 export function meteorSvg(o: MeteorOpts): string {
   const diag = Math.hypot(o.width, o.height), short = Math.min(o.width, o.height);
-  const count = Math.max(8, Math.round(diag / 45)), base = Math.max(4, short / 160);
+  const count = Math.max(4, Math.round(Math.max(8, diag / 45) * (o.density ?? 1))), base = Math.max(4, short / 160);
   let paths = "";
   for (let k = 0; k < count; k++) {
     const x = morph(o.phase, (z) => hash(k * 2, o.seed + z * 31)) * o.width;

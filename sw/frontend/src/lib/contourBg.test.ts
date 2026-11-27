@@ -1,3 +1,4 @@
+import { densityFactor } from "./appearance";
 import { describe, expect, test } from "bun:test";
 import { contourSvg } from "./contourBg";
 import { contourOptions, circuitOptions, hexOptions, layersOptions, polygonOptions, meteorOptions, overlayOptions, shinyOptions, todaySeed, waveOptions } from "./background.svelte";
@@ -131,5 +132,27 @@ describe("contour background", () => {
     expect(pn(30).match(/<path /g)?.length).toBe(2);
     expect(polygonNetSvg(polygonOptions(1, 1, 5, 55, 0.17, true))).not.toMatch(/NaN|Infinity/);
     expect(polygonNetSvg(polygonOptions(0, 0, 5, 55, 0.17, false))).toContain("<svg");
+  });
+});
+
+describe("density", () => {
+  const d = new Date("2026-11-23T10:00:00");
+  const k = (v: number) => densityFactor(v);
+  test("factor is 1 at the default and doubles or halves at the ends", () => {
+    expect([k(50), k(100), k(0)]).toEqual([1, 2, 0.5]);
+  });
+  test("more density draws more elements, never NaN", () => {
+    const len = (f: (x: number) => string) => [f(k(0)).length, f(k(50)).length, f(k(100)).length];
+    for (const f of [
+      (x: number) => meteorSvg(meteorOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
+      (x: number) => hexGridSvg(hexOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
+      (x: number) => polygonNetSvg(polygonOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
+      (x: number) => contourSvg(contourOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
+    ]) {
+      const [lo, mid, hi] = len(f);
+      expect(lo).toBeLessThan(mid);
+      expect(mid).toBeLessThan(hi);
+    }
+    expect(circuitBoardSvg(circuitOptions(1, 1, 5, 55, 0.17, true, d, 2))).not.toMatch(/NaN|Infinity/);
   });
 });

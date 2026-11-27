@@ -8,6 +8,7 @@ export type WaveLayersOpts = {
   phase: number; // continuous morph, see soundWave.morph
   bgColor: string; bgColor2: string;
   layers: string[]; // fills, front (lowest) first
+  density?: number; // multiplier on the crests per layer, 1 = designed
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -19,7 +20,7 @@ export function waveLayersSvg(o: WaveLayersOpts): string {
   // Layer 0 is the front (lowest); draw from the back so the front paints last.
   for (let s = count - 1; s >= 0; s--) {
     const base = o.height - band * s - band / 2;
-    const segs = Math.max(2, Math.round(o.width / (short * (SEGMENT_SHARE[s] ?? 0.2))));
+    const segs = Math.max(2, Math.round((o.width / (short * (SEGMENT_SHARE[s] ?? 0.2))) * (o.density ?? 1)));
     const pts: [number, number][] = [];
     for (let i = 0; i <= segs; i++) {
       const up = i % 2 === 0 ? -1 : 1; // crests and troughs alternate

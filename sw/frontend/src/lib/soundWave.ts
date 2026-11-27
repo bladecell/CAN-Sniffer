@@ -30,12 +30,12 @@ function height01(i: number, o: ContourOpts, freq: number): number {
 
 /** o.scale is the bar width, o.height the visible band the bars are centred in. */
 export function soundWaveSvg(o: ContourOpts): string {
-  const w = o.scale, p = w * 0.75, maxH = o.height * 0.6, minH = maxH / 10, cy = o.height / 2;
-  const bars = Math.floor(o.width / w), x0 = (o.width - bars * w) / 2;
+  const w = o.scale, dens = o.density ?? 1, pitch = w / dens, p = Math.min(w, pitch) * 0.75, maxH = o.height * 0.6, minH = maxH / 10, cy = o.height / 2;
+  const bars = Math.floor(o.width / pitch), x0 = (o.width - bars * pitch) / 2;
   let d = "";
   for (let i = 0; i < bars; i++) {
-    const len = minH + (maxH - minH) * height01(i, o, 0.09);
-    const x = r1(x0 + w * (i + 0.5)), top = cy - len / 2;
+    const len = minH + (maxH - minH) * height01(i, o, 0.09 / dens);
+    const x = r1(x0 + pitch * (i + 0.5)), top = cy - len / 2;
     // Taller bars may split into more pieces; the count is a stable per-bar pick.
     const pick = hash(i, o.seed + 9000);
     const pieces = len >= 7 * p ? 1 + Math.floor(pick * 3) : len >= 5 * p ? 1 + Math.floor(pick * 2) : 1;

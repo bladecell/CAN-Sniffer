@@ -47,6 +47,12 @@ export const BG_VAR_MIN = 0;
 export const BG_VAR_MAX = 100;
 export const BG_VAR_DEFAULT = 12;
 
+/** Pattern density, 0 to 100: 50 is the designed look, each 50 steps doubles or halves the number of pattern elements. */
+export const BG_DENSITY_MIN = 0;
+export const BG_DENSITY_MAX = 100;
+export const BG_DENSITY_DEFAULT = 50;
+export const densityFactor = (v: number) => 2 ** ((parseBgDensity(v) - BG_DENSITY_DEFAULT) / 50);
+
 export interface Appearance {
   theme: Theme;
   accent: Accent;
@@ -55,11 +61,12 @@ export interface Appearance {
   blur: number;
   bg: Background;
   bgVar: number;
+  bgDensity: number;
 }
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: "system", accent: "orange", ctl: "clear", glass: GLASS_DEFAULT, blur: BLUR_DEFAULT, bg: "default", bgVar: BG_VAR_DEFAULT };
+export const DEFAULT_APPEARANCE: Appearance = { theme: "system", accent: "orange", ctl: "clear", glass: GLASS_DEFAULT, blur: BLUR_DEFAULT, bg: "default", bgVar: BG_VAR_DEFAULT, bgDensity: BG_DENSITY_DEFAULT };
 
-export const STORAGE_KEYS = { theme: "cs-theme", accent: "cs-accent", ctl: "cs-ctl", glass: "cs-glass", blur: "cs-blur", bg: "cs-bg", bgVar: "cs-bgvar" } as const;
+export const STORAGE_KEYS = { theme: "cs-theme", accent: "cs-accent", ctl: "cs-ctl", glass: "cs-glass", blur: "cs-blur", bg: "cs-bg", bgVar: "cs-bgvar", bgDensity: "cs-bgdensity" } as const;
 
 /** A whole number in 0..100, or the default for anything else (NaN, text, out of range is clamped). */
 export function parseGlass(value: unknown): number {
@@ -77,6 +84,12 @@ export function parseBlur(value: unknown): number {
 export function parseBgVar(value: unknown): number {
   const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
   return Number.isFinite(n) ? Math.round(Math.min(BG_VAR_MAX, Math.max(BG_VAR_MIN, n))) : BG_VAR_DEFAULT;
+}
+
+/** A whole number in 0..100, or the default for anything else. */
+export function parseBgDensity(value: unknown): number {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+  return Number.isFinite(n) ? Math.round(Math.min(BG_DENSITY_MAX, Math.max(BG_DENSITY_MIN, n))) : BG_DENSITY_DEFAULT;
 }
 
 /** Multiples of each tier's designed alpha (app.css multiplies them in). One slider, three tiers that respond differently:
@@ -101,6 +114,7 @@ export function parseAppearance(raw: Partial<Record<keyof Appearance, unknown>>)
     blur: parseBlur(raw.blur),
     bg: pick(BACKGROUND_IDS, raw.bg, DEFAULT_APPEARANCE.bg),
     bgVar: parseBgVar(raw.bgVar),
+    bgDensity: parseBgDensity(raw.bgDensity),
   };
 }
 
@@ -120,6 +134,7 @@ export function readAppearance(store: Pick<Storage, "getItem"> | null): Appearan
     blur: get(STORAGE_KEYS.blur),
     bg: get(STORAGE_KEYS.bg),
     bgVar: get(STORAGE_KEYS.bgVar),
+    bgDensity: get(STORAGE_KEYS.bgDensity),
   });
 }
 

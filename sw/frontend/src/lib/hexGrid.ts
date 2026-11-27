@@ -8,20 +8,22 @@ export type HexOpts = {
   side: [number, number]; // cell side per layer, px; the second layer gets corner dots
   bgColor: string; bgColor2: string; lineColor: string;
   opacity: [number, number]; stroke: number;
+  density?: number; // multiplier on the share of cells drawn, 1 = designed
 };
 
 const SQ3 = 1.7321;
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const SHARE = 0.32; // fraction of cells drawn
+const SHARE = 0.32; // fraction of cells drawn at density 1
 
 function layer(o: HexOpts, side: number, li: number, dots: boolean): { cells: string; dots: string } {
+  const share = Math.min(0.95, SHARE * (o.density ?? 1));
   const cols = Math.ceil(o.width / (SQ3 * side)) + 1, rows = Math.ceil(o.height / (1.5 * side) + 0.5) + 1;
   const corners = [[0, -side], [(SQ3 * side) / 2, -side / 2], [(SQ3 * side) / 2, side / 2], [0, side], [(-SQ3 * side) / 2, side / 2], [(-SQ3 * side) / 2, -side / 2]];
   const dotR = Math.max(3, side / 10), seen = new Set<string>();
   let cells = "", dotPath = "";
   for (let f = 0; f < cols; f++) for (let e = 0; e < rows; e++) {
     // A cell shows while its blended value stays under the share: sliding adds and removes cells one by one.
-    if (morph(o.phase, (z) => hash(f * 4099 + e, o.seed + li * 7919 + z * 31)) >= SHARE) continue;
+    if (morph(o.phase, (z) => hash(f * 4099 + e, o.seed + li * 7919 + z * 31)) >= share) continue;
     const cx = SQ3 * side * f + (e % 2) * ((SQ3 * side) / 2), cy = 1.5 * side * e;
     const pts = corners.map(([dx, dy]) => [r1(cx + dx), r1(cy + dy)] as const);
     cells += `M${pts.map((p) => `${p[0]} ${p[1]}`).join("L")}z`;

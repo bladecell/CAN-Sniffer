@@ -5,6 +5,7 @@ export type CircuitOpts = {
   width: number; height: number; seed: number;
   grid: number; // cell size in px
   bgColor: string; bgColor2: string; lineColor: string; opacity: number;
+  density?: number; // 1 = designed; each trace is kept with probability density / 2, so 2 and up keeps all
 };
 
 const DIRS = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]] as const;
@@ -63,6 +64,12 @@ export function traces(cols: number, rows: number, seed: number): [number, numbe
   return out;
 }
 
+const hashKeep = (n: number, s: number) => {
+  let h = Math.imul(n + 1, 374761393) ^ Math.imul(s, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
 /** Corner points only: runs in one direction collapse to their two ends. */
 function corners(cells: [number, number][]): [number, number][] {
   const pts = [cells[0]];
@@ -80,7 +87,9 @@ export function circuitBoardSvg(o: CircuitOpts): string {
   const px = (c: number) => (c + 0.5) * g;
   let lines = "", pads = "";
   const circle = (cx: number, cy: number, r: number) => `M${r1(cx - r)} ${r1(cy)}a${r1(r)} ${r1(r)} 0 1 0 ${r1(2 * r)} 0a${r1(r)} ${r1(r)} 0 1 0 ${r1(-2 * r)} 0z`;
-  for (const cells of traces(cols, rows, o.seed)) {
+  const keep = Math.min(1, (o.density ?? 1) / 2);
+  for (const [n, cells] of traces(cols, rows, o.seed).entries()) {
+    if (keep < 1 && hashKeep(n, o.seed) >= keep) continue;
     const pts = corners(cells).map(([x, y]) => [px(x), px(y)] as [number, number]);
     const last = pts.length - 1;
     // Stop each end at its pad ring so the hole stays empty.

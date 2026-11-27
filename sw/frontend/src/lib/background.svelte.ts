@@ -1,4 +1,4 @@
-import { ACCENTS, type Appearance } from "./appearance";
+import { ACCENTS, densityFactor, type Appearance } from "./appearance";
 import { contourSvg, type ContourOpts } from "./contourBg";
 import { circuitBoardSvg, type CircuitOpts } from "./circuitBoard";
 import { polygonNetSvg, type PolygonOpts } from "./polygonNet";
@@ -16,30 +16,31 @@ export function contourColors(hue: number, chroma: number, dark: boolean) {
     : { lineColor: `oklch(0.4 ${chroma} ${hue})`, bgColor: `oklch(0.95 ${chroma * 0.1} ${hue})`, bgColor2: `oklch(0.88 ${chroma * 0.35} ${hue})` };
 }
 
-/** Line width shared by the line-based patterns: 1.5 px at 1080, never under 1. */
-const lineWidth = (screenW: number, screenH: number) => Math.max(1, Math.min(screenW, screenH) / 720);
+/** Line width of the contour and polygon patterns: 3 px at 1080, never under 2. */
+const lineWidth = (screenW: number, screenH: number) => Math.max(2, Math.min(screenW, screenH) / 360);
 
 /** Slider value 0 is "Random": a pattern seeded from the date, so it changes once a day. */
 export const todaySeed = (d: Date = new Date()) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 const FIXED_SEED = 7, RANDOM_PHASE = 3;
 
+
 /** Sized from the physical screen, never the window, so resizing only crops the pattern. */
-export function contourOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): ContourOpts {
+export function contourOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): ContourOpts {
   const side = Math.max(screenW, screenH, 1), scale = Math.max(80, Math.min(screenW, screenH) * 0.28);
   return {
     width: side, height: side, seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4, scale, octaves: 3, lo: 0.25, hi: 0.75,
-    levels: Math.max(4, Math.min(10, Math.round(screenW / 195))),
-    cell: Math.max(5, Math.round(scale / 22)),
+    levels: Math.max(3, Math.min(24, Math.round(Math.max(4, Math.min(10, Math.round(screenW / 195))) * density))),
+    cell: Math.max(4, Math.round(scale / 36)),
     stroke: lineWidth(screenW, screenH), lineOpacity: 0.25, gradient: true, ...contourColors(hue, chroma, dark),
   };
 }
 
 /** Bars a little wider on big screens; the band they sit in is the screen height, so they stay centred in the view. */
-export function waveOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): ContourOpts {
+export function waveOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): ContourOpts {
   return {
-    ...contourOptions(screenW, screenH, variation, hue, chroma, dark, today),
+    ...contourOptions(screenW, screenH, variation, hue, chroma, dark, today, density),
     width: Math.max(screenW, screenH, 1), height: Math.max(screenH, 1),
-    scale: Math.max(12, Math.min(26, Math.round(Math.min(screenW, screenH) * 0.022))),
+    scale: Math.max(12, Math.min(26, Math.round(Math.min(screenW, screenH) * 0.022))), density,
     lineOpacity: 0.25,
   };
 }
@@ -56,69 +57,69 @@ export function shinyOptions(screenW: number, screenH: number, variation: number
 }
 
 /** Streaks in three accent tints on the same gradient as the contour background. */
-export function meteorOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): MeteorOpts {
+export function meteorOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): MeteorOpts {
   const { bgColor, bgColor2 } = contourColors(hue, chroma, dark);
   const L = dark ? [0.88, 0.8, 0.92] : [0.42, 0.5, 0.36];
   return {
     width: Math.max(screenW, 1), height: Math.max(screenH, 1),
     seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4,
-    bgColor, bgColor2, opacity: 0.5,
+    bgColor, bgColor2, opacity: 0.5, density,
     colors: [`oklch(${L[0]} ${chroma} ${hue})`, `oklch(${L[1]} ${chroma} ${hue + 30})`, `oklch(${L[2]} ${chroma * 0.4} ${hue})`],
   };
 }
 
 /** The contour gradient under light and dark facets. */
-export function overlayOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): OverlayOpts {
+export function overlayOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): OverlayOpts {
   const { bgColor, bgColor2 } = contourColors(hue, chroma, dark);
   return {
     width: Math.max(screenW, 1), height: Math.max(screenH, 1),
     seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4,
-    bgColor, bgColor2,
+    bgColor, bgColor2, density,
   };
 }
 
 /** Each slider value is its own board (no morph between them); 0 is the board of the day. */
-export function circuitOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): CircuitOpts {
+export function circuitOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): CircuitOpts {
   const { bgColor, bgColor2, lineColor } = contourColors(hue, chroma, dark);
   return {
     width: Math.max(screenW, 1), height: Math.max(screenH, 1),
     seed: variation === 0 ? todaySeed(today) : variation,
-    grid: Math.max(16, Math.min(32, Math.round(Math.min(screenW, screenH) / 43))),
+    grid: Math.max(16, Math.min(32, Math.round(Math.min(screenW, screenH) / 43))), density,
     bgColor, bgColor2, lineColor, opacity: 0.3,
   };
 }
 
 /** Three wave layers in accent tints, each a step further from the background. */
-export function layersOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): WaveLayersOpts {
+export function layersOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): WaveLayersOpts {
   const { bgColor, bgColor2 } = contourColors(hue, chroma, dark);
   const layers = (dark ? [0.34, 0.29, 0.24] : [0.82, 0.86, 0.9]).map((l, i) => `oklch(${l} ${chroma * (0.45 - i * 0.1)} ${hue})`);
   return {
     width: Math.max(screenW, 1), height: Math.max(screenH, 1),
     seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4,
-    bgColor, bgColor2, layers,
+    bgColor, bgColor2, layers, density,
   };
 }
 
 /** Two hex grids sized from the short screen side (50 and 75 px at 1080). */
-export function hexOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): HexOpts {
+export function hexOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): HexOpts {
   const { bgColor, bgColor2, lineColor } = contourColors(hue, chroma, dark);
   const short = Math.max(Math.min(screenW, screenH), 1);
   return {
     width: Math.max(screenW, 1), height: Math.max(screenH, 1),
     seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4,
-    side: [Math.max(28, Math.round(short * 0.046)), Math.max(42, Math.round(short * 0.07))],
+    side: [Math.max(28, Math.round(short * 0.046)), Math.max(42, Math.round(short * 0.07))], density,
     bgColor, bgColor2, lineColor, opacity: [0.25, 0.35], stroke: Math.max(1.5, short / 540),
   };
 }
 
 /** Points, links and dots in the accent colour; sizes follow the short screen side. */
-export function polygonOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date()): PolygonOpts {
+export function polygonOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): PolygonOpts {
   const { bgColor, bgColor2, lineColor } = contourColors(hue, chroma, dark);
   const short = Math.max(Math.min(screenW, screenH), 1);
   return {
     width: Math.max(screenW, 1), height: Math.max(screenH, 1),
     seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4,
-    bgColor, bgColor2, lineColor, opacity: 0.3, stroke: lineWidth(screenW, screenH), dot: Math.max(2.5, short / 216),
+    bgColor, bgColor2, lineColor, opacity: 0.3, stroke: lineWidth(screenW, screenH), dot: Math.max(2.5, short / 216), density,
   };
 }
 
@@ -132,21 +133,22 @@ export function startBackground(appearance: Appearance, root: HTMLElement): void
 
   $effect.root(() => {
     $effect(() => {
-      const { bg, bgVar, accent, theme } = appearance;
+      const { bg, bgVar, bgDensity, accent, theme } = appearance;
+      const k = densityFactor(bgDensity), now = new Date();
       if (bg === "default") return;
       const a = ACCENTS.find((x) => x.id === accent) ?? ACCENTS[0];
       const dark = theme === "dark" || (theme === "system" && systemDark);
       const frame = requestAnimationFrame(async () => {
         const [w, h] = [screen.width, screen.height];
-        const svg = bg === "wave" ? soundWaveSvg(waveOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "polygon" ? polygonNetSvg(polygonOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "hexagon" ? hexGridSvg(hexOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "layers" ? waveLayersSvg(layersOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "circuit" ? circuitBoardSvg(circuitOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "overlay" ? shinyOverlaySvg(overlayOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "meteor" ? meteorSvg(meteorOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : bg === "shiny" ? simpleShinySvg(shinyOptions(w, h, bgVar, a.hue, a.chroma, dark))
-          : contourSvg(contourOptions(w, h, bgVar, a.hue, a.chroma, dark));
+        const svg = bg === "wave" ? soundWaveSvg(waveOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "polygon" ? polygonNetSvg(polygonOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "hexagon" ? hexGridSvg(hexOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "layers" ? waveLayersSvg(layersOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "circuit" ? circuitBoardSvg(circuitOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "overlay" ? shinyOverlaySvg(overlayOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "meteor" ? meteorSvg(meteorOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "shiny" ? simpleShinySvg(shinyOptions(w, h, bgVar, a.hue, a.chroma, dark, now))
+          : contourSvg(contourOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k));
         const next = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
         const mine = ++latest;
         // Decode first: swapping straight to an undecoded image blanks the background while it loads.

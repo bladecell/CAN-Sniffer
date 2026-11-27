@@ -5,6 +5,7 @@ export type ContourOpts = {
   phase: number;    // continuous morph: fractional part blends two noise layers
   scale: number;    // feature size in px
   octaves: number;  // 1..5
+  density?: number; // soundWave: bars per bar width, 1 = designed
   levels: number;   // number of iso-lines
   lo: number; hi: number; // fixed noise range the levels span (not grid min/max, so the pattern never depends on canvas size)
   cell: number;     // grid cell px (smaller = smoother, slower)
@@ -55,9 +56,9 @@ export function contourPath(o: ContourOpts): string {
   const g = new Float32Array(cols * rows);
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) g[j * cols + i] = fbm(i * o.cell / o.scale, j * o.cell / o.scale, o);
   const r = (n: number) => Math.round(n * 10) / 10;
-  // Two 3x3 blur passes remove grid-scale kinks and narrow cusps before contouring.
+  // Three 3x3 blur passes remove grid-scale kinks and narrow cusps before contouring.
   let bl = g;
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     const src = bl, dst = new Float32Array(g.length);
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       let sum = 0, n = 0;

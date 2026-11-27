@@ -8,13 +8,14 @@ export type PolygonOpts = {
   phase: number; // continuous morph, see soundWave.morph
   bgColor: string; bgColor2: string; lineColor: string;
   opacity: number; stroke: number; dot: number; // dot radius, px
+  density?: number; // multiplier on the points per row and column, 1 = designed
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const MAX_LINKS = 7, DROP = 0.08;
 
 export function polygonNetSvg(o: PolygonOpts): string {
-  const cell = Math.max(24, Math.min(150, Math.max(o.width, o.height) / 8));
+  const cell = Math.max(20, Math.max(24, Math.min(150, Math.max(o.width, o.height) / 8)) / (o.density ?? 1));
   const cols = Math.ceil(o.width / cell) + 2, rows = Math.ceil(o.height / cell) + 2;
   const [cx, cy, rx, ry] = [o.width / 2, o.height / 2, (o.width / 2) * 0.95, (o.height / 2) * 0.95];
   const pts: { x: number; y: number; links: number }[] = [];

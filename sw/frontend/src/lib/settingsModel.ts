@@ -26,6 +26,7 @@ export const ROW = {
   glass: { title: "Transparency", kw: "glass blur opaque see-through surfaces cards" },
   blur: { title: "Blur", kw: "glass blur frosted backdrop surfaces" },
   background: { title: "Background", kw: "wallpaper pattern contour lines topographic sound wave bars simple shiny blobs meteor streaks shooting stars shiny overlay facets circuit board traces pcb wave layers hexagon honeycomb polygon luminary network dots lines" },
+  bgDensity: { title: "Density", kw: "background pattern density amount count size slider" },
   bgVariation: { title: "Pattern", kw: "background contour variation morph slider" },
   hotspotName: { title: "Network name", kw: "ssid hotspot access point" },
   hotspotPassword: { title: "Password", kw: "hotspot wpa key" },
@@ -68,7 +69,7 @@ export const ROW = {
 } satisfies Record<string, RowMeta>;
 
 export const GROUP: Record<GroupId, GroupMeta> = {
-  look: { id: "look", title: "Appearance", icon: "palette", kw: "theme accent colour control fill dark light transparency blur background", rows: [ROW.theme, ROW.accent, ROW.ctl, ROW.glass, ROW.blur, ROW.background, ROW.bgVariation] },
+  look: { id: "look", title: "Appearance", icon: "palette", kw: "theme accent colour control fill dark light transparency blur background", rows: [ROW.theme, ROW.accent, ROW.ctl, ROW.glass, ROW.blur, ROW.background, ROW.bgVariation, ROW.bgDensity] },
   wifi: {
     id: "wifi",
     title: "Wi-Fi",

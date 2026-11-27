@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ACCENTS, BACKGROUNDS, BG_VAR_MAX, BG_VAR_MIN, BLUR_MAX, BLUR_MIN, CONTROL_FILLS, GLASS_MAX, GLASS_MIN, THEMES, nextOption, type ControlFill, type Theme } from "$lib/appearance";
+  import { ACCENTS, BACKGROUNDS, BG_DENSITY_MAX, BG_DENSITY_MIN, BG_VAR_MAX, BG_VAR_MIN, BLUR_MAX, BLUR_MIN, CONTROL_FILLS, GLASS_MAX, GLASS_MIN, THEMES, nextOption, type ControlFill, type Theme } from "$lib/appearance";
   import { appearance, setAppearance } from "$lib/appearance.svelte";
   import { GROUP, ROW, rowShown, type RowMeta } from "$lib/settingsModel";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
@@ -128,6 +128,23 @@
           valueText={(v) => (v === 0 ? "Random, a new pattern each day" : `Pattern ${v}`)}
           stop={{ side: "left", share: BG_STOP, on: appearance.bgVar === 0 }}
           onChange={([v]) => setAppearance("bgVar", v)}
+        />
+      </SettingRow>
+    {/if}
+    {#if appearance.bg !== "default" && appearance.bg !== "shiny" && show(ROW.bgDensity)}
+      <SettingRow title={ROW.bgDensity.title}>
+        <span class="sr-only" id="bgdensity-label">{ROW.bgDensity.title}</span>
+        <RangeSlider
+          labelIds={["bgdensity-label"]}
+          values={[appearance.bgDensity]}
+          min={BG_DENSITY_MIN}
+          max={BG_DENSITY_MAX}
+          step={1}
+          keyStep={1}
+          page={10}
+          fit
+          format={(v) => `${v}`}
+          onChange={([v]) => setAppearance("bgDensity", v)}
         />
       </SettingRow>
     {/if}

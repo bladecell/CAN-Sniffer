@@ -6,16 +6,19 @@ export type OverlayOpts = {
   width: number; height: number; seed: number;
   phase: number; // continuous morph, see soundWave.morph
   bgColor: string; bgColor2: string;
+  density?: number; // multiplier on the facet count, 1 = designed
 };
 
-const ALPHAS = [0.1, 0.075, 0.05, 0.025];
+const FACETS = 4, TOP_ALPHA = 0.1;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Four facets nested against one corner; `spread` widens or narrows them. */
 function facets(o: OverlayOpts, fromRight: boolean, fromTop: boolean, spread: number, fill: string): string {
+  const n = Math.max(2, Math.min(12, Math.round(FACETS * (o.density ?? 1))));
   const px = (x: number) => r1(fromRight ? o.width - x : x), py = (y: number) => r1(fromTop ? y : o.height - y);
   let s = 0, a = 0, out = "";
-  ALPHAS.forEach((alpha, i) => {
+  for (let i = 0; i < n; i++) {
+    const alpha = (TOP_ALPHA * (n - i)) / n;
     const d = Math.max(1.1, (2 - 0.2 * i) * spread);
     const l = Math.round((o.width - s) / d), u = Math.round((o.height - a) / d);
     const d0 = i === 0
@@ -23,7 +26,7 @@ function facets(o: OverlayOpts, fromRight: boolean, fromTop: boolean, spread: nu
       : `M${px(s)} ${py(0)}L${px(0)} ${py(a)}L${px(0)} ${py(a + u)}L${px(s + l)} ${py(0)}z`;
     out += `<path d="${d0}" fill="${fill}" fill-opacity="${alpha}"/>`;
     s += l; a += u;
-  });
+  }
   return out;
 }
 
