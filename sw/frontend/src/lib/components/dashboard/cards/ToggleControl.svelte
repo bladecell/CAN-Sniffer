@@ -42,16 +42,18 @@
 </div>
 
 <style>
-  /* The content block sits in the middle of the card, so the switch is vertically centred. */
+  /* Name on top, the control at the bottom, like the other cards. */
   .t {
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: 8px;
     height: 100%;
     min-width: 0;
-    padding: 12px 16px;
+    padding: 8px 12px 10px;
     color: var(--text);
+  }
+  .t .seg {
+    margin-top: auto;
   }
   .nm {
     flex: 0 0 auto;

@@ -133,14 +133,20 @@
   .bat {
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: 5px;
     height: 100%;
     min-width: 0;
     padding: 8px 12px 10px;
     color: var(--text);
   }
+  /* Name on top, the reading at the bottom, like the other cards. */
+  .bat > .body,
+  .bat > .row,
+  .bat > .v.big {
+    margin-top: auto;
+  }
   .bat.one {
+    justify-content: center;
     gap: 4px;
     padding: 6px 12px;
   }
