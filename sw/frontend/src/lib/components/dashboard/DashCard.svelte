@@ -2,6 +2,8 @@
   import { tick } from "svelte";
   import { dragHandle } from "svelte-dnd-action";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
+  import { overlay } from "$lib/overlay";
+  import "$lib/components/overlay.css";
   import type { SelectMenuOption } from "$lib/selectMenu";
   import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
   import { clampSize, type Card } from "$lib/dashboardModel";
@@ -108,6 +110,46 @@
     if (at !== null) void moveTo(sectionId, at);
   }
 
+  // Fullscreen: hold the card (or right-click, or the corner button) to see it large in a sheet.
+  let full = $state(false);
+  let hold: { timer: number; x: number; y: number } | null = null;
+  let swallowClick = false;
+  function holdCancel() {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  }
+  function holdDown(e: PointerEvent) {
+    if (editing || e.button !== 0 || (e.target as Element).closest(".db-fs, dialog")) return;
+    holdCancel();
+    hold = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: window.setTimeout(() => {
+        hold = null;
+        swallowClick = true;
+        full = true;
+      }, 500),
+    };
+  }
+  function holdMove(e: PointerEvent) {
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) holdCancel();
+  }
+  // The release after a hold would press the control under the finger.
+  function holdClick(e: MouseEvent) {
+    if (!swallowClick) return;
+    swallowClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  function holdMenu(e: MouseEvent) {
+    if (editing || (e.target as Element).closest("dialog")) return;
+    e.preventDefault();
+    full = true;
+  }
+  // Same card, big. Its own id keeps element ids unique while both are on screen.
+  // A multi-gauge puts its legend beside the dial from 4 columns; on a phone it goes below, so the dial keeps the width.
+  const bigCard = $derived<Card>({ ...card, id: `${card.id}-full`, w: phone && card.type === "gauge" ? 3 : 12, h: 8 });
+
   function duplicate() {
     const err = dashboardDocStore.duplicateCard(card.id);
     if (err) onError(err);
@@ -141,7 +183,16 @@
   }
 </script>
 
-<div class="db-card" class:edit={editing} class:short={editing && card.h === 1} data-card={card.id} data-type={card.type} style:grid-column="span {card.w}" style:grid-row="span {card.h}">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="db-card"
+  onpointerdown={holdDown}
+  onpointermove={holdMove}
+  onpointerup={holdCancel}
+  onpointercancel={holdCancel}
+  onclickcapture={holdClick}
+  oncontextmenu={holdMenu}
+  class:edit={editing} class:short={editing && card.h === 1} data-card={card.id} data-type={card.type} style:grid-column="span {card.w}" style:grid-row="span {card.h}">
   <div class="db-body">
     {#if editing}
       <div class="db-face">
@@ -152,6 +203,12 @@
       <Body {card} />
     {/if}
   </div>
+
+  {#if !editing}
+    <button type="button" class="db-fs" aria-label="Fullscreen, {faceName}" onclick={() => (full = true)}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6" /></svg>
+    </button>
+  {/if}
 
   {#if editing}
     <span class="sr-only" role="status" aria-live="polite">{announcement}</span>
@@ -197,6 +254,16 @@
       </button>
     {/if}
   {/if}
+
+  <!-- Inside the card: the drag zone treats every sibling of a card as a card. -->
+<dialog use:overlay={{ open: full, dismissible: true, onClose: () => (full = false) }} class="overlay db-fsv" aria-label={faceName}>
+    {#if full}
+      <button type="button" class="close" aria-label="Close fullscreen" onclick={() => (full = false)}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <div class="db-big"><Body card={bigCard} /></div>
+    {/if}
+  </dialog>
 </div>
 
 <style>
@@ -297,6 +364,86 @@
     top: 0;
     left: 0;
     cursor: grab;
+  }
+  .db-fs {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .db-fs:focus-visible {
+    opacity: 1;
+    outline: 3px solid var(--focus);
+    outline-offset: -3px;
+  }
+  .db-fs svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* The whole viewport, opaque: nothing else on screen. */
+  dialog.overlay.db-fsv[open] {
+    inset: 0;
+    translate: none;
+    width: 100dvw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    background: var(--float-solid);
+    overflow: hidden;
+    animation: none;
+  }
+  dialog.overlay.db-fsv::backdrop {
+    background: none;
+  }
+  dialog.overlay.db-fsv .close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 1;
+  }
+  dialog.overlay.db-fsv .close svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  /* Fullscreen: every value card sits in the middle of the screen, number centred. */
+  .db-big :global(.v:not(.oneRow)) {
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+  }
+  .db-big :global(.v .sp.tall) {
+    flex: none;
+    align-self: stretch;
+    height: min(36dvh, 260px);
+  }
+  .db-big :global(.v:not(.oneRow) .row) {
+    margin: 0;
+    justify-content: center;
+  }
+  /* Fullscreen: a bar card sits in the middle of the screen. */
+  .db-big :global(.b:not(.one)) {
+    justify-content: center;
+    gap: 20px;
+  }
+  .db-big {
+    flex: 1;
+    min-height: 0;
+    padding: 16px 56px 16px 16px;
   }
   .db-menu-wrap {
     position: absolute;
