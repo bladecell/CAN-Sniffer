@@ -210,6 +210,10 @@
     </svg>
   </div>
 
+  {#if one}
+    <span class="nv" class:warn={first?.level === "warn"} class:crit={first?.level === "crit"} class:dimmed={first?.state !== "value"}>{shownNumber}</span>
+  {/if}
+
   {#if single && range}
     <div class="gx">
       <dl>
@@ -309,6 +313,47 @@
     }
     .g:not(.multi) .dial {
       align-self: stretch;
+    }
+  }
+  .nv {
+    display: none;
+    font-size: 3.2rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    text-align: center;
+  }
+  .nv.warn {
+    color: var(--warn);
+  }
+  .nv.crit {
+    color: var(--crit);
+  }
+  .nv.dimmed,
+  .dim .nv {
+    color: var(--muted);
+  }
+  /* A tall, narrow card (fullscreen on a phone): the arc on top, the value under it, as the several-PID gauge does. */
+  @container (max-width: 560px) and (min-height: 480px) {
+    .nv {
+      display: block;
+    }
+    .g:not(.multi) .num {
+      display: none;
+    }
+    .g:not(.multi) .gb {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+    .g:not(.multi) .gb {
+      justify-content: center;
+    }
+    .g:not(.multi) .dial {
+      flex: 0 0 min(55%, 340px);
+    }
+    .g:not(.multi) .gx {
+      width: auto;
     }
   }
   .dial {

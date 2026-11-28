@@ -106,7 +106,7 @@
     </div>
     {#if plan.hero.vin !== null}
       {@const v = tiles[plan.hero.vin]}
-      <div class="hvin" class:dim={v.state !== "value"}><small>{v.label}</small><b class="vin">{v.value}</b></div>
+      <div class="hvin" class:inline={card.h <= 2} class:dim={v.state !== "value"}><small>{v.label}</small><b class="vin">{v.value}</b></div>
     {/if}
   {:else if plan.style === "list"}
     <ul class="ovl" style:grid-template-columns="repeat({plan.cols}, minmax(0, 1fr))">
@@ -121,8 +121,9 @@
   {:else}
     <div
       class="ovg"
+      class:tight={card.h <= 2}
       style:grid-template-columns="repeat({plan.cols}, minmax(0, 1fr))"
-      style:grid-template-rows="repeat({gridRows}, minmax(34px, 1fr))"
+      style:grid-template-rows="repeat({gridRows}, minmax(34px, 52px))"
       style:--vf={Math.min(2, plan.cols) / plan.cols}
     >
       {#each plan.shown as i (tiles[i].key)}
@@ -193,6 +194,26 @@
   .ovg b.dtc {
     font-size: clamp(1.4rem, 8cqw, 2rem);
   }
+  /* A two-row card has about 72 px for its rows: label plus value must fit 34 px each. */
+  .ovg.tight {
+    gap: 2px 10px;
+  }
+  .ovg.tight > div {
+    padding: 0;
+  }
+  .ovg.tight small {
+    line-height: 1.1;
+  }
+  .ovg.tight b {
+    font-size: clamp(0.95rem, 4cqw, 1.1rem);
+    line-height: 1.15;
+  }
+  .ovg.tight b.dtc {
+    font-size: clamp(1rem, 4cqw, 1.1rem);
+  }
+  .ovg.tight b.vin {
+    font-size: clamp(0.74rem, calc((100cqw - 24px) * var(--vf, 1) / 10.8), 1rem);
+  }
   .u {
     color: var(--muted);
     font-size: 0.75rem;
@@ -207,7 +228,7 @@
   .ovg {
     display: grid;
     flex: 1;
-    align-content: stretch;
+    align-content: start;
     gap: 4px 10px;
     min-height: 0;
   }
@@ -318,5 +339,10 @@
   .hvin small {
     font-size: 0.7rem;
     line-height: 1.2;
+  }
+  .hvin.inline {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
   }
 </style>

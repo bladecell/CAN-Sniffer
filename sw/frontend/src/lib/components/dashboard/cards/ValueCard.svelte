@@ -88,15 +88,14 @@
   const showDesc = $derived(card.h >= 3 && card.w >= 6 && !!def?.description);
 </script>
 
-<div class="v" class:oneRow class:sparkOn={showSpark} class:dim={state !== "value"} data-level={level ?? "none"} style:--pc={color}>
+<div class="v" class:big={card.style === "big"} class:oneRow class:sparkOn={showSpark} class:dim={state !== "value"} data-level={level ?? "none"} style:--pc={color}>
   {#if oneRow}
     <div class="head">
       <div class="t1"><CardTitle {name} {state} {level} {direction} iconOnly={card.w < 3} inline /></div>
       {#if inlineSpark && spark}
         <svg class="spark inl" viewBox="-2 -3 104 46" preserveAspectRatio="none" aria-hidden="true">
-          <defs><clipPath id="{clipId}-inl"><rect x="0" y="-3" width="100" height="40" /></clipPath></defs>
+          <defs><clipPath id="{clipId}-inl"><rect x="0" y="-3" width="100" height="46" /></clipPath></defs>
           <g clip-path="url(#{clipId}-inl)"><g transform="translate({offset} 0)">
-            <path class="area" d={spark.area} />
             <path class="line" d={spark.line} />
           </g></g>
         </svg>
@@ -123,9 +122,8 @@
         {/if}
         {#if spark}
           <svg class="spark" viewBox="-2 -3 104 46" preserveAspectRatio="none" aria-hidden="true">
-            <defs><clipPath id="{clipId}-tall"><rect x="0" y="-3" width="100" height="40" /></clipPath></defs>
+            <defs><clipPath id="{clipId}-tall"><rect x="0" y="-3" width="100" height="46" /></clipPath></defs>
             <g clip-path="url(#{clipId}-tall)"><g transform="translate({offset} 0)">
-              <path class="area" d={spark.area} />
               <path class="line" d={spark.line} />
             </g></g>
           </svg>
@@ -214,15 +212,22 @@
     height: 18px;
     margin-top: 4px;
   }
+  /* Tall: the trace takes the rest of the card, edge to edge; the scale ends sit on top of it. */
   .sp.tall {
-    height: 36px;
+    flex: 1;
+    height: auto;
+    min-height: 36px;
   }
   .ax {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
     display: flex;
-    flex: none;
     flex-direction: column;
     justify-content: space-between;
-    margin-right: 6px;
+    pointer-events: none;
     color: var(--muted);
     font-size: 0.75rem;
     font-weight: 700;
@@ -245,10 +250,6 @@
     stroke-linejoin: round;
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
-  }
-  .spark .area {
-    fill: var(--pc, var(--accent));
-    fill-opacity: 0.16;
   }
   .cap {
     color: var(--muted);

@@ -60,8 +60,15 @@
       const hold = holdOf(pid);
       const to = scroll.anchor;
       const nums = samples.v.filter((v): v is number => v !== null);
-      const lo = range ? range.min : nums.length ? Math.min(...nums) : 0;
-      const hi = range ? range.max : nums.length ? Math.max(...nums) : 1;
+      // The PID's range, widened to any reading outside it: a value above the range would draw past the plot and be cut off.
+      const lows = range ? [range.min, ...nums] : nums;
+      const highs = range ? [range.max, ...nums] : nums;
+      const base = lows.length ? Math.min(...lows) : 0;
+      const top = highs.length ? Math.max(...highs) : 1;
+      // Headroom on both ends: a value at the range limit draws inside the plot, not on its edge where it reads as cut off.
+      const room = (top - base) * 0.1;
+      const lo = base - room;
+      const hi = top + room;
       const box = card.style === "lanes" ? { w: W, h: LANE_H } : { w: W, h: H };
       const paths = traceShape(samples, to, WINDOW_MS, hold, { ...box, lo, hi });
       return {

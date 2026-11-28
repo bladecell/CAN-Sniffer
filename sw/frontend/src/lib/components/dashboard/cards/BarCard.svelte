@@ -58,11 +58,11 @@
       {#if fraction !== null}
         <i class="fill" style:width="{fraction * 100}%" style:background={fillColor}></i>
       {/if}
+      {#if card.style === "ticks"}
+        {#each ticks.slice(1, -1) as q (q)}<i class="pill" aria-hidden="true" style:left="{q}%"></i>{/each}
+      {/if}
     </div>
     {#if card.style === "ticks"}
-      <div class="ticks" aria-hidden="true">
-        {#each ticks as q (q)}<i style:left="{q}%"></i>{/each}
-      </div>
       {#if !oneRow}
         <div class="tl">
           {#each ticks as q (q)}<span>{tickLabel(range.min + ((range.max - range.min) * q) / 100)}</span>{/each}
@@ -185,16 +185,15 @@
   .zstrip i.warn {
     background: repeating-linear-gradient(-45deg, var(--warn) 0 2px, transparent 2px 4px);
   }
-  .ticks {
-    position: relative;
-    height: 5px;
-  }
-  .ticks i {
+  /* Ticks are rounded gaps cut across the bar at each quarter, so the bar reads as pills. */
+  .pill {
     position: absolute;
     top: 0;
-    width: 1px;
-    height: 5px;
-    background: var(--muted);
+    bottom: 0;
+    width: 4px;
+    border-radius: 99px;
+    background: var(--float-solid);
+    transform: translateX(-50%);
   }
   .tl {
     position: relative;
