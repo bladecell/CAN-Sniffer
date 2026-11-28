@@ -18,28 +18,27 @@
 
   let { card, name, word, on, reason, note = null, readout = null, onToggle }: Props = $props();
   const disabled = $derived(reason !== null);
-  const label = $derived(card.style === "button" ? (on ? `Stop ${name.toLowerCase()}` : `Start ${name.toLowerCase()}`) : name);
+  const labels = $derived(card.style === "button" ? ["Stop", "Start"] : ["Off", "On"]);
+  const pick = (next: boolean) => next !== on && onToggle();
 </script>
 
 <div class="t" class:disabled>
-  <div class="top">
+  <div class="hd">
     <span class="nm">{name}</span>
-    {#if card.style === "switch"}
-      <button type="button" role="switch" class="sw" aria-checked={on} aria-label={name} aria-describedby="{card.id}-reason" {disabled} onclick={onToggle}>
-        <span class="knob"></span>
-      </button>
-    {:else}
-      <button type="button" class="btn sm tgl" aria-pressed={on} aria-label={label} aria-describedby="{card.id}-reason" {disabled} onclick={onToggle}>
-        <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="1.5" /></svg>
-        {on ? "Stop" : "Start"}
-      </button>
+    {#if reason}
+      <span class="st why" id="{card.id}-reason" title={reason}>{reason}</span>
+    {:else if (word !== "On" && word !== "Off") || note}
+      {@const text = note ? `${word} ${note}` : word}
+      <span class="st wd" title={text}>{text}</span>
     {/if}
+  </div>
+  <div class="seg eq" role="group" aria-label={name} aria-describedby={reason ? `${card.id}-reason` : undefined}>
+    <button type="button" aria-pressed={!on} {disabled} onclick={() => pick(false)}>{labels[0]}</button>
+    <button type="button" aria-pressed={on} {disabled} onclick={() => pick(true)}>{labels[1]}</button>
   </div>
   {#if readout && card.h >= 3}
     <div class="big"><span class="dv">{readout.value}</span>{#if readout.unit}<span class="u">{readout.unit}</span>{/if}</div>
   {/if}
-  <span class="wd">{word}{#if note && !reason} <span class="nt">{note}</span>{/if}</span>
-  <span class="why" id="{card.id}-reason">{reason ?? ""}</span>
 </div>
 
 <style>
@@ -48,21 +47,15 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 2px;
+    gap: 8px;
     height: 100%;
     min-width: 0;
-    padding: 8px 12px 10px;
+    padding: 12px 16px;
     color: var(--text);
   }
-  .top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
-  }
   .nm {
-    flex: 1;
+    flex: 0 0 auto;
+    max-width: 60%;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -89,75 +82,35 @@
     font-weight: 700;
   }
   .wd {
-    font-size: 0.95rem;
-    font-weight: 800;
-  }
-  .nt {
-    color: var(--muted);
     font-size: 0.78rem;
-    font-weight: 600;
+    font-weight: 700;
   }
   .t.disabled .nm,
   .t.disabled .wd {
     color: var(--muted);
   }
-  .why {
-    min-height: 1.2em;
+  .hd {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    height: 1.2rem;
+    line-height: 1.2rem;
+  }
+  .st {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+  }
+  .why {
     color: var(--muted);
     font-size: 0.78rem;
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .sw {
-    position: relative;
-    flex: none;
-    width: 64px;
-    min-width: 44px;
-    height: 44px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 99px;
-    background: var(--ctl);
-    cursor: pointer;
-  }
-  .sw[aria-checked="true"] {
-    background: var(--accent);
-  }
-  .knob {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--float-solid);
-    transition: transform 0.2s;
-  }
-  .sw[aria-checked="true"] .knob {
-    transform: translateX(20px);
-    background: var(--on-accent);
-  }
-  .tgl {
-    flex: none;
-    min-height: 44px;
-    padding: 0 14px;
-    font-weight: 800;
-  }
-  .tgl svg {
-    fill: currentColor;
-  }
-  .tgl[aria-pressed="true"] {
-    color: var(--crit);
-  }
-  .sw:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .sw:focus-visible {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
   }
 </style>

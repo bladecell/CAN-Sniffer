@@ -29,7 +29,7 @@
     const unit = card.w >= 4 && rec ? `${formatBytes(rec.file_bytes)} written` : null;
     return { value: elapsedClock(now - recordingStore.startedAt), unit };
   });
-  const note = $derived(rec?.state === "error" && rec.last_error ? rec.last_error : on && rec ? `Trip ${rec.trip}, ${rec.rows} rows` : null);
+  const note = $derived(rec?.state === "error" && rec.last_error ? rec.last_error : null);
 </script>
 
 <ToggleControl {card} name="Recorder" word={control.word} {on} reason={control.reason} {note} {readout} onToggle={control.toggle} />

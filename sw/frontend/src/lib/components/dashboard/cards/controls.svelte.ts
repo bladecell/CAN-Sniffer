@@ -58,6 +58,12 @@ export function recorderControl(): Control {
     await vehicleStore.requestSystem();
     sdRead = true;
   });
+  // The store's clock only moves while something ticks it; the countdown needs it to end the cooldown.
+  $effect(() => {
+    if (!recordingStore.coolingDown) return;
+    const id = setInterval(() => (recordingStore.clock = Date.now()), 250);
+    return () => clearInterval(id);
+  });
   const rec = $derived(recordingStore.status);
   const on = $derived(rec?.state === "recording");
   const stopping = $derived(rec?.state === "stopping" || recordingStore.busy);
