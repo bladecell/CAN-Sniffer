@@ -7,7 +7,7 @@
   import { placePopup } from "$lib/popoverAnchor";
   import { FILTER_FIELDS, opsFor, parseFilterValue, type FilterField, type FilterOp, type FilterRule } from "$lib/canBus/canFilter";
   import { relTime } from "$lib/canBus/canFormat";
-  import { measureHeight, trackUnder } from "$lib/layers";
+  import { measureHeight, portal, trackUnder } from "$lib/layers";
   import { formatId, idColorIndex, idKey } from "$lib/canBus/canIds";
 
   type Row = LogRow | IdView;
@@ -142,14 +142,17 @@
     else if (top <= 4 && held) held = null;
   }
 
+  // Portalled out of the blurred card, into the top layer, so position:fixed is viewport-relative and the blur survives.
+  const openPopover = (el: HTMLElement) => el.showPopover?.();
+
   const count = $derived(mode === "log" ? shownRows.length : shownById.length);
 </script>
 
 <svelte:window
   onpointerdown={(e) => {
     const t = e.target as Element;
-    if (adding && !wrapEl?.contains(t) && !t.closest(".select-menu-list")) adding = false;
-    if (viewing && !viewEl?.contains(t)) viewing = false;
+    if (adding && !wrapEl?.contains(t) && !t.closest(".ft-pop, .select-menu-list")) adding = false;
+    if (viewing && !viewEl?.contains(t) && !t.closest(".ft-view")) viewing = false;
   }}
 />
 
@@ -175,7 +178,7 @@
           {@render label("filter", "Filter", draft.length)}
         </button>
         {#if adding}
-          <div class="popup ft-pop" use:placePopup={() => wrapEl} role="dialog" aria-label="Filters" tabindex="-1" onkeydown={(e) => e.key === "Escape" && (adding = false)}>
+          <div class="popup ft-pop" use:portal use:openPopover use:placePopup={() => wrapEl} popover="manual" role="dialog" aria-label="Filters" tabindex="-1" onkeydown={(e) => e.key === "Escape" && (adding = false)}>
             <div class="ft-pop-h">Filter by</div>
             <div class="ft-rules">
               {#each draft as r, i (r.key)}
@@ -209,7 +212,7 @@
           {@render label("eye", "View", hidden.size)}
         </button>
         {#if viewing}
-          <div class="popup ft-view" use:placePopup={() => viewEl} role="menu" tabindex="-1" onkeydown={(e) => e.key === "Escape" && (viewing = false)}>
+          <div class="popup ft-view" use:portal use:openPopover use:placePopup={() => viewEl} popover="manual" role="menu" tabindex="-1" onkeydown={(e) => e.key === "Escape" && (viewing = false)}>
             {#each COLS as c (c.key)}
               {#if c.key === "b0"}
                 <button type="button" role="menuitemcheckbox" aria-checked={bytesShown > 0} class="ft-col" onclick={toggleData}>
@@ -332,6 +335,8 @@
   }
   .ft-pop {
     position: fixed;
+    inset: auto;
+    margin: 0;
     z-index: 50;
     box-sizing: border-box;
     width: min(600px, calc(100vw - 16px));
@@ -416,6 +421,8 @@
   }
   .ft-view {
     position: fixed;
+    inset: auto;
+    margin: 0;
     z-index: 50;
     box-sizing: border-box;
     overflow-y: auto;
