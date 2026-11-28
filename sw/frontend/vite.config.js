@@ -6,6 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
+const { version: WEB_VERSION } = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
+
 // 7-Zip's deflate beats zlib -9 by ~4%; falls back to zlib when 7z is missing.
 const gzipIndex = () => ({
 	name: 'gzip-index',
@@ -36,6 +38,7 @@ const rewriteOrigin = (req) => {
 };
 
 export default defineConfig({
+	define: { __WEB_VERSION__: JSON.stringify(WEB_VERSION) },
 	plugins: [
 		svelte(),
 		viteSingleFile(),

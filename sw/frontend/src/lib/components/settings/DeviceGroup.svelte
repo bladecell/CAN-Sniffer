@@ -36,7 +36,7 @@
   }
 </script>
 
-{#if anyShown(q, GROUP.device, [ROW.firmware])}
+{#if anyShown(q, GROUP.device, [ROW.firmware, ROW.webUi])}
 <div class="st-sec">
   <h2>Firmware</h2>
   <div class="st-list">
@@ -44,6 +44,9 @@
       <SettingRow title={ROW.firmware.title} hint={loaded ? `API version ${sys.api_version}` : "Reading the device"} inline>
         <span class="st-val">{loaded && sys.app_version ? sys.app_version : "Unknown"}</span>
       </SettingRow>
+    {/if}
+    {#if show(ROW.webUi)}
+      <SettingRow title={ROW.webUi.title} inline><span class="st-val">{__WEB_VERSION__}</span></SettingRow>
     {/if}
   </div>
 </div>

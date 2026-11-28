@@ -61,6 +61,7 @@ export const ROW = {
   savedPin: { title: "Saved PIN", kw: "remember forget pin browser" },
   changePin: { title: "Change PIN", kw: "pin password 6 digits" },
   firmware: { title: "Installed", kw: "firmware version app" },
+  webUi: { title: "Web interface", kw: "frontend web ui version" },
   uptime: { title: "Uptime", kw: "up running time" },
   lastReset: { title: "Last reset", kw: "restart reason boot" },
   freeMemory: { title: "Free memory", kw: "heap ram memory" },
@@ -83,7 +84,7 @@ export const GROUP: Record<GroupId, GroupMeta> = {
   recorder: { id: "recorder", title: "Recorder", icon: "route", kw: "recorder trip start polling trigger automatic", rows: [ROW.autoPoll, ROW.recTrigger, ROW.recContinuous] },
   storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.pidFolder, ROW.sdFormat] },
   access: { id: "access", title: "Access", icon: "lock", kw: "pin login log out password", rows: [ROW.session, ROW.savedPin, ROW.changePin] },
-  device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.uptime, ROW.lastReset, ROW.freeMemory, ROW.debugMode, ROW.restart] },
+  device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.uptime, ROW.lastReset, ROW.freeMemory, ROW.debugMode, ROW.restart] },
 };
 
 export const GROUP_IDS: readonly GroupId[] = ["look", "wifi", "modem", "can", "sleep", "recorder", "storage", "access", "device"];

@@ -114,6 +114,7 @@
     {#if vehicleStore.system.app_version}
       <span class="chip">Firmware {vehicleStore.system.app_version}</span>
     {/if}
+    <span class="chip">Web {__WEB_VERSION__}</span>
     {#if settingsStore.restartRequired}
       <span class="chip c-warn"><Icon name="triangle-exclamation" size={14} />Restart required</span>
     {/if}
