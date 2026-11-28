@@ -30,6 +30,13 @@ export const CARD_TYPES = Object.keys(CARD_STYLES) as CardType[];
 
 export interface Thresholds { warn: number; critical: number }
 
+export const MAP_OPS = ["=", "!=", "<", "<=", ">", ">="] as const;
+export type MapOp = (typeof MAP_OPS)[number];
+/** Value card only: when the reading matches `op value`, `text` is shown instead of the number. The first matching rule wins. */
+export interface ValueRule { op: MapOp; value: number; text: string }
+export const MAP_MAX_RULES = 8;
+const MAP_TEXT_MAX = 16;
+
 /** The rows a Status card can show, in display order. */
 export const STATUS_ITEMS = [
   { key: "can", label: "CAN link" },
@@ -59,6 +66,8 @@ export interface Card {
   items?: OverviewItem[];
   /** Gauge only: the scale for this card, instead of the PID's range. Optional; old cards have none. */
   range?: { min: number; max: number };
+  /** Value only: readings shown as text, e.g. 1 -> "Open". */
+  valueMap?: ValueRule[];
   /** Status only: the info rows the user switched off. Absent means every row shows. */
   hidden?: StatusItemKey[];
 }
@@ -173,6 +182,16 @@ export function normalizeCard(raw: unknown, takenIds: Set<string>): Card | null 
     const keys: string[] = STATUS_ITEMS.map((i) => i.key);
     const hidden = [...new Set(raw.hidden.filter((k): k is StatusItemKey => typeof k === "string" && keys.includes(k)))];
     if (hidden.length > 0) card.hidden = hidden;
+  }
+  if (t === "value" && Array.isArray(raw.valueMap)) {
+    const rules: ValueRule[] = [];
+    for (const r of raw.valueMap.slice(0, 64)) {
+      if (rules.length >= MAP_MAX_RULES) break;
+      if (!isRecord(r) || !(MAP_OPS as readonly unknown[]).includes(r.op) || !isNum(r.value) || Math.abs(r.value) > RANGE_LIMIT) continue;
+      const label = text(r.text, MAP_TEXT_MAX);
+      if (label) rules.push({ op: r.op as MapOp, value: r.value, text: label });
+    }
+    if (rules.length > 0) card.valueMap = rules;
   }
   if (isRecord(raw.thresholds) && isNum(raw.thresholds.warn) && isNum(raw.thresholds.critical) && raw.thresholds.warn !== raw.thresholds.critical) {
     card.thresholds = { warn: raw.thresholds.warn, critical: raw.thresholds.critical };

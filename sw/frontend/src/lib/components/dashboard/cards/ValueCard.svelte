@@ -8,7 +8,7 @@
   import { holdEndsOf } from "$lib/telemetryChart/scroll";
   import { ChartScroll } from "$lib/telemetryChart/scroll.svelte";
   import { chartFrames } from "$lib/chartFrames.svelte";
-  import { bridgeGaps, chartWindowRead, emptyNote, formatReading, levelOf, readState, sparkScale, traceShape, windowOf } from "$lib/dashboardCardView";
+  import { bridgeGaps, chartWindowRead, emptyNote, formatReading, levelOf, mapValue, readState, sparkScale, traceShape, windowOf } from "$lib/dashboardCardView";
   import { pidSources } from "./cardSources.svelte";
   import CardTitle from "./CardTitle.svelte";
 
@@ -27,7 +27,11 @@
   const level = $derived(levelOf(value, card.thresholds));
   const direction = $derived(card.thresholds && card.thresholds.warn > card.thresholds.critical ? "low" : "high");
   const color = $derived(safeHexColor(def?.color));
-  const unit = $derived(def?.unit ?? "");
+  const mapped = $derived(mapValue(card.valueMap, value));
+  const shown = $derived(mapped ?? formatReading(value));
+  // The number fits about five characters; a longer mapped text shrinks to fit the card.
+  const fitCqw = $derived((120 / Math.max(5, mapped?.length ?? 0)).toFixed(1));
+  const unit = $derived(mapped !== null ? "" : (def?.unit ?? ""));
   const name = $derived(card.pids.length === 0 ? "Choose a PID" : (def?.name ?? `PID ${pid}`));
 
   pidSources();
@@ -100,7 +104,7 @@
           </g></g>
         </svg>
       {/if}
-      <span class="num" class:warn={level === "warn"} class:crit={level === "crit"} style:font-size="min(20px, 24cqw)">{formatReading(value)}{#if unit && value !== null}<span class="u"> {unit}</span>{/if}</span>
+      <span class="num" class:warn={level === "warn"} class:crit={level === "crit"} style:font-size="min(20px, {fitCqw}cqw)">{shown}{#if unit && value !== null}<span class="u"> {unit}</span>{/if}</span>
     </div>
   {:else}
     <CardTitle {name} {state} {level} {direction} iconOnly={card.w < 3} />
@@ -108,7 +112,7 @@
 
     {#if state === "value"}
       <div class="row">
-        <span class="num" class:warn={level === "warn"} class:crit={level === "crit"} style:font-size="min({numPx}px, 24cqw)">{formatReading(value)}</span>
+        <span class="num" class:warn={level === "warn"} class:crit={level === "crit"} style:font-size="min({numPx}px, {fitCqw}cqw)">{shown}</span>
         {#if unit && value !== null}<span class="u">{unit}</span>{/if}
       </div>
     {:else}

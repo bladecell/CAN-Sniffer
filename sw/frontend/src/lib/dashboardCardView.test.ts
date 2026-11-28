@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { createChartBuffer } from "./chartBuffer";
 import { windowPoints } from "./telemetryChart/series";
 import { SCROLL_HEADROOM_MS } from "./telemetryChart/scroll";
+import { type ValueRule } from "./dashboardModel";
 import {
+    mapValue,
   arcPath,
   arcPoint,
   sweepPath,
@@ -365,5 +367,24 @@ describe("traceShape continuity", () => {
       const gap = Math.min(...bv.map((b) => Math.hypot(b.x + offset - p.x, b.y - p.y)));
       expect(gap).toBeLessThan(0.1);
     }
+  });
+});
+
+describe("mapValue", () => {
+  const rules: ValueRule[] = [{ op: "=", value: 1, text: "Open" }, { op: ">=", value: 5, text: "High" }, { op: "!=", value: 0, text: "Other" }];
+  test("first match wins, every operator", () => {
+    expect(mapValue(rules, 1)).toBe("Open");
+    expect(mapValue(rules, 7)).toBe("High");
+    expect(mapValue(rules, 2)).toBe("Other");
+    expect(mapValue(rules, 0)).toBeNull();
+    expect(mapValue([{ op: "<", value: 3, text: "a" }], 2)).toBe("a");
+    expect(mapValue([{ op: "<", value: 3, text: "a" }], 3)).toBeNull();
+    expect(mapValue([{ op: "<=", value: 3, text: "a" }], 3)).toBe("a");
+    expect(mapValue([{ op: ">", value: 3, text: "a" }], 3)).toBeNull();
+  });
+  test("no rules, no reading or NaN gives null", () => {
+    expect(mapValue(undefined, 1)).toBeNull();
+    expect(mapValue(rules, null)).toBeNull();
+    expect(mapValue(rules, NaN)).toBeNull();
   });
 });

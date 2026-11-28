@@ -168,3 +168,16 @@ describe("overview items", () => {
     expect(clampSize(o, 5, 2)).toEqual({ w: 5, h: 2 });
   });
 });
+
+describe("valueMap", () => {
+  const base = { type: "value", style: "big", pids: [1], w: 3, h: 2 };
+  test("keeps valid rules, drops bad ones, caps at 8", () => {
+    const c = normalizeCard({ ...base, valueMap: [{ op: "=", value: 1, text: " On " }, { op: "~", value: 1, text: "x" }, { op: "<", value: "2", text: "x" }, { op: ">", value: 2, text: "" }, ...Array.from({ length: 12 }, (_, i) => ({ op: "=", value: i + 10, text: "t" }))] }, new Set());
+    expect(c?.valueMap?.[0]).toEqual({ op: "=", value: 1, text: "On" });
+    expect(c?.valueMap?.length).toBe(8);
+  });
+  test("only on value cards, absent when empty", () => {
+    expect(normalizeCard({ ...base, valueMap: [] }, new Set())?.valueMap).toBeUndefined();
+    expect(normalizeCard({ ...base, type: "bar", style: "plain", valueMap: [{ op: "=", value: 1, text: "On" }] }, new Set())?.valueMap).toBeUndefined();
+  });
+});

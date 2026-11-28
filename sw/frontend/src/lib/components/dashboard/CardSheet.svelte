@@ -10,7 +10,7 @@
   import SizePicker from "./SizePicker.svelte";
   import { cardBodies } from "./cardRegistry";
   import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
-  import { CARD_STYLES, CARD_TYPES, OVERVIEW_MAX_ITEMS, STATUS_ITEMS, type Card, type CardType, type StatusItemKey, clampSize, defaultSize, sizeLimits, type OverviewItem, type Thresholds } from "$lib/dashboardModel";
+  import { CARD_STYLES, CARD_TYPES, OVERVIEW_MAX_ITEMS, STATUS_ITEMS, type Card, type CardType, type StatusItemKey, clampSize, defaultSize, sizeLimits, type OverviewItem, type Thresholds, MAP_MAX_RULES, MAP_OPS, type MapOp, type ValueRule } from "$lib/dashboardModel";
   import type { CardInput } from "$lib/dashboardOps";
   import {
     STYLE_LABELS,
@@ -46,6 +46,7 @@
       pids: card ? [...card.pids] : [],
       items: card?.items ? card.items.map((i) => ({ ...i })) : [],
       hidden: card?.hidden ? [...card.hidden] : [],
+      valueMap: card?.valueMap ? card.valueMap.map((x) => ({ ...x })) : [],
       sectionId: initialSection || sections[0]?.id || "",
       w: card?.w ?? sizeSeed.w,
       h: card?.h ?? sizeSeed.h,
@@ -59,6 +60,8 @@
   let pids = $state<number[]>(seed.pids);
   let items = $state<OverviewItem[]>(seed.items);
   let hidden = $state<StatusItemKey[]>(seed.hidden);
+  let valueMap = $state<ValueRule[]>(seed.valueMap);
+  let openRule = $state<string | null>(null);
   let sectionId = $state(seed.sectionId);
   let w = $state(seed.w);
   let h = $state(seed.h);
@@ -87,6 +90,8 @@
   const previewThresholds = $derived<Thresholds | undefined>(
     withThresholds && alertsOn && warn !== undefined && critical !== undefined ? { warn, critical } : undefined,
   );
+  // Rules need a text to count; an empty one is dropped on save, as the model does.
+  const valid = (rules: ValueRule[]) => rules.filter((x) => x.text.trim() && Number.isFinite(x.value)).map((x) => ({ ...x }));
   const previewCard = $derived<Card>({
     id: "preview",
     type,
@@ -96,6 +101,7 @@
     h: size.h,
     items: type === "overview" ? items : undefined,
     hidden: type === "status" ? hidden : undefined,
+    valueMap: type === "value" ? valid(valueMap) : undefined,
     thresholds: previewThresholds,
   });
   const Body = $derived(cardBodies[type]);
@@ -243,6 +249,19 @@
     setDefaults();
   }
 
+  const ruleOptions: SelectMenuOption<string>[] = MAP_OPS.map((op) => ({ value: op, label: op }));
+  const ruleRows = $derived(valueMap.map((x, i) => ({ id: String(i), name: `${x.op} ${Number.isFinite(x.value) ? x.value : "?"}  →  ${x.text || "…"}`, unit: "" })));
+  function addRule(op: string) {
+    valueMap = [...valueMap, { op: op as MapOp, value: 1, text: "" }];
+    openRule = String(valueMap.length - 1);
+  }
+  function moveRule(i: number, d: number) {
+    const next = [...valueMap];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    valueMap = next;
+    openRule = null;
+  }
+
   function buildInput(): { input?: CardInput; error?: string } {
     if (type === "overview" ? items.length === 0 : pids.length < lo) {
       return { error: type === "overview" ? "Add at least one item." : "Choose a PID." };
@@ -273,6 +292,7 @@
         ...(cardRange ? { range: cardRange } : {}),
         ...(type === "overview" ? { items: items.map((it) => ({ ...it })) } : {}),
         ...(type === "status" ? { hidden: [...hidden] } : {}),
+        ...(type === "value" && valid(valueMap).length ? { valueMap: valid(valueMap) } : {}),
       },
     };
   }
@@ -405,6 +425,38 @@
       </fieldset>
     {/if}
 
+    {#if type === "value" && catalogState === "ready"}
+      <ItemList
+        title="Show text instead of the value"
+        rows={ruleRows}
+        options={ruleOptions}
+        max={MAP_MAX_RULES}
+        emptyHint="No rules. The reading shows as a number."
+        onAdd={addRule}
+        onRemove={(i) => { valueMap = valueMap.filter((_, j) => j !== i); openRule = null; }}
+        onMove={moveRule}
+        onReorder={(ids) => { valueMap = ids.map((id) => valueMap[Number(id)]); openRule = null; }}
+        openId={openRule}
+        onToggle={(id) => (openRule = openRule === id ? null : id)}
+      >
+        {#snippet body(_row, i)}
+          <div class="db-rule">
+            <Field id="db-rule-op-{i}" label="When value is">
+              <SelectMenu id="db-rule-op-{i}" ariaLabel="Comparison" options={ruleOptions} value={valueMap[i].op} onChange={(op) => (valueMap[i].op = op as MapOp)} />
+            </Field>
+            <Field id="db-rule-v-{i}" label="Value">
+              {#snippet children(labelId, msgId)}
+                <NumberStepper id="db-rule-v-{i}" {labelId} describedBy={msgId} bind:value={valueMap[i].value} step={1} />
+              {/snippet}
+            </Field>
+            <Field id="db-rule-t-{i}" label="Show">
+              <input class="in" type="text" id="db-rule-t-{i}" maxlength="16" aria-label="Text to show" bind:value={valueMap[i].text} />
+            </Field>
+          </div>
+        {/snippet}
+      </ItemList>
+    {/if}
+
     {#if withThresholds}
       <div class="db-field">
         <span class="db-label">Thresholds</span>
@@ -453,6 +505,20 @@
 </Sheet>
 
 <style>
+  .db-rule {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr 1fr;
+    gap: 8px;
+    align-items: start;
+  }
+  @media (max-width: 520px) {
+    .db-rule {
+      grid-template-columns: 1fr 1fr;
+    }
+    .db-rule > :last-child {
+      grid-column: 1 / -1;
+    }
+  }
   .db-form {
     display: grid;
     gap: 14px;

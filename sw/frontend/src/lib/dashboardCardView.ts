@@ -1,6 +1,6 @@
 // Pure view rules for the dashboard cards: levels, read states, control reasons, gauge and chart geometry, labels.
 // No DOM and no stores, so it runs under bun test.
-import type { Thresholds } from "./dashboardModel";
+import type { Thresholds, ValueRule } from "./dashboardModel";
 import { decimate, pathOf, windowPoints, type Pt } from "./telemetryChart/series";
 import { SCROLL_HEADROOM_MS } from "./telemetryChart/scroll";
 import type { PidValue } from "./types";
@@ -53,6 +53,22 @@ export function controlReason(i: ControlInput): string | null {
 export function formatReading(v: number | null): string {
   if (!finite(v)) return "—";
   return Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
+}
+
+/** The text of the first rule the reading matches, or null (no rules, no reading, no match). */
+export function mapValue(rules: readonly ValueRule[] | undefined, v: number | null): string | null {
+  if (!rules || !finite(v)) return null;
+  const hit = rules.find((r) => {
+    switch (r.op) {
+      case "=": return v === r.value;
+      case "!=": return v !== r.value;
+      case "<": return v < r.value;
+      case "<=": return v <= r.value;
+      case ">": return v > r.value;
+      case ">=": return v >= r.value;
+    }
+  });
+  return hit ? hit.text : null;
 }
 
 /** Font size for a number of `chars` characters inside `width` units: the base size, or smaller so it fits (bold digits are about 0.7 em wide). */
