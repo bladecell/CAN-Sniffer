@@ -262,6 +262,7 @@
     transform: translateY(-50%);
     color: var(--ctl-sub);
     pointer-events: none;
+    z-index: 1;
   }
   .st-search .in {
     width: 100%;
