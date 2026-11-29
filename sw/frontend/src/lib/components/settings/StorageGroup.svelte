@@ -19,6 +19,7 @@
     type SdInfoWire,
     type SettingsDoc,
   } from "$lib/settingsModel";
+  import SdBrowserSheet from "./SdBrowserSheet.svelte";
   import ApplyBar from "./ApplyBar.svelte";
   import SettingRow from "./SettingRow.svelte";
 
@@ -81,6 +82,7 @@
     if (await settingsStore.save("system", built.patch)) folder = null;
   }
 
+  let browsing = $state(false);
   let confirmFormat = $state(false);
   let formatting = $state(false);
   async function format() {
@@ -124,7 +126,7 @@
 
 <div class="st-sec">
   <h2>Files</h2>
-  {#if anyShown(q, GROUP.storage, [ROW.pidFolder, ROW.sdFormat])}
+  {#if anyShown(q, GROUP.storage, [ROW.pidFolder, ROW.sdBrowse, ROW.sdFormat])}
   <div class="st-list">
     {#if doc && show(ROW.pidFolder)}
       <SettingRow title={ROW.pidFolder.title} hint="Where Open file and Save selected look for .json files." stack error={built.errors.pid_def_path}>
@@ -138,6 +140,11 @@
         />
       </SettingRow>
     {/if}
+    {#if show(ROW.sdBrowse) && view?.kind === "ok"}
+      <SettingRow title={ROW.sdBrowse.title}>
+        <button type="button" class="btn" onclick={() => (browsing = true)}><Icon name="folder-open" size={16} />Browse…</button>
+      </SettingRow>
+    {/if}
     {#if show(ROW.sdFormat)}
       <SettingRow title={ROW.sdFormat.title} hint="Erases every file on the card. Trips and PID files are lost.">
         <button type="button" class="btn danger" onclick={() => (confirmFormat = true)} disabled={formatting}>
@@ -148,6 +155,8 @@
   </div>
   {/if}
 </div>
+
+<SdBrowserSheet open={browsing} onClose={() => (browsing = false)} />
 
 <ApplyBar {count} busy={settingsStore.saving} {blocked} onRevert={() => (folder = null)} onApply={apply} />
 

@@ -56,6 +56,7 @@ export const ROW = {
   sdStatus: { title: "Card status", kw: "sd card inserted removed mounted eject status" },
   sdUsage: { title: "Card usage", kw: "storage capacity sd used full" },
   pidFolder: { title: "PID library folder", kw: "pid json library path" },
+  sdBrowse: { title: "Browse files", kw: "files folders download delete browse sd card" },
   sdFormat: { title: "Format card", kw: "erase wipe destroy sd card" },
   session: { title: "Session", kw: "log out login" },
   savedPin: { title: "Saved PIN", kw: "remember forget pin browser" },
@@ -82,7 +83,7 @@ export const GROUP: Record<GroupId, GroupMeta> = {
   can: { id: "can", title: "CAN bus", icon: "engine", kw: "bitrate baud queue obd can filter mask acceptance", rows: [ROW.bitrate, ROW.rxQueue, ROW.txQueue, ROW.hwFilter] },
   sleep: { id: "sleep", title: "Sleep", icon: "moon", kw: "sleep battery voltage idle power drain", rows: [ROW.sleepState, ROW.batteryNow, ROW.keepAwake, ROW.sleepAuto, ROW.stayAwakeV, ROW.lowBatteryV, ROW.sleepNow] },
   recorder: { id: "recorder", title: "Recorder", icon: "route", kw: "recorder trip start polling trigger automatic", rows: [ROW.autoPoll, ROW.recTrigger, ROW.recContinuous] },
-  storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.pidFolder, ROW.sdFormat] },
+  storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.pidFolder, ROW.sdBrowse, ROW.sdFormat] },
   access: { id: "access", title: "Access", icon: "lock", kw: "pin login log out password", rows: [ROW.session, ROW.savedPin, ROW.changePin] },
   device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.uptime, ROW.lastReset, ROW.freeMemory, ROW.debugMode, ROW.restart] },
 };
