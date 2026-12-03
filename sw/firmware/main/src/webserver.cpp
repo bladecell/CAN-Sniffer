@@ -43,6 +43,7 @@
 #include "input_limits.hpp"
 #include "response_rules.hpp"
 #include "ws_session.hpp"
+#include "ws_status_burst.hpp"
 #include "json_budget.hpp"
 #include "middleware.hpp"
 #include "obd2_patch.hpp"
@@ -2168,9 +2169,11 @@ static void WSDataStreamTask(void* pvParameters)
             }
             if (wsStreamingEnabled.load())
             {
-                ws_send_can_status();
-                ws_send_recorder_state();
-                ws_send_sd_state(SDCard::getInstance().health_state());  // also tells a new session; changes go out at once
+                // Spaced so HTTPD frees a dispatcher slot between frames; back to back, the third was always refused.
+                ws_status_burst::sendSpaced(
+                    {[] { ws_send_can_status(); }, [] { ws_send_recorder_state(); },
+                     [] { ws_send_sd_state(SDCard::getInstance().health_state()); }},  // also tells a new session
+                    [] { vTaskDelay(pdMS_TO_TICKS(ws_status_burst::kGapMs)); });
             }
             else
             {

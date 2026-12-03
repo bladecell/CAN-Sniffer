@@ -6,6 +6,7 @@
 #include "../../../components/async_web_server/include/log_gate.hpp"
 #include "../../../components/async_web_server/include/ws_broadcast_dispatch.hpp"
 #include "../../../components/async_web_server/include/ws_session.hpp"
+#include "../../../main/include/ws_status_burst.hpp"
 #include "unity.h"
 
 struct FakeHttpd
@@ -886,6 +887,37 @@ static void test_log_gate_lets_exactly_one_of_many_racing_callers_through(void)
     }
 }
 
+struct BurstCtx { Dispatcher* d; FakeHttpd* h; Result res[3]; unsigned n; };
+static BurstCtx burst;
+template <unsigned I> static void burstSend() { burst.res[I] = burst.d->submit({burst.h}, packet, sizeof(packet)); ++burst.n; }
+static void burstDrain() { burst.h->run(); }
+static void burstNoPause() {}
+
+static void test_status_burst_without_a_pause_loses_the_third_frame()
+{
+    FakeHttpd h;
+    Dispatcher d;
+    TEST_ASSERT_TRUE(d.start());
+    burst = {&d, &h, {}, 0};
+    ws_status_burst::sendSpaced({burstSend<0>, burstSend<1>, burstSend<2>}, burstNoPause);
+    TEST_ASSERT_EQUAL(Result::full, burst.res[2]);
+    h.run();
+}
+
+static void test_status_burst_with_a_pause_delivers_all_three_frames()
+{
+    FakeHttpd h;
+    Dispatcher d;
+    TEST_ASSERT_TRUE(d.start());
+    burst = {&d, &h, {}, 0};
+    ws_status_burst::sendSpaced({burstSend<0>, burstSend<1>, burstSend<2>}, burstDrain);
+    h.run();
+    TEST_ASSERT_EQUAL(3, burst.n);
+    for (Result r : burst.res) { TEST_ASSERT_EQUAL(Result::accepted, r); }
+    TEST_ASSERT_EQUAL(3, h.sent.size());
+    TEST_ASSERT_EQUAL(0, d.pending());
+}
+
 extern "C" void run_ws_broadcast_tests(void)
 {
     RUN_TEST(test_failed_send_skips_client_in_queued_work);
@@ -933,4 +965,6 @@ extern "C" void run_ws_broadcast_tests(void)
     RUN_TEST(test_bulk_has_its_own_slot_next_to_status_and_pid_frames);
     RUN_TEST(test_bulk_after_a_pid_burst_is_delivered_in_queue_order);
     RUN_TEST(test_log_gate_lets_exactly_one_of_many_racing_callers_through);
+    RUN_TEST(test_status_burst_without_a_pause_loses_the_third_frame);
+    RUN_TEST(test_status_burst_with_a_pause_delivers_all_three_frames);
 }
