@@ -375,3 +375,9 @@ User-approved firmware-wide change.
 - **Trigger:** `trip_trigger::TripTrigger::step` is pure. Start: bus connected and RPM or speed above 0. End: 60 s (`kEndIdleMs`) of bus lost, or RPM and speed at 0, NaN, infinite, negative or stale (a reading older than 5 s). Unreadable counts as not running, so a broken signal ends a trip instead of recording nothing forever. It stops only trips it started, and a trip the user stopped is not restarted until the car has been off for 60 s. IMU `accelG` is an input reserved for HW v2 and ignored.
 - **Continuous polling is opt-in:** default off, so a parked car is not polled. Auto mode without it needs the user to keep `auto_poll` on, because RPM is only known while polling.
 - **Writer values unchanged:** 6 KB writer stack, 10 s / 8 KB batch stay as they are (user decision 2026-11-24).
+
+## 2026-12-03: Web server sized for one client (card 0230)
+- **Choice:** 3 async workers (was 6) and `max_open_sockets` 5 (was 7). One phone or laptop uses the frontend, so REST concurrency is low; the PID and raw streams run on WebSockets. Queue depth follows (2 x workers = 6).
+- **Measured (V1_1, 8 MB PSRAM, one client):** internal free at +4 s 40407 -> 68583 B, at +61 s 40379 -> 68519 B, minimum 9820 -> 34636 B. Worker stack free at about 88 s: 6476, 5792, 4116 of 8192 B, so stacks stay at 8 KiB.
+- **Cost:** a fourth simultaneous connection is refused, and parallel REST requests queue behind 3 workers.
+- **Not done:** 8 KiB admission threshold unchanged (raise later), Wi-Fi buffer counts unchanged. `WS broadcast dropped` (about 4 per 5 s) is unchanged by this and tracked on WS-DROP1.
