@@ -30,6 +30,8 @@ public:
 
     // Supervisor Settings
     esp_err_t setSupervisorConfig(const SUPERVISOR::Config& config);
+    // Writes only the pid_def_path key, so a concurrent PATCH /settings is not overwritten.
+    esp_err_t setPidDefPath(const char* path);
     esp_err_t getSupervisorConfig(SUPERVISOR::Config& config);
     esp_err_t setDefaultSupervisorConfig();
 

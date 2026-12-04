@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""On-device check of OBD-6: add, edit and remove a PID at runtime, persist to the SD card, reload.
+"""On-device check of OBD-6: add, edit and remove a PID at runtime, save, reload, and restore the active path.
 
 Usage: tools/check-pid-persistence.py [host]      (default can-sniffer.local, no auth)
-Backs up /sdcard/config/pid_def.json (path from GET /obd2), always restores it byte-identical, and fails if the
-restored file or the PID list differs from the original. Safe against the polling state: it does not start polling.
-Uses only documented endpoints (docs/api.md); no clear_dtc, no SD format.
+Works from any active pid_def_path (GET /obd2): /defaults (read-only), /userdata or /sdcard.
+From a read-only path the first save must save-as /userdata/<stem>.json (saved_as true) and repoint the active path;
+from a writable path it must write in place (saved_as false). Then it reloads from the active path, removes the test
+PID, saves again, and POSTs /pid_def/load with the original path so the original file is active again.
+Cleanup limits: no API deletes /userdata files, so a save-as copy stays on the device (its path is printed; it holds the
+original PID set again after cleanup). An /sdcard file is restored byte-identical. No clear_dtc, no SD format, no polling.
 """
-import hashlib
 import json
 import sys
 import urllib.error
@@ -47,14 +49,22 @@ def check(cond, msg):
         raise SystemExit(1)
 
 
+def active_path():
+    return jget("/obd2")["pid_def_path"]
+
+
 def main():
-    path = jget("/obd2")["pid_def_path"]
-    assert path.startswith("/sdcard/"), path
-    rel = path[len("/sdcard/"):]
-    status, original_file = call("GET", f"/sd_card/file/{rel}?download=true")
-    check(status == 200 and len(original_file) > 0, f"backup of {path}: {len(original_file)} bytes, sha256 {hashlib.sha256(original_file).hexdigest()[:16]}")
+    original_path = active_path()
+    read_only = original_path.startswith("/defaults/")
+    print(f"active pid_def_path: {original_path} ({'read-only' if read_only else 'writable'})")
+    sd_rel = original_path[len("/sdcard/"):] if original_path.startswith("/sdcard/") else None
+    sd_backup = None
+    if sd_rel:
+        status, sd_backup = call("GET", f"/sd_card/file/{sd_rel}?download=true")
+        check(status == 200 and len(sd_backup) > 0, f"backup of {original_path}: {len(sd_backup)} bytes")
     original = jget("/pid_def")["data"]
     check(not any(d["pid"] == TEST_PID for d in original), f"test PID {TEST_PID} is free")
+    copy_path = None
     try:
         # add
         entry = {"id": 2015, "mode": 34, "pid": TEST_PID, "length": 3, "name": "ZZ_PERSIST_TEST", "unit": "x",
@@ -69,35 +79,49 @@ def main():
                 d["name"], d["formula"] = "ZZ_PERSIST_TEST_EDIT", "A+1"
         status, body = call("PUT", "/pid_def", current)
         check(status == 204, f"edit via PUT /pid_def (status {status} {body[:100]})")
-        # save and inspect the file
-        status, _ = call("POST", "/pid_def/save")
-        check(status == 200, "POST /pid_def/save")
-        status, saved = call("GET", f"/sd_card/file/{rel}?download=true")
-        saved_list = json.loads(saved)
-        mine = [d for d in saved_list if d["pid"] == TEST_PID]
-        check(len(mine) == 1 and mine[0]["name"] == "ZZ_PERSIST_TEST_EDIT" and mine[0]["formula"] == "A+1",
-              "saved file contains the edited PID")
-        check(len(saved_list) == len(original) + 1, f"saved file has {len(saved_list)} PIDs (original {len(original)} + 1)")
-        # reload from the file
-        status, _ = call("POST", "/pid_def/load")
-        check(status == 200, "POST /pid_def/load")
+        # save: save-as from read-only, in place otherwise
+        status, body = call("POST", "/pid_def/save")
+        check(status == 200, f"POST /pid_def/save (status {status} {body[:200]})")
+        res = json.loads(body)
+        saved_path = res["pid_def_path"]
+        if read_only:
+            check(res["saved_as"] is True and saved_path.startswith("/userdata/") and saved_path.endswith(".json"),
+                  f"save-as from read-only wrote {saved_path}")
+            copy_path = saved_path
+            check(active_path() == saved_path, "active pid_def_path now names the /userdata copy")
+        else:
+            check(res["saved_as"] is False and saved_path == original_path, f"saved in place at {saved_path}")
+            check(active_path() == original_path, "active pid_def_path unchanged")
+        files = {f["path"]: f for f in jget("/pid_files")["files"]}
+        check(saved_path in files and not files[saved_path]["read_only"], "GET /pid_files lists the saved file as writable")
+        # reload from the active path and check the edit survived
+        status, body = call("POST", "/pid_def/load")
+        check(status == 200 and json.loads(body)["pid_def_path"] == saved_path, "POST /pid_def/load (active path)")
         reloaded = {d["pid"]: d for d in jget("/pid_def")["data"]}
-        check(TEST_PID in reloaded and reloaded[TEST_PID]["name"] == "ZZ_PERSIST_TEST_EDIT", "edit survived the reload")
-        # remove, save
+        check(TEST_PID in reloaded and reloaded[TEST_PID]["name"] == "ZZ_PERSIST_TEST_EDIT"
+              and reloaded[TEST_PID]["formula"] == "A+1", "edit survived the reload")
+        check(len(reloaded) == len(original) + 1, f"{len(reloaded)} PIDs after reload (original {len(original)} + 1)")
+        # remove, save, reload
         status, _ = call("DELETE", f"/pid_def/{TEST_PID}")
         check(status == 204, "remove via DELETE /pid_def/<pid>")
         status, _ = call("POST", "/pid_def/save")
-        status, saved = call("GET", f"/sd_card/file/{rel}?download=true")
-        check(all(d["pid"] != TEST_PID for d in json.loads(saved)), "saved file no longer contains the test PID")
-    finally:
-        # restore the user's file byte for byte, then reload it
-        status, _ = call("PUT", f"/sd_card/file/{rel}", original_file, raw=True, ctype="application/octet-stream")
-        print(f"restore upload -> {status}")
+        check(status == 200, "POST /pid_def/save after remove")
         call("POST", "/pid_def/load")
-    status, after_file = call("GET", f"/sd_card/file/{rel}?download=true")
-    check(after_file == original_file, "restored file is byte-identical")
+        check(all(d["pid"] != TEST_PID for d in jget("/pid_def")["data"]), "removal survived the reload")
+    finally:
+        if sd_rel and sd_backup is not None:
+            status, _ = call("PUT", f"/sd_card/file/{sd_rel}", sd_backup, raw=True, ctype="application/octet-stream")
+            print(f"restore upload of {original_path} -> {status}")
+        status, _ = call("POST", "/pid_def/load", {"pid_def_path": original_path})
+        print(f"restore active path via POST /pid_def/load {original_path} -> {status}")
+    check(active_path() == original_path, f"active pid_def_path restored to {original_path}")
     after = jget("/pid_def")["data"]
     check(after == original, f"GET /pid_def equals the original ({len(after)} PIDs)")
+    if sd_rel:
+        status, after_file = call("GET", f"/sd_card/file/{sd_rel}?download=true")
+        check(after_file == sd_backup, "restored /sdcard file is byte-identical")
+    if copy_path:
+        print(f"NOTE {copy_path} was created by save-as and remains on the device (no API deletes /userdata files)")
     print("OBD-6 persistence check passed")
 
 

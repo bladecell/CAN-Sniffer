@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
 
 #include "application_components.hpp"
 #include "atomic_file.hpp"
@@ -19,6 +20,7 @@
 #include "can_driver.hpp"
 #include "error_policy.hpp"
 #include "esp_attr.h"
+#include "esp_check.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -39,6 +41,8 @@
 #include "reset_reason.hpp"
 #include "sd_card.hpp"
 #include "settings.hpp"
+#include "settings_validation.hpp"
+#include "storage_paths.hpp"
 #include "utilities.h"
 
 static const char* TAG = "SUPERVISOR";
@@ -365,9 +369,9 @@ float SUPERVISOR::get_battery_voltage() const
 
 SUPERVISOR::PidDefinitionSaveResult SUPERVISOR::save_pid_def_to_json(const char* path)
 {
-    if (path == nullptr || !SDCard::is_path_under(path, "/sdcard"))
+    if (path == nullptr || !storage_paths::valid(path) || storage_paths::readOnly(path))
     {
-        ESP_LOGE(TAG, "Refusing to write PID definitions outside /sdcard");
+        ESP_LOGE(TAG, "Refusing to write PID definitions to a read-only or unknown path");
         return {ESP_ERR_INVALID_ARG, false};
     }
 
@@ -397,11 +401,16 @@ SUPERVISOR::PidDefinitionSaveResult SUPERVISOR::save_pid_def_to_json(const char*
     esp_err_t    ret = ESP_OK;
 
     {
-        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true);
-        if (!operation)
+        // Only the SD card needs the operation lease; /userdata is flash.
+        std::optional<SDCard::Operation> operation;
+        if (storage_paths::usesSdCard(path))
         {
-            free(jsonString);
-            return {operation.status(), operation.status() == ESP_ERR_TIMEOUT};
+            operation.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true));
+            if (!*operation)
+            {
+                free(jsonString);
+                return {operation->status(), operation->status() == ESP_ERR_TIMEOUT};
+            }
         }
 
         // Temp file, fsync, rename: a failed or interrupted save keeps the previous PID file (SUP-2).
@@ -427,7 +436,10 @@ SUPERVISOR::PidDefinitionSaveResult SUPERVISOR::save_pid_def_to_json(const char*
                 ret = ESP_FAIL;
                 break;
         }
-        SDCard::getInstance().report_io(ret);
+        if (operation.has_value())
+        {
+            SDCard::getInstance().report_io(ret);
+        }
     }
 
     free(jsonString);
@@ -441,11 +453,22 @@ SUPERVISOR::PidDefinitionSaveResult SUPERVISOR::save_pid_def_to_json(const char*
     return {ESP_OK, false};
 }
 
+esp_err_t SUPERVISOR::set_active_pid_def_path(const char* path)
+{
+    if (path == nullptr || !storage_paths::valid(path) || !settings_validation::sdPathValid(path))
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(Settings::getInstance().setPidDefPath(path), TAG, "persist pid_def_path");
+    set_pid_def_path(std::string(path));
+    return ESP_OK;
+}
+
 esp_err_t SUPERVISOR::load_pid_def_from_json(const char* path, bool bootOverride)
 {
-    if (path == nullptr || !SDCard::is_path_under(path, "/sdcard"))
+    if (path == nullptr || !storage_paths::valid(path))
     {
-        ESP_LOGE(TAG, "Refusing to read PID definitions outside /sdcard");
+        ESP_LOGE(TAG, "Refusing to read PID definitions outside /sdcard, /defaults and /userdata");
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -453,13 +476,20 @@ esp_err_t SUPERVISOR::load_pid_def_from_json(const char* path, bool bootOverride
     size_t bytes_read = 0;
 
     {
-        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true);
-        if (!operation)
+        std::optional<SDCard::Operation> operation;
+        if (storage_paths::usesSdCard(path))
         {
-            return operation.status();
+            operation.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true));
+            if (!*operation)
+            {
+                return operation->status();
+            }
         }
 
-        atomic_file::recover(path);  // finish a save that power loss interrupted
+        if (!storage_paths::readOnly(path))
+        {
+            atomic_file::recover(path);  // finish a save that power loss interrupted
+        }
 
         struct stat st;
         if (stat(path, &st) != 0)

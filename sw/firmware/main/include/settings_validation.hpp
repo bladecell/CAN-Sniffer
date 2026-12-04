@@ -22,7 +22,8 @@ constexpr int    kChannelMin  = 1;
 constexpr int    kChannelMax  = 13;
 constexpr int    kMaxConnMax  = 10;  // ESP32-S3 soft-AP limit
 
-constexpr std::string_view kSdPrefix = "/sdcard/";
+// Config file roots (storage_paths.hpp): the SD card, the read-only flash image and the writable flash partition.
+constexpr std::string_view kPathPrefixes[] = {"/sdcard/", "/defaults/", "/userdata/"};
 
 // A JSON number as an integer in [lo, hi]. The double -> integer cast of NaN, inf or an out-of-range value is undefined.
 inline bool checkedInt(double v, double lo, double hi, int64_t& out)
@@ -141,7 +142,12 @@ inline bool filterValid(uint32_t id, uint32_t mask, bool isExt)
 // --- System paths ---
 inline bool sdPathValid(std::string_view p)
 {
-  if (p.size() <= kSdPrefix.size() || p.size() > kPathMax || p.substr(0, kSdPrefix.size()) != kSdPrefix)
+  bool rooted = false;
+  for (std::string_view prefix : kPathPrefixes)
+  {
+    rooted = rooted || (p.size() > prefix.size() && p.substr(0, prefix.size()) == prefix);
+  }
+  if (!rooted || p.size() > kPathMax)
   {
     return false;
   }

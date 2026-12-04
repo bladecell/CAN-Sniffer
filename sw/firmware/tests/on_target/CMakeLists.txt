@@ -21,8 +21,8 @@ if(NOT EXISTS "${SDKCONFIG}")
      NOT harness_config MATCHES "CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y")
     message(FATAL_ERROR "Only approved V1_1/16MB hardware is supported")
   endif()
-  string(REPLACE "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions_v1.csv\""
-    "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"${FIRMWARE_DIR}/partitions_v1.csv\""
+  string(REPLACE "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions.csv\""
+    "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"${FIRMWARE_DIR}/partitions.csv\""
     harness_config "${harness_config}")
   file(WRITE "${SDKCONFIG}" "${harness_config}")
 endif()

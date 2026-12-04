@@ -50,10 +50,4 @@ inline int statusFor(Op op)
 }
 inline constexpr const char* kCode = "PID_BUILTIN";
 
-// The seed runs only when the load found the file confirmed missing; never for a file that exists (any other result).
-inline bool shouldSeed(esp_err_t loadResult)
-{
-    return loadResult == ESP_ERR_NOT_FOUND;
-}
-
 }  // namespace pidcore

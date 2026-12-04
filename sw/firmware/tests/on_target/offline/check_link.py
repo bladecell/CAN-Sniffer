@@ -46,7 +46,7 @@ def main():
         if required not in config:
             raise ValueError(f"wrong configuration: {required}")
     firmware = pathlib.Path(__file__).resolve().parents[3]
-    partition = firmware / "partitions_v1.csv"
+    partition = firmware / "partitions.csv"
     if f'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="{partition}"' not in config:
         raise ValueError("production partition CSV not selected")
     description = json.loads((build / "project_description.json").read_text())

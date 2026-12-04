@@ -42,7 +42,7 @@ test bodies and reject the old erase-capable bootstrap/restart/duplicate cases.
 ELF checks establish simulator -> single wrapper -> SDK task creation, retention
 of the original OBD injection branch and Unity entry, and absence of linked
 settings erase-recovery/Wi-Fi startup/supervisor. The emitted partition binary
-is compared against independently generated production `partitions_v1.csv`.
+is compared against independently generated production `partitions.csv`.
 These are offline wiring/policy checks, not FreeRTOS, TWAI or NVS execution.
 
 ## Future operator preconditions (separate authorization required)

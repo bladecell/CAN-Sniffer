@@ -10,12 +10,12 @@
 #include "led_status.hpp"
 #include "obd2.hpp"
 #include "obd2_simulator.hpp"
-#include "pid_core.hpp"
 #include "can_mode_service.hpp"
 #include "recorder.hpp"
 #include "sd_card.hpp"
 #include "settings.hpp"
 #include "settings_merge.hpp"
+#include "storage_paths.hpp"
 #include "supervisor.hpp"
 #include "utilities.h"
 #include "webserver.hpp"
@@ -144,21 +144,41 @@ esp_err_t bootstrapSettings(void*)
     return SUPERVISOR::getInstance().load_config_from_nvs();
 }
 
+// Mounts one LittleFS partition. Value-init then assign: IDF 6 littlefs has a conditional blockdev member.
+static esp_err_t mountLittlefs(const char* base, const char* label, bool readOnly)
+{
+    esp_vfs_littlefs_conf_t conf{};
+    conf.base_path              = base;
+    conf.partition_label        = label;
+    conf.read_only              = readOnly;
+    conf.format_if_mount_failed = !readOnly;  // userdata: first boot finds an erased partition
+    const esp_err_t err         = esp_vfs_littlefs_register(&conf);
+    if (err == ESP_OK)
+    {
+        ESP_LOGI("FS", "%s partition mounted at %s%s", label, base, readOnly ? " (read-only)" : "");
+    }
+    return err;
+}
+
+// Like /www these mounts are retained across sleep (decisions.md, deinit exceptions): no deinit.
 esp_err_t setupFlashFilesystem(void*)
 {
-    // Value-init then assign: IDF 6 littlefs has a conditional blockdev member.
-    esp_vfs_littlefs_conf_t www_conf{};
-    www_conf.base_path       = "/www";
-    www_conf.partition_label = "www";
-    www_conf.read_only       = true;
-
-    esp_err_t err = esp_vfs_littlefs_register(&www_conf);
+    esp_err_t err = mountLittlefs("/www", "www", true);
     if (err != ESP_OK)
     {
         ESP_LOGE("FS", "Failed to mount WWW partition. Did you flash it?");
         return err;
     }
-    ESP_LOGI("FS", "WWW partition mounted successfully at /www");
+
+    // A failed mount disables that feature only: no default PID file / DTC descriptions, no saved user PID files.
+    if (mountLittlefs(storage_paths::kDefaults, "defaults", true) != ESP_OK)
+    {
+        ESP_LOGE("FS", "Failed to mount the defaults partition; built-in PID file and DTC descriptions unavailable");
+    }
+    if (mountLittlefs(storage_paths::kUserdata, "userdata", false) != ESP_OK)
+    {
+        ESP_LOGE("FS", "Failed to mount the userdata partition; PID files cannot be saved to flash");
+    }
 
     return ESP_OK;
 }
@@ -310,35 +330,14 @@ esp_err_t setupObd(void*)
         ESP_LOGE(TAG, "Failed to install the core PIDs: %s", esp_err_to_name(coreRet));
     }
 
-    if (!SDCard::getInstance().is_mounted())
-    {
-        ESP_LOGW(TAG, "No SD card mounted, OBD2 runs with the core PIDs only");
-        return ESP_OK;
-    }
-
+    // The active file is the NVS pid_def_path: flash (/defaults, /userdata) or the SD card. A failed or missing load
+    // leaves the core PIDs installed above; nothing is written or created.
     const auto pidPath = SUPERVISOR::getInstance().get_pid_def_path();
-    ret                       = SUPERVISOR::getInstance().load_pid_def_from_json(pidPath.c_str(), true);
-
-    if (pidcore::shouldSeed(ret))
-    {
-        // First mount without a PID file: write the core set so the user can edit it. Never overwrites a file
-        // (load returned "confirmed missing"); a failed save only logs, the core PIDs stay active.
-        const auto seeded = SUPERVISOR::getInstance().save_pid_def_to_json(pidPath.c_str());
-        if (seeded.error == ESP_OK)
-        {
-            ESP_LOGI(TAG, "Seeded %s with the core PIDs", pidPath.c_str());
-        }
-        else
-        {
-            ESP_LOGW(TAG, "Could not seed %s: %s", pidPath.c_str(), esp_err_to_name(seeded.error));
-        }
-        ret = ESP_OK;
-    }
-
+    ret                = SUPERVISOR::getInstance().load_pid_def_from_json(pidPath.c_str(), true);
     if (ret != ESP_OK)
     {
-        ESP_LOGE(TAG, "Failed to load PID definitions, core PIDs only: %s", esp_err_to_name(ret));
-        return ret;
+        ESP_LOGW(TAG, "PID file %s not loaded (%s), core PIDs only", pidPath.c_str(), esp_err_to_name(ret));
+        return ESP_OK;  // degrade: the core PIDs stay active, polling still works
     }
 
     ESP_LOGI(TAG, "OBD2 interface initialized");

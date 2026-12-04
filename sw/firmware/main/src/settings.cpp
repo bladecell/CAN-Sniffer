@@ -190,11 +190,11 @@ const char* Settings::checkSupervisorConfig(const SUPERVISOR::Config& c)
 {
     if (!sv::sdPathValid(c.pid_def_path))
     {
-        return "pid_def_path must be an /sdcard/ path of at most 255 bytes";
+        return "pid_def_path must be an /sdcard/, /defaults/ or /userdata/ path of at most 255 bytes";
     }
     if (!sv::sdPathValid(c.dtc_desc_path))
     {
-        return "dtc_desc_path must be an /sdcard/ path of at most 255 bytes";
+        return "dtc_desc_path must be an /sdcard/, /defaults/ or /userdata/ path of at most 255 bytes";
     }
     return power_settings::check(c.power);
 }
@@ -441,6 +441,25 @@ esp_err_t Settings::setSupervisorConfig(const SUPERVISOR::Config& config)
     ESP_GOTO_ON_ERROR(nvs_commit(handle), out, TAG, "commit");
     ESP_LOGI(TAG, "Supervisor Config Saved");
 
+out:
+    nvs_close(handle);
+    return ret;
+}
+
+esp_err_t Settings::setPidDefPath(const char* path)
+{
+    if (path == nullptr || !sv::sdPathValid(path))
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    nvs_handle_t handle;
+    esp_err_t    ret = openHandle(&handle, NVS_READWRITE);
+    if (ret != ESP_OK)
+    {
+        return ret;
+    }
+    ESP_GOTO_ON_ERROR(nvs_set_str(handle, "pid_def_path", path), out, TAG, "pid_def_path");
+    ESP_GOTO_ON_ERROR(nvs_commit(handle), out, TAG, "commit");
 out:
     nvs_close(handle);
     return ret;

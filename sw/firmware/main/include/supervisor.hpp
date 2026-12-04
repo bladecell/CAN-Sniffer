@@ -13,7 +13,7 @@
 
 #define SUPERVISOR_TASK_STACK_SIZE 4096
 #define SUPERVISOR_TASK_CORE_ID 1
-#define PID_DEF_DB_PATH "/sdcard/config/pid_def.json"
+#define PID_DEF_DB_PATH "/defaults/pid_def.json"
 #define DTC_DESC_DB_PATH "/sdcard/config/dtcs.bin"
 #define SLEEP_TRANSITION_TIMER_S supervisor::kInactiveTicks
 #define LONG_SLEEP_VOLTAGE_LIMIT supervisor::kLongSleepVoltage
@@ -84,10 +84,14 @@ public:
     }
 
     // Paths are validated to <= 255 bytes; a FixedText copy avoids a throwing std::string allocation.
+    // The active PID file can change at runtime (set_active_pid_def_path), so reads and the swap share a spinlock; the
+    // copy and the pointer swap are short and never allocate.
     FixedText<256> get_pid_def_path() const
     {
         FixedText<256> t;
+        portENTER_CRITICAL(&pidPathLock_);
         t.set(_config.pid_def_path.c_str());
+        portEXIT_CRITICAL(&pidPathLock_);
         return t;
     }
     FixedText<256> get_dtc_desc_path() const
@@ -98,8 +102,14 @@ public:
     }
     void set_pid_def_path(const std::string& path)
     {
-        _config.pid_def_path = path;
+        std::string next(path);
+        portENTER_CRITICAL(&pidPathLock_);
+        _config.pid_def_path.swap(next);
+        portEXIT_CRITICAL(&pidPathLock_);
     }
+    // Persists `path` as pid_def_path in NVS, then makes it the live path. ESP_ERR_INVALID_ARG for a path outside the
+    // three roots or longer than 255 bytes; nothing changes on error.
+    esp_err_t set_active_pid_def_path(const char* path);
     void set_dtc_desc_path(const std::string& path)
     {
         _config.dtc_desc_path = path;
@@ -107,6 +117,7 @@ public:
 
     esp_err_t               load_config_from_nvs();
     PidDefinitionSaveResult save_pid_def_to_json(const char* path);
+    // `path` under /sdcard, /defaults or /userdata. Only /sdcard takes the SD lease; /defaults is read-only.
     esp_err_t               load_pid_def_from_json(const char* path, bool bootOverride = false);
     esp_err_t               copy_file(const char* src_path, const char* dest_path);
 
@@ -130,6 +141,7 @@ private:
     TaskHandle_t         xTaskHandle   = nullptr;
     portMUX_TYPE         lifecycleMux_ = portMUX_INITIALIZER_UNLOCKED;
     Config               _config       = {};
+    mutable portMUX_TYPE pidPathLock_  = portMUX_INITIALIZER_UNLOCKED;
 
     supervisor::Core core_;
 };

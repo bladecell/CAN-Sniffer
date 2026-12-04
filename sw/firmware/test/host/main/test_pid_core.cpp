@@ -191,7 +191,7 @@ static void test_put_omitting_core_keeps_core(void)
 
 static void test_boot_override_uses_repo_pid_def_shape(void)
 {
-    // Like sw/firmware/pid_def.json: "len" alias, spaced formula, different unit / interval / icon on core pids.
+    // Like sw/firmware/default_storage/pid_def.json: "len" alias, spaced formula, different unit / interval / icon on core pids.
     auto defs = parseText(
         "[{\"id\":2015,\"mode\":1,\"pid\":4,\"len\":2,\"name\":\"Engine Load\",\"unit\":\"%\",\"desc\":\"d\","
         "\"formula\":\"A * 100 / 255\",\"minV\":0.0,\"maxV\":100.0,\"priority\":1,\"interval\":256,\"color\":1,"
@@ -215,6 +215,26 @@ static void test_boot_override_uses_repo_pid_def_shape(void)
     PIDDefinitionData load = {};
     TEST_ASSERT_TRUE(has(snap, 4, &load));
     TEST_ASSERT_EQUAL_UINT16(500, load.updateInterval_ms);
+    TEST_ASSERT_TRUE(has(snap, 61840));
+}
+
+static void test_boot_file_lacking_core_gets_all_core_merged(void)
+{
+    auto defs = parseText(
+        "[{\"id\":2016,\"mode\":34,\"pid\":61840,\"length\":3,\"name\":\"Custom\",\"unit\":\"\",\"desc\":\"\","
+        "\"formula\":\"A\",\"minV\":0,\"maxV\":1,\"priority\":1,\"interval\":500,\"color\":0,\"icon\":\"\"}]");
+    std::vector<uint16_t> replaced;
+    pidcore::overrideChanged(defs, replaced);
+    TEST_ASSERT_TRUE(replaced.empty());
+    Model m;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, m.replaceWithCore(defs));
+    std::vector<PIDDefinitionData> snap;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, m.getDefinitionSnapshot(snap));
+    TEST_ASSERT_EQUAL_UINT32(7, snap.size());
+    for (uint16_t pid : CORE)
+    {
+        TEST_ASSERT_TRUE(has(snap, pid));
+    }
     TEST_ASSERT_TRUE(has(snap, 61840));
 }
 
@@ -244,7 +264,7 @@ static void test_capacity_250_custom_plus_core_passes_251_fails(void)
     TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_SIZE, n.replaceWithCore(customSet(251)));
 }
 
-static void test_guards_status_and_seed_rules(void)
+static void test_guards_and_status_codes(void)
 {
     for (uint16_t pid : CORE)
     {
@@ -255,11 +275,6 @@ static void test_guards_status_and_seed_rules(void)
     TEST_ASSERT_EQUAL_INT(403, pidcore::statusFor(pidcore::Op::Write));  // PUT, DELETE, load
     TEST_ASSERT_EQUAL_INT(422, pidcore::statusFor(pidcore::Op::Add));    // POST add
     TEST_ASSERT_EQUAL_STRING("PID_BUILTIN", pidcore::kCode);
-    TEST_ASSERT_TRUE(pidcore::shouldSeed(ESP_ERR_NOT_FOUND));
-    for (esp_err_t e : {ESP_OK, ESP_FAIL, ESP_ERR_INVALID_ARG, ESP_ERR_TIMEOUT, ESP_ERR_NO_MEM, pidcore::kBuiltin})
-    {
-        TEST_ASSERT_FALSE(pidcore::shouldSeed(e));
-    }
 }
 
 static void test_fill_over_capacity_fails_and_leaves_input(void)
@@ -278,8 +293,9 @@ static void test_fill_over_capacity_fails_and_leaves_input(void)
 extern "C" void run_pid_core_tests(void)
 {
     RUN_TEST(test_boot_override_uses_repo_pid_def_shape);
+    RUN_TEST(test_boot_file_lacking_core_gets_all_core_merged);
     RUN_TEST(test_capacity_250_custom_plus_core_passes_251_fails);
-    RUN_TEST(test_guards_status_and_seed_rules);
+    RUN_TEST(test_guards_and_status_codes);
     RUN_TEST(test_empty_load_yields_core_set);
     RUN_TEST(test_core_formulas_compile_and_evaluate);
     RUN_TEST(test_identical_core_in_a_set_is_accepted_round_trip_and_builtin_key_tolerated);

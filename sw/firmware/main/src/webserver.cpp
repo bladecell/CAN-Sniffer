@@ -974,6 +974,11 @@ esp_err_t g_recorder_trips_handler(httpd_req_t* req, void* arg)
     return send_json_response(req, m_recorder_trips_get());
 }
 
+esp_err_t g_pid_files_handler(httpd_req_t* req, void* arg)
+{
+    return send_json_response(req, m_pid_files_get());
+}
+
 esp_err_t g_vin_index_handler(httpd_req_t* req, void* arg)
 {
     return send_json_response(req, m_vin_get());

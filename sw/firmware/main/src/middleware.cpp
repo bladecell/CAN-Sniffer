@@ -1,5 +1,6 @@
 #include "middleware.hpp"
 
+#include <dirent.h>
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -11,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -48,6 +50,7 @@
 #include "settings_patch.hpp"
 #include "settings_validation.hpp"
 #include "single_flight.hpp"
+#include "storage_paths.hpp"
 #include "string"
 #include "supervisor.hpp"
 #include "utilities.h"
@@ -875,44 +878,71 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
         return json_result(nullptr, 500);
     }
 
-    const FixedText<256> dtc_desc_db_path = SUPERVISOR::getInstance().get_dtc_desc_path();
+    // The configured path (default: the SD override) first, then the built-in /defaults/dtcs.bin. A card that is
+    // absent, busy or without the file is not an error while the flash copy exists.
+    const FixedText<256> configured_path = SUPERVISOR::getInstance().get_dtc_desc_path();
+    const char*          candidates[2]   = {nullptr, nullptr};
+    const size_t         candidate_count = storage_paths::dtcCandidates(configured_path.c_str(), candidates);
 
-    // Retain this lease for the whole lookup, including every seek/read of the
+    // Retain the SD lease (when the file is on the card) for the whole lookup, including every seek/read of the
     // shared VFS file. Do not add OBD or settings calls below this point.
-    auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true);
-    if (!operation)
+    std::optional<SDCard::Operation> operation;
+    std::unique_ptr<FILE, decltype(&fclose)> file(nullptr, fclose);
+    const char* dtc_desc_db_path = candidates[candidate_count - 1];
+    int         open_errno       = ENOENT;
+    for (size_t i = 0; i < candidate_count && !file; i++)
     {
-        cJSON_Delete(root);
-        return sd_operation_error(operation.status());
+        dtc_desc_db_path = candidates[i];
+        std::optional<SDCard::Operation> lease;
+        if (storage_paths::usesSdCard(dtc_desc_db_path))
+        {
+            lease.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true));
+            if (!*lease)
+            {
+                if (i + 1 == candidate_count)
+                {
+                    cJSON_Delete(root);
+                    return sd_operation_error(lease->status());
+                }
+                continue;
+            }
+        }
+        errno = 0;
+        file.reset(fopen(dtc_desc_db_path, "rb"));
+        if (file)
+        {
+            operation = std::move(lease);
+        }
+        else
+        {
+            open_errno = errno;
+        }
     }
-
-    std::unique_ptr<FILE, decltype(&fclose)> file(fopen(dtc_desc_db_path.c_str(), "rb"), fclose);
 
     if (!file)
     {
-        const int         open_errno = errno;
         const bool missing = is_confirmed_missing_errno(open_errno);
-        return dtc_db_io_error(root, missing ? "File " : "Failed to open file ", dtc_desc_db_path.c_str(), missing ? " not found" : "", missing ? 404 : 500);
+        return dtc_db_io_error(root, missing ? "File " : "Failed to open file ", dtc_desc_db_path, missing ? " not found" : "", missing ? 404 : 500);
     }
 
     errno = 0;
     if (fseek(file.get(), 0, SEEK_END) != 0)
     {
-        return dtc_db_io_error(root, "Failed to seek file ", dtc_desc_db_path.c_str(), "", 500);
+        return dtc_db_io_error(root, "Failed to seek file ", dtc_desc_db_path, "", 500);
     }
 
     errno                = 0;
     const long file_size = ftell(file.get());
     if (file_size < 0)
     {
-        return dtc_db_io_error(root, "Failed to determine size of file ", dtc_desc_db_path.c_str(), "", 500);
+        return dtc_db_io_error(root, "Failed to determine size of file ", dtc_desc_db_path, "", 500);
     }
 
     const long total_records = file_size / 128;
 
     if (total_records <= 0)
     {
-        return dtc_db_io_error(root, "No records found in ", dtc_desc_db_path.c_str(), "", 500);
+        return dtc_db_io_error(root, "No records found in ", dtc_desc_db_path, "", 500);
     }
 
     cJSON* dtcs_array = cJSON_CreateArray();
@@ -951,7 +981,7 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
             {
                 cJSON_Delete(item);
                 cJSON_Delete(dtcs_array);
-                return dtc_db_io_error(root, "Failed to seek file ", dtc_desc_db_path.c_str(), "", 500);
+                return dtc_db_io_error(root, "Failed to seek file ", dtc_desc_db_path, "", 500);
             }
 
             errno              = 0;
@@ -961,7 +991,7 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
             {
                 cJSON_Delete(item);
                 cJSON_Delete(dtcs_array);
-                return dtc_db_io_error(root, "Failed to read file ", dtc_desc_db_path.c_str(), "", 500);
+                return dtc_db_io_error(root, "Failed to read file ", dtc_desc_db_path, "", 500);
             }
 
             read_code[5] = '\0';
@@ -975,7 +1005,7 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
                 {
                     cJSON_Delete(item);
                     cJSON_Delete(dtcs_array);
-                    return dtc_db_io_error(root, "Failed to read file ", dtc_desc_db_path.c_str(), "", 500);
+                    return dtc_db_io_error(root, "Failed to read file ", dtc_desc_db_path, "", 500);
                 }
                 desc_buf[122] = '\0';
 
@@ -1007,7 +1037,7 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
     if (fclose(raw_file) != 0)
     {
         cJSON_Delete(dtcs_array);
-        return dtc_db_io_error(root, "Failed to close file ", dtc_desc_db_path.c_str(), "", 500);
+        return dtc_db_io_error(root, "Failed to close file ", dtc_desc_db_path, "", 500);
     }
 
     cJSON_AddStringToObject(root, "status", "success");
@@ -1529,15 +1559,16 @@ MiddlewareJsonResult m_pid_def_post(cJSON* data)
     return json_result(root, (error_count > 0 && success_count == 0) ? failure_status : 200);
 }
 
+static constexpr const char* kPidPathReason = "pid_def_path must be under /sdcard, /defaults or /userdata";
+
+// Save writes the PID file at pid_def_path (default: the active one). A path under /defaults is read-only: the file is
+// written as a copy under /userdata (storage_paths::saveAsTarget) and that copy becomes the active pid_def_path.
 MiddlewareJsonResult m_pid_def_save(cJSON* payload)
 {
     SUPERVISOR::PidDefinitionSaveResult result = {ESP_OK, false};
+    FixedText<256>                      target = SUPERVISOR::getInstance().get_pid_def_path();
 
-    if (payload == nullptr)
-    {
-        result = SUPERVISOR::getInstance().save_pid_def_to_json(SUPERVISOR::getInstance().get_pid_def_path().c_str());
-    }
-    else
+    if (payload != nullptr)
     {
         if (!cJSON_IsObject(payload))
         {
@@ -1545,19 +1576,35 @@ MiddlewareJsonResult m_pid_def_save(cJSON* payload)
         }
 
         cJSON* obj = cJSON_GetObjectItemCaseSensitive(payload, "pid_def_path");
-        if (cJSON_IsString(obj) && (obj->valuestring != NULL))
-        {
-            if (!SDCard::is_path_under(obj->valuestring, "/sdcard"))
-            {
-                return json_result(json_error_body("pid_def_path must be under /sdcard"), 400);
-            }
-
-            result = SUPERVISOR::getInstance().save_pid_def_to_json(obj->valuestring);
-        }
-        else
+        if (!cJSON_IsString(obj) || obj->valuestring == nullptr)
         {
             return json_result(json_error_body("Missing or invalid 'pid_def_path' in payload"), 400);
         }
+        if (!settings_validation::sdPathValid(obj->valuestring) || !storage_paths::valid(obj->valuestring))
+        {
+            return json_result(json_error_body(kPidPathReason), 400);
+        }
+        target.set(obj->valuestring);
+    }
+
+    bool saveAs = false;
+    if (storage_paths::readOnly(target.c_str()))
+    {
+        char copy[256];
+        if (!storage_paths::saveAsTarget(target.c_str(), copy, sizeof(copy)))
+        {
+            return json_result(json_error_body("Cannot derive a /userdata name for the read-only file"), 400);
+        }
+        target.set(copy);
+        saveAs = true;
+    }
+
+    result = SUPERVISOR::getInstance().save_pid_def_to_json(target.c_str());
+
+    esp_err_t persisted = ESP_OK;
+    if (result.error == ESP_OK && saveAs)
+    {
+        persisted = SUPERVISOR::getInstance().set_active_pid_def_path(target.c_str());
     }
 
     cJSON* root = cJSON_CreateObject();
@@ -1566,32 +1613,128 @@ MiddlewareJsonResult m_pid_def_save(cJSON* payload)
         return json_result(nullptr, 500);
     }
 
-    if (result.error == ESP_OK)
+    if (result.error == ESP_OK && persisted == ESP_OK)
     {
         cJSON_AddStringToObject(root, "status", "success");
+        cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
+        cJSON_AddBoolToObject(root, "saved_as", saveAs);
+        return json_result(root, 200);
+    }
+
+    cJSON_AddStringToObject(root, "status", "error");
+    if (result.error != ESP_OK)
+    {
+        cJSON_AddStringToObject(root, "reason", result.sd_card_busy ? "SD card busy" : esp_err_to_name(result.error));
     }
     else
     {
-        cJSON_AddStringToObject(root, "status", "error");
-        cJSON_AddStringToObject(root, "reason", result.sd_card_busy ? "SD card busy" : esp_err_to_name(result.error));
+        // The copy is on flash, but NVS still names the read-only file.
+        cJSON_AddStringToObject(root, "reason", "Saved, but pid_def_path was not updated");
+        cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
+        return json_result(root, 500);
     }
 
-    const int status = result.error == ESP_OK ? 200
-                                              : (result.sd_card_busy || result.error == ESP_ERR_INVALID_STATE
-                                                     ? 503
-                                                     : status_for_error(result.error, 400));
+    const int status = result.sd_card_busy || result.error == ESP_ERR_INVALID_STATE ? 503
+                                                                                     : status_for_error(result.error, 400);
     return json_result(root, status);
 }
 
+constexpr size_t kMaxPidFiles = 48;
+
+// Appends "<dir>/<name>.json" regular files of one flat directory to `files`. A missing directory adds nothing.
+static bool list_pid_dir(const char* dir, cJSON* files, size_t& count, bool& truncated)
+{
+    DIR* d = opendir(dir);
+    if (d == nullptr)
+    {
+        return true;
+    }
+    bool ok = true;
+    while (const struct dirent* e = readdir(d))
+    {
+        if (!storage_paths::listableName(e->d_name))
+        {
+            continue;
+        }
+        char path[storage_paths::kListNameMax + 20];
+        if (!storage_paths::joinPath(dir, e->d_name, path, sizeof(path)))
+        {
+            continue;
+        }
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+        {
+            continue;
+        }
+        if (count >= kMaxPidFiles)
+        {
+            truncated = true;
+            break;
+        }
+        cJSON* item = cJSON_CreateObject();
+        if (item == nullptr)
+        {
+            ok = false;
+            break;
+        }
+        cJSON_AddItemToArray(files, item);  // owned by the array from here on
+        count++;
+        if (cJSON_AddStringToObject(item, "path", path) == nullptr ||
+            cJSON_AddNumberToObject(item, "size", static_cast<double>(st.st_size)) == nullptr ||
+            cJSON_AddStringToObject(item, "root", storage_paths::rootName(path)) == nullptr ||
+            cJSON_AddBoolToObject(item, "read_only", storage_paths::readOnly(path)) == nullptr)
+        {
+            ok = false;
+            break;
+        }
+    }
+    closedir(d);
+    return ok;
+}
+
+// GET /pid_files: *.json in /defaults, /userdata and /sdcard/config (flat), at most kMaxPidFiles. A missing mount or card
+// just contributes nothing.
+MiddlewareJsonResult m_pid_files_get()
+{
+    cJSON* root  = cJSON_CreateObject();
+    cJSON* files = root != nullptr ? cJSON_AddArrayToObject(root, "files") : nullptr;
+    if (files == nullptr)
+    {
+        cJSON_Delete(root);
+        return json_result(nullptr, 500);
+    }
+    size_t count     = 0;
+    bool   truncated = false;
+    bool   ok        = list_pid_dir(storage_paths::kDefaults, files, count, truncated) &&
+                list_pid_dir(storage_paths::kUserdata, files, count, truncated);
+    if (ok)
+    {
+        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true);
+        if (operation)
+        {
+            ok = list_pid_dir("/sdcard/config", files, count, truncated);
+        }
+    }
+    const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
+    if (!ok || cJSON_AddStringToObject(root, "status", "success") == nullptr ||
+        cJSON_AddStringToObject(root, "pid_def_path", active.c_str()) == nullptr ||
+        cJSON_AddBoolToObject(root, "truncated", truncated) == nullptr)
+    {
+        cJSON_Delete(root);
+        return json_result(nullptr, 500);
+    }
+    return json_result(root, 200);
+}
+
+// Load replaces the live PID set from pid_def_path (default: the active one). A path given in the payload becomes the
+// active pid_def_path once the load succeeded, so the next boot loads it.
 MiddlewareJsonResult m_pid_def_load(cJSON* payload)
 {
-    esp_err_t ret = ESP_OK;
+    esp_err_t      ret     = ESP_OK;
+    FixedText<256> target  = SUPERVISOR::getInstance().get_pid_def_path();
+    bool           repoint = false;
 
-    if (payload == nullptr)
-    {
-        ret = SUPERVISOR::getInstance().load_pid_def_from_json(SUPERVISOR::getInstance().get_pid_def_path().c_str());
-    }
-    else
+    if (payload != nullptr)
     {
         if (!cJSON_IsObject(payload))
         {
@@ -1599,20 +1742,19 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
         }
 
         cJSON* obj = cJSON_GetObjectItemCaseSensitive(payload, "pid_def_path");
-        if (cJSON_IsString(obj) && (obj->valuestring != NULL))
-        {
-            if (!SDCard::is_path_under(obj->valuestring, "/sdcard"))
-            {
-                return json_result(json_error_body("pid_def_path must be under /sdcard"), 400);
-            }
-
-            ret = SUPERVISOR::getInstance().load_pid_def_from_json(obj->valuestring);
-        }
-        else
+        if (!cJSON_IsString(obj) || obj->valuestring == nullptr)
         {
             return json_result(json_error_body("Missing or invalid 'pid_def_path' in payload"), 400);
         }
+        if (!settings_validation::sdPathValid(obj->valuestring) || !storage_paths::valid(obj->valuestring))
+        {
+            return json_result(json_error_body(kPidPathReason), 400);
+        }
+        repoint = strcmp(obj->valuestring, target.c_str()) != 0;
+        target.set(obj->valuestring);
     }
+
+    ret = SUPERVISOR::getInstance().load_pid_def_from_json(target.c_str());
 
     if (ret == pidcore::kBuiltin)
     {
@@ -1625,9 +1767,21 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
         return json_result(nullptr, 500);
     }
 
+    if (ret == ESP_OK && repoint)
+    {
+        const esp_err_t persisted = SUPERVISOR::getInstance().set_active_pid_def_path(target.c_str());
+        if (persisted != ESP_OK)
+        {
+            cJSON_AddStringToObject(root, "status", "error");
+            cJSON_AddStringToObject(root, "reason", "Loaded, but pid_def_path was not saved");
+            return json_result(root, 500);
+        }
+    }
+
     if (ret == ESP_OK)
     {
         cJSON_AddStringToObject(root, "status", "success");
+        cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
     }
     else
     {

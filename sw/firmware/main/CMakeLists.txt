@@ -18,3 +18,6 @@ add_custom_target(build_svelte_frontend
 littlefs_create_partition_image(www "../../frontend/dist" FLASH_IN_PROJECT)
 
 add_dependencies(littlefs_www_bin build_svelte_frontend)
+
+# Read-only defaults (DTC descriptions, PID JSON). Flashed with the app. The writable "userdata" partition has no image.
+littlefs_create_partition_image(defaults "../default_storage" FLASH_IN_PROJECT)
