@@ -1,3 +1,4 @@
+import { SD_DIRS } from "./sdPaths";
 import { firmwareApi } from "./firmwareApi.svelte";
 import { isTripCsvName, sidecarName } from "./recorderView";
 import { createChartBuffer, type ChartBuffer } from "./chartBuffer";
@@ -6,7 +7,7 @@ import { tripBuffers } from "./telemetryChart/tripBuffers";
 import { parseTripCsv, readTextLimited } from "./tripCsv";
 import { parseSidecarPids, SIDECAR_MAX_BYTES, type SidecarPid } from "./tripPids";
 
-const TRIPS_DIR = "logs/trips";
+const TRIPS_DIR = SD_DIRS.trips;
 const EMPTY: ChartBuffer = createChartBuffer(1);
 
 export interface LoadedTrip {

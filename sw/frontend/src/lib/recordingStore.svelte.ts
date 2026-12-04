@@ -1,3 +1,4 @@
+import { SD_DIRS } from "./sdPaths";
 import { alertStore } from "./alertStore.svelte";
 import { auth } from "./auth.svelte";
 import { parseJsonResponse, parseJsonResponseAllowEmpty } from "./api";
@@ -17,7 +18,7 @@ import {
 import type { RecorderSettingsPatch, RecorderStatus, RecorderTrips } from "./types";
 import type { WsFrame } from "./wsFrames";
 
-const TRIPS_DIR = "logs/trips";
+const TRIPS_DIR = SD_DIRS.trips;
 const START_COOLDOWN_S = START_COOLDOWN_MS / 1000;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

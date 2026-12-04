@@ -133,7 +133,7 @@
   {:else if id === "device"}
     <DeviceGroup q={q} {doc} />
   {:else if id === "storage"}
-    <StorageGroup q={q} doc={doc} />
+    <StorageGroup q={q} />
   {:else if !canUse}
     <div class="st-none">
       <p>Log in to read and change these settings.</p>

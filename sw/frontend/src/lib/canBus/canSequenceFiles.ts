@@ -1,7 +1,8 @@
 // Saved sequences on the SD card: /config/send/<name>.json, through the generic SD file routes (docs/api.md).
+import { SD_DIRS } from "../sdPaths";
 import type { SdTreeNode } from "../types";
 
-export const SEQ_DIR = "config/send";
+export const SEQ_DIR = SD_DIRS.send;
 export const SEQ_LIST_MAX = 100;
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 

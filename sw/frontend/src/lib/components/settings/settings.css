@@ -677,3 +677,14 @@
   height: var(--ctl-h);
   padding: 0 18px;
 }
+
+/* Storage: fixed folder buttons and the DTC file actions. */
+.st-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st-fnote {
+  color: var(--ctl-sub);
+  font-weight: 500;
+}

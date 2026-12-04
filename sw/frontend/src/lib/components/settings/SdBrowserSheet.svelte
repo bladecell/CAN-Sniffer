@@ -10,7 +10,7 @@
   import { entryPath, parseListing, type SdEntry } from "$lib/sdBrowser";
   import { formatBytes } from "$lib/recorderView";
 
-  let { open, onClose }: { open: boolean; onClose: () => void } = $props();
+  let { open, start = [], onClose }: { open: boolean; start?: string[]; onClose: () => void } = $props();
 
   let parts = $state<string[]>([]);
   let entries = $state<SdEntry[]>([]);
@@ -32,6 +32,11 @@
     try {
       const res = await firmwareApi.sdTree(parts.join("/"), { depth: 0, limit: 512 });
       if (mine !== seq) return;
+      if (res.status === 404 && parts.length > 0) {
+        entries = [];
+        truncated = false;
+        return void (status = "ok");
+      }
       if (res.status === 503) return void (status = "nocard");
       if (!res.ok) return void (status = "error");
       ({ entries, truncated } = parseListing(await res.json()));
@@ -46,7 +51,7 @@
     if (!open) return;
     untrack(() => {
       active = null;
-      parts = [];
+      parts = [...start];
       selecting = false;
       picked = [];
       void load();

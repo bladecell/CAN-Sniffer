@@ -136,7 +136,7 @@ describe("wire guards", () => {
   const raw = {
     wifi: { ssid: "CAN-Sniffer", channel: 6, mode: 2, sta_ssid: "", password: "never returned" },
     can: { bitrate: 500000, rx_queue_size: 20, tx_queue_depth: 20, filter: [], debug: true },
-    system: { pid_def_path: "/sdcard/pid.json", dtc_desc_path: "/sdcard/dtc.bin" },
+    system: { pid_def_path: "/sdcard/pid.json" },
   };
 
   test("parseSettingsDoc keeps the fields the screen uses", () => {

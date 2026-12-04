@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "$lib/Icon.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
@@ -97,6 +97,7 @@
     if (err) alertStore.add(err, "error");
     else if (!wasCapturing) alertStore.add("Saving the raw stream to the SD card", "success");
   }
+  onMount(() => void rulesStore.syncFromSd());
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
