@@ -113,6 +113,12 @@ export class VehicleStore {
         return this.loadDefinitions();
     }
 
+    /** The device's PID set was replaced by a PID file load: read it again now, not after the freshness window. */
+    refreshDefinitions() {
+        this.loaded.delete("definitions");
+        return this.loadDefinitions();
+    }
+
     private definitionsRetries = 0;
     private definitionsTimer: ReturnType<typeof setTimeout> | undefined;
     /** A read that failed even after its retries is tried again in 15 s, up to 4 times per connection. */

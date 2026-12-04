@@ -7,6 +7,7 @@
   import { folderChoices, normalizeSdFolder, readFolder, type FolderChoice, type FolderListing } from "$lib/sdPidFiles";
   import SidebarHint from "./SidebarHint.svelte";
   import SidebarPanel from "./SidebarPanel.svelte";
+  import PidFilePicker from "./PidFilePicker.svelte";
   import { SIDEBAR_HINTS } from "./sidebarHints";
 
   // The draft is what the input shows. It becomes the folder when committed (Enter, or leaving the field).
@@ -71,10 +72,12 @@
   {#snippet header()}
     <SidebarHint text={SIDEBAR_HINTS.settings} />
     <h2>Settings</h2>
-    <p class="sb-counts">Where the SD tab looks</p>
+    <p class="sb-counts">PID file and SD tab</p>
   {/snippet}
 
   <div class="set">
+    <PidFilePicker />
+
     <section class="fld">
       <label for="sd-folder">SD card folder</label>
       <div class="inrow">

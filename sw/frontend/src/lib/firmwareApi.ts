@@ -54,6 +54,8 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     addPidDefinitions: (defs: unknown[]) => gated<Json>("/api/v1/pid_def", body("POST", defs)),
     replacePidDefinitions: (defs: unknown[]) => gated<void>("/api/v1/pid_def", body("PUT", defs)),
     deletePidDefinition: (pid: number) => gated<void>(`/api/v1/pid_def/${pid}`, body("DELETE")),
+    /** PID files the device can load: built in, device and SD card. Auth-gated like the other SD listings. */
+    pidFiles: () => gated<unknown>("/api/v1/pid_files"),
     savePidDefinitions: (pid_def_path?: string) => gated<Json>("/api/v1/pid_def/save", body("POST", pid_def_path === undefined ? undefined : { pid_def_path })),
     loadPidDefinitions: (pid_def_path?: string) => gated<Json>("/api/v1/pid_def/load", body("POST", pid_def_path === undefined ? undefined : { pid_def_path })),
     pidData: () => open<{ data: PidDataWire[]; count: number }>("/api/v1/pid_data"),
