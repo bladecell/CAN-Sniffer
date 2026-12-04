@@ -376,8 +376,22 @@ User-approved firmware-wide change.
 - **Continuous polling is opt-in:** default off, so a parked car is not polled. Auto mode without it needs the user to keep `auto_poll` on, because RPM is only known while polling.
 - **Writer values unchanged:** 6 KB writer stack, 10 s / 8 KB batch stay as they are (user decision 2026-11-24).
 
+## 2026-11-29: Fixed SD folders (card 0213)
+- **Choice:** the SD folders are fixed (`/config`, `/config/send`, `/config/rules`, `/logs/trips`, `/logs/captures`), none is a setting, for consistency. The PID folder row left Storage settings (`pid_def_path` stays in the firmware and API unchanged). The DTC descriptions file path stays editable (`dtc_desc_path`).
+- **Rules on the card:** CAN rules are saved to `/config/rules/rules.json` (generic SD file routes, no firmware change) so they survive a browser change. localStorage remains the cache.
+- **Why not configurable paths:** three new firmware settings, API and doc changes for no use case.
+
 ## 2026-12-03: Web server sized for one client (card 0230)
 - **Choice:** 3 async workers (was 6) and `max_open_sockets` 5 (was 7). One phone or laptop uses the frontend, so REST concurrency is low; the PID and raw streams run on WebSockets. Queue depth follows (2 x workers = 6).
 - **Measured (V1_1, 8 MB PSRAM, one client):** internal free at +4 s 40407 -> 68583 B, at +61 s 40379 -> 68519 B, minimum 9820 -> 34636 B. Worker stack free at about 88 s: 6476, 5792, 4116 of 8192 B, so stacks stay at 8 KiB.
 - **Cost:** a fourth simultaneous connection is refused, and parallel REST requests queue behind 3 workers.
 - **Not done:** 8 KiB admission threshold unchanged (raise later), Wi-Fi buffer counts unchanged. `WS broadcast dropped` (about 4 per 5 s) is unchanged by this and tracked on WS-DROP1.
+
+## 2026-12-04: Flash defaults and user data, 16 MB on v2 (card 0248, FLASHDEF-1..6)
+- **HW v2 is an ESP32-S3-MINI-1U-N16R2** (16 MB flash, 2 MB quad PSRAM), so there is one `partitions.csv` for every board and `partitions_v1.csv` is gone. New partitions: `defaults` (0x560000, 1M, read-only LittleFS image built from `sw/firmware/default_storage/`, rewritten by every full flash) and `userdata` (0x660000, 1M, writable LittleFS, formatted on first mount, never flashed by the build). Free space starts at 0x760000. Cost: one full reflash for every device, because the table moved.
+- **Defaults read-only, user data read-write.** The DTC bin and the default PID JSON ship in `/defaults`, so a device with no SD card still has DTC text and a PID set. User copies go to `/userdata`.
+- **NVS `pid_def_path` is the source of truth** for the active PID file. Default `/defaults/pid_def.json`, allowed roots `/sdcard`, `/defaults`, `/userdata`. No migration: a device that stores an `/sdcard` path keeps it. A failed load leaves the core PIDs only; seeding the SD card was removed.
+- **Save-as for read-only targets.** `POST /pid_def/save` to a `/defaults` path writes `/userdata/<sanitised stem>.json` and repoints NVS (`saved_as:true`). `POST /pid_def/load` is live (no restart) and persists a changed path. `GET /pid_files` lists the choices. Rejected: erroring on a read-only target (the user would have no way to edit the default set).
+- **Logs stay on the SD card.** Trips, captures and CAN rules are large and written often; flash wear and 1 MB make `/userdata` the wrong place. The DTC lookup tries the `dtc_desc_path` override first, then `/defaults/dtcs.bin`.
+- **Retained mounts exception.** `/defaults` and `/userdata` are never deinitialized, like `/www` (2026-10-18, Deinit exceptions): no task or ISR, and remounting on every wake costs more than it saves. The exception list is now Settings, power management and the three LittleFS mounts.
+- **PID size.** The 64 KiB `PUT /pid_def` body limit, about 170 items, is the cap in practice.

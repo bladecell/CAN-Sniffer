@@ -8,8 +8,8 @@ Settings are not on the card. Wi-Fi, CAN, supervisor and recorder trigger settin
 ```
 /sdcard
 ├── config/              created on every mount if missing
-│   ├── pid_def.json     PID config JSON (pid-config.md). Written by POST /api/v1/pid_def/save. Path is configurable
-│   ├── dtcs.bin         DTC description database (binary, below). Copied on by the user, never written by the firmware. Path is configurable
+│   ├── pid_def.json     optional PID config JSON (pid-config.md), only when the user selects it as `pid_def_path`. Written by POST /api/v1/pid_def/save for that path. Never created by the firmware on its own
+│   ├── dtcs.bin         optional DTC description override (binary, below). Copied on by the user, never written by the firmware. Path is configurable
 │   └── send/            saved CAN send sequences, `<name>.json`. Written by the web page (below), never by the firmware
 └── logs/                created on every mount if missing
     ├── trips/           created by the recorder on its first write
@@ -18,15 +18,16 @@ Settings are not on the card. Wi-Fi, CAN, supervisor and recorder trigger settin
     └── captures/        created by the first CAN capture
         └── cap_000001.csv      one raw CAN capture (below)
 ```
-The paths of the two files are `pid_def_path` and `dtc_desc_path` in NVS. Defaults are in `sw/firmware/main/include/supervisor.hpp`. The REST file calls (`api.md`) can read, write, copy and delete any path on the card, so other files may exist.
+The paths of the two files are `pid_def_path` and `dtc_desc_path` in NVS. Defaults are in `sw/firmware/main/include/supervisor.hpp`: `pid_def_path` is `/defaults/pid_def.json` (flash, next section), `dtc_desc_path` is `/sdcard/config/dtcs.bin`. The REST file calls (`api.md`) can read, write, copy and delete any path on the card, so other files may exist.
 
 The recorder (`components/recorder/`) is the only writer under `/logs/trips/`; the CAN capture (`main/src/can_capture.cpp`) is the only writer under `/logs/captures/`.
 
 ## Behaviour without a card
 No card, or a card that is unreadable, never stops the boot: the SD step succeeds even with an empty slot, and mounting is retried by the 1 s card-detect loop. Per feature:
-- PID database: nothing is loaded and the database stays empty. There is no default PID set. The `OBD` init step reports `ESP_ERR_INVALID_STATE` in `component_status`. OBD2 itself runs. A PID set that was loaded earlier stays in RAM if the card is removed later.
-- `POST /pid_def/save` and `/pid_def/load`: 503.
-- DTC descriptions (`GET /dtc/descriptions?codes=`): 503. A mounted card without `dtcs.bin` gives 404. DTC codes themselves still work, they just have no text.
+- PID database: the default file is on flash (`/defaults/pid_def.json`), so it loads without a card. Only a `pid_def_path` under `/sdcard` needs the card: its load fails, the core PIDs stay and OBD2 runs. A PID set that was loaded earlier stays in RAM if the card is removed later.
+- `POST /pid_def/save` and `/pid_def/load`: 503 only for a path under `/sdcard`. `/defaults` and `/userdata` work without a card.
+- DTC descriptions (`GET /dtc/descriptions?codes=`): the `dtc_desc_path` file is tried first, then `/defaults/dtcs.bin`, so they work with no card. 503 or 404 only when neither file can answer. DTC codes themselves still work, they just have no text.
+- Trips, captures and the other logs stay SD-only: no card, no recording.
 - SD REST routes (`/sd_card/…`, `/sd_card/copy`): 503, except `GET /sd_card/info` and `GET /system` which report `is_mounted`, `is_present`, `sd_card_detected` and `unavailable` (`sd_card_unavailable` in `/system`).
 - All SD operations take one recursive mutex. A caller waits at most 250 ms to 5 s depending on the route, then gets 503 `SD card busy`.
 - A full card shows up as a write error: upload returns 500 `Disk write failed` and removes the partial file if it created it. `pid_def/save` returns 500.
@@ -37,8 +38,14 @@ No card, or a card that is unreadable, never stops the boot: the SD step succeed
 - Every change of mount state (mount, removal, unmount, unavailable) is broadcast as WebSocket frame `0x06`, and the frame is repeated at 1 Hz with the other status frames (`api.md`).
 - The card stays mounted while the device is in the sleep state (`power.md`). It is not deinitialized before sleep.
 
+## Flash storage: /defaults and /userdata
+Two LittleFS partitions beside `www` (`partitions.csv`, `ota.md`), mounted by the `FLASH_FILESYSTEM` startup step and never unmounted (retained, `decisions.md` 2026-12-04).
+- `/defaults` (`defaults`, 1 MB, read-only): built by CMake from `sw/firmware/default_storage/` (`dtcs.bin`, `pid_def.json`, `obd2_standard.json` placeholder) and rewritten by every full flash. Not writable at runtime.
+- `/userdata` (`userdata`, 1 MB, read-write): PID JSON copies made by save-as (`api.md`, `POST /pid_def/save`). Formatted on its first mount (an erased partition); the build never flashes it, so normal flashes keep it. A failed mount disables only that feature.
+- A failed `/defaults` mount leaves the core PIDs and no DTC text from flash; the rest runs.
+
 ## DTC description database
-- File: `/sdcard/config/dtcs.bin` by default (`DTC_DESC_DB_PATH`).
+- Files: the `dtc_desc_path` file (`/sdcard/config/dtcs.bin` by default, `DTC_DESC_DB_PATH`) is tried first, then the built-in `/defaults/dtcs.bin`. A missing or unreadable override falls through to the built-in copy.
 - Format: a flat array of fixed 128-byte records, no header, no index, no checksum, no multi-byte numbers (so no endianness).
 
 | Offset | Size | Content |
@@ -51,6 +58,11 @@ No card, or a card that is unreadable, never stops the boot: the SD step succeed
 - Lookup (`m_dtc_description_get` in `middleware.cpp`): binary search over the records. For each probe it reads the first 6 bytes, compares the first 5 characters to the requested code (`strcmp`), and on a match reads the description. Codes must be 5 characters, upper case, `[PBCU][0-3][0-9A-F]{3}`. The 122 description bytes are returned verbatim. A code that is not in the file gives `"Description not found"`.
 - Built by `sw/firmware/csv_to_bin.py` from `sw/firmware/obd-trouble-codes.csv` (two columns: code, description). Run it from `sw/firmware/`. It strips whitespace, sorts by code, drops non-ASCII characters and cuts descriptions to 121 characters. The result in the repo, `sw/firmware/dtcs.bin`, has 3071 records (393088 bytes). Copy it to `/config/dtcs.bin` on the card, for example with `POST /api/v1/sd_card/file/config/dtcs.bin`.
 - The file is read per request with a lock held for the whole lookup, so a lookup of 30 codes holds the SD mutex for the full time.
+
+## Fixed folders and the CAN rules file
+The folders are fixed, not settings: `/config` (PID file, DTC bin, dashboards), `/config/send`, `/config/rules`, `/logs/trips`, `/logs/captures`. The frontend names them in `src/lib/sdPaths.ts`. Only the DTC file path (`dtc_desc_path`) is a setting. The folders are created on first write, so Browse treats a missing one as empty.
+
+`/config/rules/rules.json` holds the CAN page rules in the export format (`canRulesIo.ts`). The page writes it with the generic SD file routes after every change and reads it when the CAN page opens; it wins over the browser's localStorage copy, which is only a cache. When the file is missing, the browser's rules are copied to the card. The firmware never opens it.
 
 ## Saved send sequences
 `/config/send/<name>.json`, one file per sequence, written and read by the CAN page's Send tab through the generic SD file routes (`api.md`). The firmware never opens them. `<name>` is `[A-Za-z0-9_-]{1,32}`; the page creates the folder on the first save and treats a missing folder as an empty list.
