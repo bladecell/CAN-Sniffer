@@ -2,7 +2,7 @@
   import { getContext } from "svelte";
   import { pidDefsGetter } from "$lib/telemetryChart/pidDefs";
   import { safeHexColor } from "$lib/color";
-  import { buildPlotModel, type PlotMode, type PlotSeries, type PlotModel } from "$lib/telemetryChart/plotModel";
+  import { buildPlotModel, type PlotMode, type PlotStyle, type PlotSeries, type PlotModel } from "$lib/telemetryChart/plotModel";
   import { createSeriesFeed } from "$lib/telemetryChart/feed.svelte";
   import { TELEMETRY_VIEW, type TelemetryView } from "$lib/telemetryChart/viewState.svelte";
   import { buildPlotCsv, downloadCsv, plotCsvFileName, type PlotCsvSeries } from "$lib/telemetryChart/plotCsv";
@@ -32,6 +32,7 @@
 
   let mode = $state<PlotMode>("overlay");
   let fit = $state(false);
+  let style = $state<PlotStyle>("line");
   let trayOpen = $state(false);
   /** Full screen keeps the tools visible; the Exit button is the one exit control. */
   const trayShown = $derived(trayOpen || fullscreen);
@@ -83,6 +84,7 @@
       height: plotHeight,
       mode,
       fit,
+      style,
       laneH: laneHeight,
       win: view.win,
       now: scroll.anchor,
@@ -154,7 +156,7 @@
     <div class="tools">
       <div class="tray" class:open={trayShown}>
         <div class="trayin" inert={!trayShown}>
-          <div class="seg pm" role="group" aria-label="Plot style">
+          <div class="seg pm" role="group" aria-label="Plot layout">
             <button
               type="button"
               aria-pressed={mode === "overlay"}
@@ -172,6 +174,17 @@
               onclick={() => (mode = "lanes")}
             >
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+            </button>
+          </div>
+          <div class="seg pm" role="group" aria-label="Draw style">
+            <button type="button" aria-pressed={style === "line"} aria-label="Line" title="Line" onclick={() => (style = "line")}>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 9 9l5 5 7-9" /></svg>
+            </button>
+            <button type="button" aria-pressed={style === "dots"} aria-label="Dots" title="Dots" onclick={() => (style = "dots")}>
+              <svg class="ic dots" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h0M9 9h0M14 14h0M20 5h0" /></svg>
+            </button>
+            <button type="button" aria-pressed={style === "both"} aria-label="Line with dots" title="Line with dots" onclick={() => (style = "both")}>
+              <svg class="ic dots" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17 9 9l5 5 6-9" /><path d="M4 17h0M9 9h0M14 14h0M20 5h0" /></svg>
             </button>
           </div>
           <button type="button" class="tbtn" aria-label="Reset view" title="Reset view to 1 min, live" onclick={() => view.reset()}>
@@ -450,6 +463,9 @@
   }
   .exp[aria-expanded='true'] .ic {
     transform: rotate(180deg);
+  }
+  .ic.dots {
+    stroke-width: 3.5;
   }
   .ic {
     width: 20px;

@@ -69,6 +69,13 @@ export function statsOf(t: number[], v: (number | null)[], from: number, to: num
 }
 
 /** SVG path for points in order. A break (null) lifts the pen. A lone point gets a 0.01 px stub so it still draws. */
+/** One zero-length subpath per point; a round cap draws each as a dot. */
+export function dotsOf(pts: Pt[]): string {
+  let d = "";
+  for (const p of pts) if (p !== null) d += `M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`;
+  return d;
+}
+
 export function pathOf(pts: Pt[]): string {
   const parts: string[] = [];
   let cur: string | null = null;

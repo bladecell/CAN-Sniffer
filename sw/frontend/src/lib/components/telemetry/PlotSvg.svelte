@@ -191,7 +191,8 @@
       <g clip-path="url(#{clipId})">
         <g transform="translate({offset} 0)">
           {#each model.lines as line (line.id)}
-            <path class="ln" d={line.d} stroke={line.color} />
+            {#if line.d}<path class="ln" d={line.d} stroke={line.color} />{/if}
+            {#if line.dots}<path class="pt" d={line.dots} stroke={line.color} />{/if}
           {/each}
         </g>
       </g>
@@ -300,6 +301,11 @@
     fill: none;
     stroke-width: 2;
     stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .pt {
+    fill: none;
+    stroke-width: 5;
     stroke-linecap: round;
   }
   .cur {

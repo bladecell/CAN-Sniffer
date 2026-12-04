@@ -47,6 +47,20 @@ describe("domainFor", () => {
   });
 });
 
+describe("plot style", () => {
+  test("line draws a path only, dots draw points only, both draw both", () => {
+    const [line] = buildPlotModel(input({ style: "line" })).lines;
+    const [dots] = buildPlotModel(input({ style: "dots" })).lines;
+    const [both] = buildPlotModel(input({ style: "both" })).lines;
+    expect(line.d).not.toBe("");
+    expect(line.dots).toBe("");
+    expect(dots.d).toBe("");
+    expect(dots.dots).toContain("h0");
+    expect(both.d).toBe(line.d);
+    expect(both.dots).toBe(dots.dots);
+  });
+});
+
 describe("buildPlotModel", () => {
   test("no series means no data and no lines", () => {
     const m = buildPlotModel(input({ series: [] }));

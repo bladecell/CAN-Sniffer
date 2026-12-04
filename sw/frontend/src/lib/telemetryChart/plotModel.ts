@@ -2,7 +2,7 @@
 // Every number that reaches an SVG attribute is finite. Samples are drawn as stored (decimated per pixel column).
 
 import { agoLabel, clamp, finiteOr, formatValue, niceTicks, timeStep } from "./math";
-import { decimate, pathOf, statsOf, valueAt, windowPoints, type Pt } from "./series";
+import { decimate, dotsOf, pathOf, statsOf, valueAt, windowPoints, type Pt } from "./series";
 import { GUTTER_LEFT, GUTTER_RIGHT } from "./gutter";
 import { SCROLL_HEADROOM_MS } from "./scroll";
 
@@ -24,11 +24,15 @@ export interface PlotSeries {
   v: (number | null)[];
 }
 
+export type PlotStyle = "line" | "dots" | "both";
+
 export interface PlotInput {
   width: number;
   height: number;
   mode: PlotMode;
   fit: boolean;
+  /** Draw style; defaults to line. */
+  style?: PlotStyle;
   laneH: number;
   win: { len: number; endAgo: number };
   /** Device ms of the present (frozen while paused). */
@@ -54,7 +58,7 @@ export interface PlotModel {
   axisUnit: string | null;
   axis: { y: number; text: string }[];
   timeTicks: { x: number; text: string; anchor: "start" | "middle" | "end" }[];
-  lines: { id: number; color: string; d: string }[];
+  lines: { id: number; color: string; d: string; dots: string }[];
   lanes: { id: number; name: string; unit: string; color: string; top: number; bottom: number; big: string; ticks: { y: number; text: string }[] }[];
   /** Swatch and name only; live values are drawn at the line ends, in the lane readouts and in the tooltip. */
   legend: { id: number; name: string; color: string }[];
@@ -160,8 +164,8 @@ export function buildPlotModel(inp: PlotInput): PlotModel {
       p.v === null ? null : { x: xOfT(p.t), y: yOf(i, p.v) },
     );
     const dec = decimate(pts, pw);
-    const d = pathOf(dec);
-    lines.push({ id: s.id, color: s.color, d });
+    const style = inp.style ?? "line";
+    lines.push({ id: s.id, color: s.color, d: style === "dots" ? "" : pathOf(dec), dots: style === "line" ? "" : dotsOf(dec) });
   });
 
   const hasData = visible.some((vals) => vals.length > 0);
