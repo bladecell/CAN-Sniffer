@@ -11,7 +11,7 @@ namespace production_components
 inline std::array<supervisor::Descriptor, 9> descriptors()
 {
     using namespace supervisor;
-    return {{
+    std::array<Descriptor, 9> table{{
         {Id::POWER_MANAGEMENT, "POWER_MANAGEMENT", application_components::setupPowerManagement, nullptr, nullptr, true,
          Participation::RETAINED, Role::POWER_MANAGEMENT, 1},
         {Id::FLASH_FILESYSTEM, "FLASH_FILESYSTEM", application_components::setupFlashFilesystem, nullptr, nullptr, true,
@@ -54,5 +54,12 @@ inline std::array<supervisor::Descriptor, 9> descriptors()
         {static_cast<Id>(9), "RECORDER", application_components::setupRecorder, application_components::stopRecorder,
          nullptr, false, Participation::NORMAL, Role::NONE, 9, 0, {{{Id::SD_CARD}, {Id::OBD, true}}}, 2, false},
     }};
+    // Own bounded waits of about 5 s or more: SD deinit lease 5 s, OBD stop 5 s, web server worker drain, recorder trigger 6 s
+    // plus writer stop 5 s. A hang beyond those caps is not possible there; everything else stays watched.
+    for (auto& d : table)
+    {
+        d.longWait = d.id == Id::SD_CARD || d.id == Id::OBD || d.id == Id::WEBSERVER || d.id == static_cast<Id>(9);
+    }
+    return table;
 }
 }  // namespace production_components

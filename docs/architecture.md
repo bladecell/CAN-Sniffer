@@ -70,7 +70,7 @@ Wi-Fi scan admission, result publication, reconnect/fallback and driver operatio
 
 Workers and CAN tasks that the supervisor stops are deleted: OBD2 tasks exit on their own, `can_tx`, `can_health_check` and `WSDataStreamTask` exit on their own when asked (flag plus notify or semaphore).
 
-Task watchdog: enabled, 5 s timeout, panic on timeout is on (`CONFIG_ESP_TASK_WDT_PANIC=y`), idle tasks of both cores are checked. No application task subscribes, so it only fires when a task starves an idle task for 5 s; a task blocked forever does not trip it. Interrupt watchdog 800 ms on both cores. Both resets, and panics, count as crashes for the boot-loop back-off (`power.md`, ROB-4).
+Task watchdog: enabled, 5 s timeout, panic on timeout is on (`CONFIG_ESP_TASK_WDT_PANIC=y`), idle tasks of both cores are checked. `SupervisorTask` subscribes (ROB-3, `Core::step` through the `watch` operation): it is fed once per step and before every component init/deinit call, so a supervisor hung in a component callback panics after 5 s instead of draining the battery. It is unsubscribed only while SLEEPING (the step blocks 10 s or 60 s by design) and before the ERROR deep sleep. No other application task subscribes, so a different task blocked forever does not trip it. Interrupt watchdog 800 ms on both cores. Both resets, and panics, count as crashes for the boot-loop back-off (`power.md`, ROB-4).
 
 ## Startup order
 `app_main` (`main/main.cpp`):

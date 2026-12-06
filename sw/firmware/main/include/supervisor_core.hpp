@@ -22,6 +22,8 @@ constexpr uint8_t  kHoldWs   = 1u << 1;  // at least one WebSocket client is con
 constexpr uint32_t kHoldTimeoutMs = 30u * 60u * 1000u;
 enum class State { UNINITIALIZED, STARTING, NOT_CONNECTED, RUNNING, STOPPING, SLEEPING, ERROR };
 enum class StopAck { NONE, PENDING, SLEEP_READY, RECOVERY };
+// Task watchdog actions for the supervisor task (ROB-3).
+enum class Watch { SUBSCRIBE, UNSUBSCRIBE, FEED };
 
 // Executed synchronously on init's caller only after registry admission. The
 // application owns NVS/section loading; the core stores only its returned error
@@ -62,6 +64,9 @@ struct Operations
   bool (*waitWake)(void*, uint32_t) = nullptr;
   // esp_reset_reason() of this boot as an int. Null: no crash accounting (host tests that do not care).
   int (*resetReason)(void*) = nullptr;
+  // Task watchdog hook for the calling (supervisor) task. Null: no watchdog (host tests that do not care). An error is never
+  // fatal: a failed SUBSCRIBE is retried on the next step, a failed UNSUBSCRIBE or FEED is ignored.
+  esp_err_t (*watch)(void*, Watch) = nullptr;
 };
 
 class Core
@@ -79,6 +84,16 @@ public:
   esp_err_t registerComponent(const Descriptor& descriptor);
   esp_err_t init(const SettingsBootstrap& bootstrap);
   const auto& legacySetupSteps() const { return legacy_; }
+  // Supervisor task only. Brackets work the task loop does outside step() that has no 1.7 s bound (SD status, worker revive):
+  // pause returns whether the task was subscribed, resume restores that.
+  bool pauseWatchdog() { const bool was = watched_; watchdog(false); return was; }
+  void resumeWatchdog(bool was)
+  {
+    if (was)
+    {
+      watchdog(true);
+    }
+  }
   // One legacy supervisor iteration. Caller retains the 1 s delay plus bounded SD
   // status poll; inactivity/error timers count iterations, not wall-clock deadlines.
   void step();  // also runs the stable-run clear of the restart counter (error_policy::kStableTicks)
@@ -114,6 +129,8 @@ private:
   void countCrashAndBackOff();
   void enterError();
   void recover();
+  void watchdog(bool want);
+  void feed();
   void invalidateSleepReservation();
   static int holdIndex(uint8_t bit) { return bit == kHoldUser ? 0 : (bit == kHoldWs ? 1 : -1); }
   uint32_t holdNowMs() const { return ops_.nowMs != nullptr ? ops_.nowMs(ops_.context) : 0; }
@@ -140,5 +157,6 @@ private:
   uint32_t sleepReservation_ = 0;
   uint32_t nextSleepReservation_ = 0;
   bool admitting_ = false;
+  bool watched_ = false;  // supervisor task only: subscribed to the task watchdog
 };
 }
