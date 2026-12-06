@@ -25,6 +25,9 @@ esp_err_t Core::init(const SettingsBootstrap& bootstrap)
         ops_.unlock(ops_.context);
         return ESP_ERR_INVALID_ARG;
     }
+    ops_.unlock(ops_.context);
+    countCrashAndBackOff();
+    ops_.lock(ops_.context);
     admitting_ = true;
     ops_.unlock(ops_.context);
     // Registration is closed while planning. Status readers only inspect the
@@ -84,6 +87,28 @@ esp_err_t Core::init(const SettingsBootstrap& bootstrap)
         }
     }
     return error;
+}
+
+// Runs first in init, before NVS, tasks or any component: a boot loop must cost one short wake, not a full start. The count
+// is incremented before sleeping, so even a sleep that is cut short (power loss clears it via the magic) cannot loop
+// without backing off. A timer wake from the deep sleep reports "deep sleep", which is not a crash, so the count is not
+// bumped twice. deepSleep does not return on hardware; if it does (host), boot continues normally.
+void Core::countCrashAndBackOff()
+{
+    if (ops_.resetReason == nullptr || !error_policy::isCrashReset(ops_.resetReason(ops_.context)))
+    {
+        return;
+    }
+    const uint32_t count = error_policy::nextCount(ops_.readFailures(ops_.context));
+    ops_.writeFailures(ops_.context, count);
+    const uint32_t sleepS = error_policy::crashBackoffS(count);
+    if (sleepS != 0)
+    {
+        (void)ops_.ledDeinit(ops_.context);  // no-op when never initialised
+        (void)ops_.standby(ops_.context, true);  // bus transceiver off for the whole backoff; best effort
+        ops_.report(ops_.context, "Crash loop back-off", ESP_FAIL, false);
+        ops_.deepSleep(ops_.context, sleepS);
+    }
 }
 
 Lifecycle Core::status(Id id) const
@@ -475,6 +500,27 @@ void Core::sleepCycle()
 
 void Core::step()
 {
+    const State before = state();
+    stepOnce();
+    const State after = state();
+    const auto  running = [](State s) { return s == State::NOT_CONNECTED || s == State::RUNNING; };
+    if (!running(before) || !running(after))
+    {
+        stableTicks_ = 0;
+        return;
+    }
+    if (stableTicks_ < error_policy::kStableTicks)
+    {
+        ++stableTicks_;
+        if (stableTicks_ == error_policy::kStableTicks)
+        {
+            ops_.writeFailures(ops_.context, 0);
+        }
+    }
+}
+
+void Core::stepOnce()
+{
     if (stopAck_.load() == StopAck::PENDING)
     {
         const State s = state();
@@ -507,8 +553,7 @@ void Core::step()
                     return;
                 }
             }
-            // Completed startup proves the last episode recovered, including any NVS factory-reset budget.
-            ops_.writeFailures(ops_.context, 0);
+            // Not cleared here: only a stable run (kStableTicks) or a clean teardown proves the last episode recovered.
             state_.store(State::NOT_CONNECTED);
             break;
         case State::NOT_CONNECTED:

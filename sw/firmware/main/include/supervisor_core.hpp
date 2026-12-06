@@ -60,6 +60,8 @@ struct Operations
   uint32_t (*nowMs)(void*) = nullptr;
   // Sleeps for up to `ms` and returns true when a button press ended it early. Null: plain delayMs, timer wake only.
   bool (*waitWake)(void*, uint32_t) = nullptr;
+  // esp_reset_reason() of this boot as an int. Null: no crash accounting (host tests that do not care).
+  int (*resetReason)(void*) = nullptr;
 };
 
 class Core
@@ -79,7 +81,7 @@ public:
   const auto& legacySetupSteps() const { return legacy_; }
   // One legacy supervisor iteration. Caller retains the 1 s delay plus bounded SD
   // status poll; inactivity/error timers count iterations, not wall-clock deadlines.
-  void step();
+  void step();  // also runs the stable-run clear of the restart counter (error_policy::kStableTicks)
   State state() const { return state_.load(); }
   void disconnected();
   bool requestStop();
@@ -108,6 +110,8 @@ private:
   bool shutdown(bool recovery = false);
   esp_err_t standby(bool enabled);
   void sleepCycle();
+  void stepOnce();
+  void countCrashAndBackOff();
   void enterError();
   void recover();
   void invalidateSleepReservation();
@@ -129,6 +133,7 @@ private:
   bool wsHoldArmedThisWake_ = false;  // under ops_.lock; the WebSocket hold arms once per wake period
   uint32_t holdSinceMs_[2] = {};  // under ops_.lock
   uint32_t errorTicks_ = 0;
+  uint32_t stableTicks_ = 0;  // consecutive steps in NOT_CONNECTED/RUNNING; the counter clears once at kStableTicks
   uint8_t stopAttempts_ = 0;
   bool recoveryIssued_ = false;
   bool ledOff_ = false;

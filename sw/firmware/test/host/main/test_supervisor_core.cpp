@@ -1,3 +1,4 @@
+#include "../../../main/include/error_policy.hpp"
 #include "../../../main/include/supervisor_core.hpp"
 #include "../../../main/include/supervisor_sleep.hpp"
 #include "../../../main/include/manual_sleep_http.hpp"
@@ -79,6 +80,11 @@ struct Fake
   power_settings::Config storedPower{};
   int policyReads = 0;
   uint32_t clockMs = 0;
+  int resetReason = 1;  // power on
+  int standbyCalls = 0;
+  int standbyAtSleep = -1;
+  int bootstrapsAtSleep = -1;
+  int tasksAtSleep = -1;
   Core core;
 
   template <int I> static esp_err_t init(void*)
@@ -155,13 +161,13 @@ struct Fake
       [](void* p, uint64_t us) { auto& f = *static_cast<Fake*>(p); f.lightUs = us; f.record(201); return f.sleepPlatform ? f.sleepPlatform->prepare(us) : f.prepareError; },
       [](void* p) { auto& f = *static_cast<Fake*>(p); f.record(202); return f.sleepPlatform ? f.sleepPlatform->finish() : f.finishError; },
       [](void* p, uint32_t ms) { static_cast<Fake*>(p)->elapsedMs += ms; },
-      [](void* p, bool standby) { auto& f = *static_cast<Fake*>(p); f.record(standby ? 203 : 204); return f.standbyError; },
+      [](void* p, bool standby) { auto& f = *static_cast<Fake*>(p); f.record(standby ? 203 : 204); ++f.standbyCalls; return f.standbyError; },
       [](void* p) { static_cast<Fake*>(p)->record(205); return ESP_OK; },
       [](void* p) { auto& f = *static_cast<Fake*>(p); f.record(206); return f.ledStopError; },
       [](void*) {},
       [](void* p) { return static_cast<Fake*>(p)->failures; },
       [](void* p, uint32_t n) { static_cast<Fake*>(p)->failures = n; },
-      [](void* p, uint32_t s) { auto& f = *static_cast<Fake*>(p); ++f.sleeps; f.sleepS = s; },
+      [](void* p, uint32_t s) { auto& f = *static_cast<Fake*>(p); ++f.sleeps; f.sleepS = s; f.bootstrapsAtSleep = f.bootstrapCalls; f.standbyAtSleep = f.standbyCalls; f.tasksAtSleep = f.taskCalls; },
       [](void* p, const char* name, esp_err_t error, bool initializing) {
         if (std::strcmp(name, "Sleep PM rollback") == 0 && error != ESP_OK)
           ++static_cast<Fake*>(p)->rollbackFailuresReported;
@@ -171,7 +177,8 @@ struct Fake
       },
       [](void* p) { auto& f = *static_cast<Fake*>(p); ++f.policyReads; return f.storedPower; },
       [](void* p) { return static_cast<Fake*>(p)->clockMs; },
-      [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; return f.buttonWake; }};
+      [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; return f.buttonWake; },
+      [](void* p) { return static_cast<Fake*>(p)->resetReason; }};
   }
   esp_err_t start() { return core.init({this, init<0>}); }
   void boot()
@@ -961,8 +968,7 @@ void test_failure_history_survives_boot_until_successful_orderly_teardown()
   Fake f;
   f.failures = 7;
   f.boot();
-  TEST_ASSERT_EQUAL_UINT32(0, f.failures);  // completed startup clears history
-  f.failures = 7;
+  TEST_ASSERT_EQUAL_UINT32(7, f.failures);  // completed startup no longer clears history (ROB-4)
   f.core.requestStop();
   f.stopErrors[5] = ESP_ERR_TIMEOUT;
   f.core.step();
@@ -989,6 +995,135 @@ void test_failed_startup_keeps_history_and_error_cleanup_does_not_clear_it()
   f.idle(31);
   TEST_ASSERT_EQUAL_INT(1, f.sleeps);
   TEST_ASSERT_EQUAL_UINT32(8, f.failures);
+}
+
+void startCrashed(Fake& f, int reason, uint32_t before)
+{
+  f.resetReason = reason;
+  f.failures    = before;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, f.start());
+}
+
+void test_panic_and_watchdog_resets_are_counted_at_boot_but_brownout_and_others_are_not()
+{
+  for (int reason : {4, 5, 6})
+  {
+    Fake f;
+    startCrashed(f, reason, 0);
+    TEST_ASSERT_EQUAL_UINT32(1, f.failures);
+    TEST_ASSERT_EQUAL_INT(0, f.sleeps);  // the first crash boots normally
+  }
+  for (int reason : {0, 1, 2, 3, 7, 8, 9, 15})
+  {
+    Fake f;
+    startCrashed(f, reason, 1);
+    TEST_ASSERT_EQUAL_UINT32(1, f.failures);
+    TEST_ASSERT_EQUAL_INT(0, f.sleeps);
+  }
+}
+
+void test_second_consecutive_crash_sleeps_before_any_component_starts()
+{
+  const struct { uint32_t before, after, sleepS; } cases[] = {{1, 2, 60}, {2, 3, 120}, {3, 4, 240}, {15, 16, 3600}, {16, 16, 3600}};
+  for (const auto& c : cases)
+  {
+    Fake f;
+    startCrashed(f, 4, c.before);
+    TEST_ASSERT_EQUAL_UINT32(c.after, f.failures);
+    TEST_ASSERT_EQUAL_INT(1, f.sleeps);
+    TEST_ASSERT_EQUAL_UINT32(c.sleepS, f.sleepS);
+    TEST_ASSERT_EQUAL_INT(0, f.bootstrapsAtSleep);  // nothing started before the sleep
+    TEST_ASSERT_EQUAL_INT(0, f.tasksAtSleep);
+    TEST_ASSERT_EQUAL_INT(1, f.standbyAtSleep);  // CAN transceiver in standby before the sleep
+  }
+}
+
+void test_crash_count_is_not_cleared_by_completed_startup_or_a_short_run()
+{
+  Fake f;
+  f.connected = true;
+  startCrashed(f, 4, 1);
+  f.core.step();
+  TEST_ASSERT_EQUAL_UINT32(2, f.failures);
+  f.idle(error_policy::kStableTicks - 1);
+  TEST_ASSERT_EQUAL_UINT32(2, f.failures);
+}
+
+void test_stable_run_clears_the_count_after_the_window()
+{
+  for (bool connected : {true, false})
+  {
+    Fake f;
+    f.connected = connected;
+    f.volts     = 14.5f;  // above the stay-awake threshold: no inactivity sleep
+    startCrashed(f, 4, 1);
+    f.core.step();
+    f.idle(error_policy::kStableTicks);
+    TEST_ASSERT_EQUAL_UINT32(0, f.failures);
+  }
+}
+
+void test_an_error_inside_the_window_keeps_escalating_the_backoff()
+{
+  Fake f;
+  f.connected = true;
+  startCrashed(f, 4, 1);  // 2nd crash: count 2
+  f.core.step();
+  f.idle(100);
+  f.stopErrors[5] = ESP_ERR_TIMEOUT;
+  f.core.requestStop();
+  f.idle(11);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::ERROR), static_cast<int>(f.core.state()));
+  f.sleeps = 0;
+  f.idle(31);
+  TEST_ASSERT_EQUAL_INT(1, f.sleeps);
+  TEST_ASSERT_EQUAL_UINT32(3, f.failures);
+  TEST_ASSERT_EQUAL_UINT32(240, f.sleepS);
+  // Next boot after a crash inside the window: still counted, not reset.
+  Fake g;
+  startCrashed(g, 6, f.failures);
+  TEST_ASSERT_EQUAL_UINT32(4, g.failures);
+  TEST_ASSERT_EQUAL_UINT32(240, g.sleepS);
+}
+
+void test_the_window_restarts_after_each_wake_and_a_clean_stop_still_clears()
+{
+  Fake f;
+  f.failures = 3;
+  f.sleepReady();  // 60 s idle, clean teardown
+  TEST_ASSERT_EQUAL_UINT32(0, f.failures);
+  f.alive = true;
+  f.core.step();  // wake
+  f.failures = 4;
+  f.connected = true;
+  f.idle(error_policy::kStableTicks - 1);
+  TEST_ASSERT_EQUAL_UINT32(4, f.failures);
+  f.core.step();
+  TEST_ASSERT_EQUAL_UINT32(0, f.failures);
+}
+
+void test_a_stop_in_the_window_restarts_the_window()
+{
+  Fake f;
+  f.connected = true;
+  f.failures  = 2;
+  f.boot();
+  f.idle(200);
+  f.stopErrors[5] = ESP_ERR_TIMEOUT;  // teardown fails: state leaves RUNNING, counter kept
+  f.core.requestStop();
+  f.idle(3);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::STOPPING), static_cast<int>(f.core.state()));
+  TEST_ASSERT_EQUAL_UINT32(2, f.failures);
+  f.stopErrors[5] = ESP_OK;
+  f.core.step();  // clean teardown clears (kept rule)
+  TEST_ASSERT_EQUAL_UINT32(0, f.failures);
+  f.failures = 2;
+  f.alive    = true;
+  f.core.step();  // wake: window starts at zero, the earlier 200 ticks do not count
+  f.idle(error_policy::kStableTicks - 2);
+  TEST_ASSERT_EQUAL_UINT32(2, f.failures);
+  f.idle(2);
+  TEST_ASSERT_EQUAL_UINT32(0, f.failures);
 }
 
 void test_standby_error_blocks_wake_but_never_retries_error_sleep()
@@ -1805,6 +1940,13 @@ extern "C" void run_supervisor_core_tests()
   RUN_TEST(test_missing_supervisor_task_recovers_on_start_caller_without_retrying_allocation);
   RUN_TEST(test_failure_history_survives_boot_until_successful_orderly_teardown);
   RUN_TEST(test_failed_startup_keeps_history_and_error_cleanup_does_not_clear_it);
+  RUN_TEST(test_panic_and_watchdog_resets_are_counted_at_boot_but_brownout_and_others_are_not);
+  RUN_TEST(test_second_consecutive_crash_sleeps_before_any_component_starts);
+  RUN_TEST(test_crash_count_is_not_cleared_by_completed_startup_or_a_short_run);
+  RUN_TEST(test_stable_run_clears_the_count_after_the_window);
+  RUN_TEST(test_an_error_inside_the_window_keeps_escalating_the_backoff);
+  RUN_TEST(test_the_window_restarts_after_each_wake_and_a_clean_stop_still_clears);
+  RUN_TEST(test_a_stop_in_the_window_restarts_the_window);
   RUN_TEST(test_standby_error_blocks_wake_but_never_retries_error_sleep);
   RUN_TEST(test_error_standby_keeps_every_failed_provider_barrier);
   RUN_TEST(test_bootstrap_error_standby_needs_no_component_init_and_led_failure_is_bounded);
