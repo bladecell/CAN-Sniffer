@@ -211,6 +211,8 @@ supervisor::Operations SUPERVISOR::operations(SUPERVISOR* self)
             {
                 ESP_LOGE(TAG, "ERROR: deep sleep %us, recovery count %u", static_cast<unsigned>(seconds),
                          static_cast<unsigned>(s_errorRestarts));
+                // Only the timer may end the backoff: drop any leftover wake source first.
+                (void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
                 esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000ULL);
                 esp_deep_sleep_start();
             },
@@ -218,7 +220,8 @@ supervisor::Operations SUPERVISOR::operations(SUPERVISOR* self)
             { ESP_LOGI(TAG, "%s %s: %s", initializing ? "Init" : "Deinit", name, esp_err_to_name(error)); },
             [](void* p) { return static_cast<SUPERVISOR*>(p)->_config.power; },
             [](void*) { return static_cast<uint32_t>(pdTICKS_TO_MS(xTaskGetTickCount())); },
-            [](void*, uint32_t ms) { return sleepWaitForButton(ms); }};
+            [](void*, uint32_t ms) { return sleepWaitForButton(ms); },
+            [](void*) { return static_cast<int>(esp_reset_reason()); }};
 }
 
 esp_err_t SUPERVISOR::init(const supervisor::SettingsBootstrap& bootstrap)
@@ -342,7 +345,7 @@ uint32_t SUPERVISOR::get_uptime_seconds() const
 }
 
 static_assert(ESP_RST_UNKNOWN == 0 && ESP_RST_EXT == 2 && ESP_RST_SW == 3 && ESP_RST_DEEPSLEEP == 8 &&
-                  ESP_RST_CPU_LOCKUP == 15,
+                  ESP_RST_CPU_LOCKUP == 15 && ESP_RST_PANIC == 4 && ESP_RST_INT_WDT == 5 && ESP_RST_TASK_WDT == 6,
               "reset_reason.hpp text table is indexed by esp_reset_reason_t");
 
 const char* SUPERVISOR::get_restart_reason() const
