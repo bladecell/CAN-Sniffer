@@ -67,6 +67,37 @@ static void test_sta_without_ssid_falls_back_to_ap(void)
   TEST_ASSERT_EQUAL_INT(false, wifi_scan::staNeedsApFallback(false, true));
 }
 
+static void test_ap_fallback_waits_for_the_stop_event_once(void)
+{
+  wifi_scan::ApSwitchGate gate;
+  // A stray STA_STOP (plain stop()) must not start the AP.
+  TEST_ASSERT_EQUAL_INT(false, gate.complete());
+  // Driver was running: wait, then the stop event completes exactly once (a later timeout is stale).
+  TEST_ASSERT_EQUAL_INT(false, gate.begin(true, 1000));
+  TEST_ASSERT_EQUAL_INT(true, gate.pending());
+  TEST_ASSERT_EQUAL_INT(true, gate.complete());
+  TEST_ASSERT_EQUAL_INT(false, gate.complete());
+  TEST_ASSERT_EQUAL_INT(false, gate.pending());
+  // Driver already stopped: proceed at once, nothing armed.
+  TEST_ASSERT_EQUAL_INT(true, gate.begin(false, 1000));
+  TEST_ASSERT_EQUAL_INT(false, gate.pending());
+  // Teardown cancels a pending switch.
+  TEST_ASSERT_EQUAL_INT(false, gate.begin(true, 1000));
+  gate.cancel();
+  TEST_ASSERT_EQUAL_INT(false, gate.complete());
+}
+
+static void test_stale_resume_before_the_deadline_does_not_finish_the_ap_switch(void)
+{
+  wifi_scan::ApSwitchGate gate;
+  TEST_ASSERT_EQUAL_INT(false, gate.begin(true, 1000));
+  // A RESUME armed before switchToAP() fires early: still waiting for STA_STOP.
+  TEST_ASSERT_EQUAL_INT(false, gate.completeOnTimeout(1000 + wifi_scan::kApSwitchWaitUs - 1));
+  TEST_ASSERT_EQUAL_INT(true, gate.pending());
+  TEST_ASSERT_EQUAL_INT(true, gate.completeOnTimeout(1000 + wifi_scan::kApSwitchWaitUs));
+  TEST_ASSERT_EQUAL_INT(false, gate.complete());
+}
+
 static void test_scan_route_accepts_only_bodyless_queryless_requests(void)
 {
   TEST_ASSERT_EQUAL_INT(true, wifi_scan_http::accepts("/api/v1/wifi/scan", 0, false));
@@ -83,6 +114,8 @@ extern "C" void run_wifi_scan_tests(void)
   RUN_TEST(test_completion_is_one_shot_and_teardown_rejects_late_events);
   RUN_TEST(test_ap_restoration_never_starts_sta_reconnect);
   RUN_TEST(test_sta_without_ssid_falls_back_to_ap);
+  RUN_TEST(test_ap_fallback_waits_for_the_stop_event_once);
+  RUN_TEST(test_stale_resume_before_the_deadline_does_not_finish_the_ap_switch);
   RUN_TEST(test_scan_route_accepts_only_bodyless_queryless_requests);
 }
 

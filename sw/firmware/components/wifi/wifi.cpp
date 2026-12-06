@@ -292,6 +292,7 @@ esp_err_t WIFI::stop()
         return ESP_ERR_INVALID_STATE;
     }
 
+    m_apGate.cancel();
     setState(State::STOPPING);
 
     if (m_config.mode == WIFI_MODE_STA || m_config.mode == WIFI_MODE_APSTA)
@@ -419,6 +420,9 @@ void WIFI::wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t ev
         case WIFI_EVENT_STA_START:
             ESP_LOGI(TAG, "STA Started");
             break;
+        case WIFI_EVENT_STA_STOP:
+            manager->completeApSwitch(false);
+            break;
         case WIFI_EVENT_STA_CONNECTED:
             manager->handleStaConnected();
             break;
@@ -541,6 +545,13 @@ void WIFI::internal_event_handler(void* arg, esp_event_base_t event_base, int32_
         return;
     }
 
+    if (event_id == WIFI_INT_EVENT_RESUME && manager->m_apGate.pending())
+    {
+        // Bounded fallback for a STA_STOP that never arrived. A RESUME queued before the switch began is too early.
+        manager->completeApSwitch(true);
+        return;
+    }
+
     if (!wifi_scan::mayReconnect(manager->m_config.mode == WIFI_MODE_AP, manager->m_closing.load(), manager->m_scanActive))
     {
         manager->m_reconnectPending = false;
@@ -572,8 +583,51 @@ esp_err_t WIFI::switchToAP()
     }
     ESP_LOGI(TAG, "Switching to AP Mode...");
 
-    esp_wifi_stop();
+    // esp_wifi_stop() returns before WIFI_EVENT_STA_STOP is dispatched. Reconfiguring now lets esp_netif run a
+    // queued start handler against a stopped driver (ESP_ERR_WIFI_STOP_STATE). Finish from the stop event instead;
+    // this may run on the event-loop task, so blocking here would deadlock it. A 100 ms one-shot bounds the wait.
+    const esp_err_t stopRet = esp_wifi_stop();
+    if (stopRet != ESP_OK && stopRet != ESP_ERR_WIFI_NOT_STARTED && stopRet != ESP_ERR_WIFI_NOT_INIT)
+    {
+        setState(State::ERROR);
+        return stopRet;
+    }
+    if (!m_apGate.begin(stopRet == ESP_OK, esp_timer_get_time()))
+    {
+        m_reconnectPending = true;
+        deferConnection();
+        return ESP_OK;
+    }
+    return finishSwitchToAP();
+}
 
+void WIFI::completeApSwitch(bool timeout)
+{
+    LifecycleGuard guard(m_lifecycleMutex, 0);
+    if (!guard.locked || m_scanActive)
+    {
+        // Keep the gate pending; the one-shot retries.
+        if (m_apGate.pending()) { m_reconnectPending = true; deferConnection(); }
+        return;
+    }
+    if (m_closing.load() || m_deinitializing.load())
+    {
+        m_apGate.cancel();
+        return;
+    }
+    const bool proceed = timeout ? m_apGate.completeOnTimeout(esp_timer_get_time()) : m_apGate.complete();
+    if (!proceed)
+    {
+        if (timeout && m_apGate.pending()) { m_reconnectPending = true; deferConnection(); }
+        return;
+    }
+    m_reconnectPending = false;
+    // finishSwitchToAP() sets State::ERROR itself on failure.
+    (void)finishSwitchToAP();
+}
+
+esp_err_t WIFI::finishSwitchToAP()
+{
     if (m_netif_ap == NULL)
     {
         m_netif_ap = esp_netif_create_default_wifi_ap();

@@ -169,6 +169,8 @@ private:
     esp_err_t cancelScan();
     void resumeConnection();
     void deferConnection();
+    void completeApSwitch(bool timeout);
+    esp_err_t finishSwitchToAP();
     static void reconnectTimer(void* arg);
     esp_timer_handle_t m_reconnectTimer = nullptr;
     SemaphoreHandle_t m_lifecycleMutex = nullptr;
@@ -188,6 +190,7 @@ private:
     std::atomic<bool> m_closing{true};
     std::atomic<bool> m_deinitializing{false};
     std::atomic<bool> m_reconnectPending{false};
+    wifi_scan::ApSwitchGate m_apGate;
     WIFI(const WIFI&)            = delete;
     WIFI& operator=(const WIFI&) = delete;
     // Event handler
