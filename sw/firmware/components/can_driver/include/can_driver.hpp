@@ -159,6 +159,10 @@ public:
 
     bool quickCheckBus();
 
+    // Wake probe: like quickCheckBus(), but a debug (loopback) configuration is ignored so a dead bus reads dead. In
+    // debug mode it re-inits the driver without debug, pings, and re-inits with debug when the bus answered.
+    bool probeWakeBus();
+
     const Config& getConfig() const
     {
         return m_config;

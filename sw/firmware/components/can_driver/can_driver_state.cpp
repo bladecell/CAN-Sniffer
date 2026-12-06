@@ -1,4 +1,5 @@
 #include "can_driver_internal.hpp"
+#include "wake_probe.hpp"
 
 bool CanDriver::quickCheckBus()
 {
@@ -209,4 +210,21 @@ void CanDriver::connectionChangeCb(bool connected)
         connectionChangeCallbackTask.store(nullptr, std::memory_order_release);
     }
     xSemaphoreGive(connectionChangeCallbackFence);
+}
+
+bool CanDriver::probeWakeBus()
+{
+    const bool      dbg = isInitialized() && debug_mode;
+    wake_probe::Ops ops{
+        this,
+        [](void* c) { return static_cast<CanDriver*>(c)->deinit() == ESP_OK; },
+        [](void* c, bool debug)
+        {
+            Config next = static_cast<CanDriver*>(c)->m_config;
+            next.debug  = debug;
+            return static_cast<CanDriver*>(c)->init(next) == ESP_OK;
+        },
+        [](void* c) { return static_cast<CanDriver*>(c)->quickCheckBus(); },
+    };
+    return wake_probe::run(ops, dbg);
 }
