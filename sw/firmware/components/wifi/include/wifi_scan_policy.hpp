@@ -32,6 +32,44 @@ private:
     std::atomic<bool> armed{false};
 };
 
+// STA-to-AP fallback must not reconfigure the driver until the old STA_STOP event has been dispatched; the stop is
+// asynchronous and a start queued behind it makes esp_netif fail with ESP_ERR_WIFI_STOP_STATE. One-shot: the stop
+// event and the bounded timeout both call complete(), and only the first one proceeds.
+constexpr int64_t kApSwitchWaitUs = 100000;
+
+class ApSwitchGate
+{
+public:
+    // Returns true when the caller may proceed at once (the driver was not running, so no stop event will come).
+    bool begin(bool driverWasRunning, int64_t nowUs)
+    {
+        deadlineUs.store(nowUs + kApSwitchWaitUs);
+        pendingFlag.store(driverWasRunning);
+        return !driverWasRunning;
+    }
+    bool complete()
+    {
+        return pendingFlag.exchange(false);
+    }
+    // Timeout path: a RESUME armed before begin() arrives early and must not count.
+    bool completeOnTimeout(int64_t nowUs)
+    {
+        return nowUs >= deadlineUs.load() && pendingFlag.exchange(false);
+    }
+    void cancel()
+    {
+        pendingFlag.store(false);
+    }
+    bool pending() const
+    {
+        return pendingFlag.load();
+    }
+
+private:
+    std::atomic<bool>    pendingFlag{false};
+    std::atomic<int64_t> deadlineUs{0};
+};
+
 inline bool mayReconnect(bool apOnly, bool closing, bool scanning)
 {
     return !apOnly && !closing && !scanning;

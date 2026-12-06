@@ -8,7 +8,7 @@ WIFI::ScanStartResult WIFI::startScan(uint32_t& id)
     if (!guard.locked) { return ScanStartResult::Busy; }
     const int64_t now = esp_timer_get_time();
     const auto admission = wifi_scan::admit(!m_closing.load() && !m_deinitializing.load() &&
-                                               getState() == State::RUNNING,
+                                               getState() == State::RUNNING && !m_apGate.pending(),
                                            m_scanActive, m_scanFault, now, m_lastScanStartUs);
     if (admission == wifi_scan::Admission::Busy) { return ScanStartResult::Busy; }
     if (admission == wifi_scan::Admission::Down) { return ScanStartResult::Down; }
