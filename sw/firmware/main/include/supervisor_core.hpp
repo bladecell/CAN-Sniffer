@@ -121,6 +121,7 @@ public:
 private:
   esp_err_t initialize(Id id, bool boot = false);
   esp_err_t deinit(Id id);
+  void ledInit();
   bool ledStop();
   bool shutdown(bool recovery = false);
   esp_err_t standby(bool enabled);

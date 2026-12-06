@@ -332,6 +332,16 @@ esp_err_t Core::standby(bool enabled)
     return error;
 }
 
+void Core::ledInit()
+{
+    const esp_err_t error = ops_.ledInit(ops_.context);
+    if (error != ESP_OK)
+    {
+        // The status LED is cosmetic: report and carry on.
+        ops_.report(ops_.context, "LED init", error, false);
+    }
+}
+
 bool Core::ledStop()
 {
     const bool ok = ops_.ledDeinit(ops_.context) == ESP_OK;
@@ -405,7 +415,7 @@ void Core::recover()
     {
         // Sleep-cycle failures arrive with the LED already stopped; bring it back once so the blink is visible.
         ledOff_ = false;
-        (void)ops_.ledInit(ops_.context);
+        ledInit();
     }
     if (errorTicks_ < error_policy::kBlinkS)
     {
@@ -466,6 +476,7 @@ void Core::sleepCycle()
     {
         ops_.delayMs(ops_.context, sleepMs);
     }
+    // A failed battery init is already reported and recorded by initialize(); the device keeps running without it.
     (void)initialize(registry_.role(Role::BATTERY));
     const esp_err_t finishError = ops_.finishSleep(ops_.context);
     if (finishError != ESP_OK)
@@ -480,7 +491,7 @@ void Core::sleepCycle()
         return;
     }
     ledOff_ = false;
-    (void)ops_.ledInit(ops_.context);
+    ledInit();
     if (initialize(registry_.role(Role::CAN)) != ESP_OK)
     {
         enterError();
