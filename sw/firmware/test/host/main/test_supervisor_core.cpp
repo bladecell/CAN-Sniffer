@@ -74,6 +74,8 @@ struct Fake
   int rollbackFailuresReported = 0;
   std::array<bool, 9> uncleanReported{};
   esp_err_t ledStopError = ESP_OK;
+  esp_err_t ledInitError = ESP_OK;
+  int ledInitFailuresReported = 0;
   esp_err_t standbyError = ESP_OK;
   bool stopDuringWebInit = false;
   bool stopDuringWebDeinit = false;
@@ -169,13 +171,15 @@ struct Fake
       [](void* p) { auto& f = *static_cast<Fake*>(p); f.record(202); return f.sleepPlatform ? f.sleepPlatform->finish() : f.finishError; },
       [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; f.watchedAtWait = f.watched; },
       [](void* p, bool standby) { auto& f = *static_cast<Fake*>(p); f.record(standby ? 203 : 204); ++f.standbyCalls; return f.standbyError; },
-      [](void* p) { static_cast<Fake*>(p)->record(205); return ESP_OK; },
+      [](void* p) { static_cast<Fake*>(p)->record(205); return static_cast<Fake*>(p)->ledInitError; },
       [](void* p) { auto& f = *static_cast<Fake*>(p); f.record(206); return f.ledStopError; },
       [](void*) {},
       [](void* p) { return static_cast<Fake*>(p)->failures; },
       [](void* p, uint32_t n) { static_cast<Fake*>(p)->failures = n; },
       [](void* p, uint32_t s) { auto& f = *static_cast<Fake*>(p); ++f.sleeps; f.sleepS = s; f.bootstrapsAtSleep = f.bootstrapCalls; f.standbyAtSleep = f.standbyCalls; f.tasksAtSleep = f.taskCalls; f.watchedAtDeepSleep = f.watched; },
       [](void* p, const char* name, esp_err_t error, bool initializing) {
+        if (std::strcmp(name, "LED init") == 0 && error != ESP_OK)
+          ++static_cast<Fake*>(p)->ledInitFailuresReported;
         if (std::strcmp(name, "Sleep PM rollback") == 0 && error != ESP_OK)
           ++static_cast<Fake*>(p)->rollbackFailuresReported;
         for (size_t i = 0; i < 9; ++i)
@@ -1460,6 +1464,16 @@ void test_sleep_cycle_failure_reinitializes_led_once_before_error_blink()
   }
 }
 
+void test_led_init_failure_is_reported_and_never_stops_wake_or_recovery()
+{
+  Fake f;
+  f.sleepReady();
+  f.ledInitError = ESP_FAIL;
+  f.core.step();
+  TEST_ASSERT_GREATER_THAN_INT(0, f.ledInitFailuresReported);
+  TEST_ASSERT_NOT_EQUAL(static_cast<int>(State::ERROR), static_cast<int>(f.core.state()));
+}
+
 void test_production_descriptor_table_is_admitted_with_expected_lifecycle()
 {
   using application_components::productionCalls;
@@ -2067,6 +2081,7 @@ void test_hostile_hold_bits_are_ignored()
 extern "C" void run_supervisor_core_tests()
 {
   RUN_TEST(test_setpolicy_sleep_enabled_applies_to_the_running_core);
+  RUN_TEST(test_led_init_failure_is_reported_and_never_stops_wake_or_recovery);
   RUN_TEST(test_setpolicy_stay_awake_threshold_applies_immediately);
   RUN_TEST(test_setpolicy_low_battery_threshold_applies_to_the_next_sleep_cycle);
   RUN_TEST(test_setpolicy_refuses_invalid_policies_and_keeps_the_old_one);
