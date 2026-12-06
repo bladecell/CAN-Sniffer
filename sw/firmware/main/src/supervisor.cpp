@@ -183,7 +183,7 @@ supervisor::Operations SUPERVISOR::operations(SUPERVISOR* self)
                            : ESP_ERR_NO_MEM;
             },
             [](void*) { return CanDriver::getInstance().isBusConnected(); },
-            [](void*) { return CanDriver::getInstance().quickCheckBus(); },
+            [](void*) { return CanDriver::getInstance().probeWakeBus(); },
             [](void*) { return battery_read(); },
             [](void*, uint64_t us) -> esp_err_t
             {
