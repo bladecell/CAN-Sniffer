@@ -85,6 +85,11 @@ struct Fake
   int standbyAtSleep = -1;
   int bootstrapsAtSleep = -1;
   int tasksAtSleep = -1;
+  bool watched = false;
+  int subscribes = 0, unsubscribes = 0, feeds = 0;
+  esp_err_t subscribeError = ESP_OK, unsubscribeError = ESP_OK;
+  int watchedAtInit4 = -1;
+  int watchedAtWait = -1, watchedAtDeepSleep = -1, watchedAtStop = -1, watchedAtStop4 = -1;
   Core core;
 
   template <int I> static esp_err_t init(void*)
@@ -105,6 +110,8 @@ struct Fake
     TEST_ASSERT_EQUAL_INT(0, current->depth);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(Phase::STOPPING), static_cast<int>(current->core.status(static_cast<Id>(I)).phase));
     if (I == 8 && current->stopDuringWebDeinit) (void)current->core.requestStop();
+    if (I == 3) current->watchedAtStop = current->watched;
+    if (I == 6) current->watchedAtStop4 = current->watched;
     current->record(100 + I);
     return current->stopErrors[I];
   }
@@ -160,14 +167,14 @@ struct Fake
       [](void* p) { return static_cast<Fake*>(p)->volts; },
       [](void* p, uint64_t us) { auto& f = *static_cast<Fake*>(p); f.lightUs = us; f.record(201); return f.sleepPlatform ? f.sleepPlatform->prepare(us) : f.prepareError; },
       [](void* p) { auto& f = *static_cast<Fake*>(p); f.record(202); return f.sleepPlatform ? f.sleepPlatform->finish() : f.finishError; },
-      [](void* p, uint32_t ms) { static_cast<Fake*>(p)->elapsedMs += ms; },
+      [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; f.watchedAtWait = f.watched; },
       [](void* p, bool standby) { auto& f = *static_cast<Fake*>(p); f.record(standby ? 203 : 204); ++f.standbyCalls; return f.standbyError; },
       [](void* p) { static_cast<Fake*>(p)->record(205); return ESP_OK; },
       [](void* p) { auto& f = *static_cast<Fake*>(p); f.record(206); return f.ledStopError; },
       [](void*) {},
       [](void* p) { return static_cast<Fake*>(p)->failures; },
       [](void* p, uint32_t n) { static_cast<Fake*>(p)->failures = n; },
-      [](void* p, uint32_t s) { auto& f = *static_cast<Fake*>(p); ++f.sleeps; f.sleepS = s; f.bootstrapsAtSleep = f.bootstrapCalls; f.standbyAtSleep = f.standbyCalls; f.tasksAtSleep = f.taskCalls; },
+      [](void* p, uint32_t s) { auto& f = *static_cast<Fake*>(p); ++f.sleeps; f.sleepS = s; f.bootstrapsAtSleep = f.bootstrapCalls; f.standbyAtSleep = f.standbyCalls; f.tasksAtSleep = f.taskCalls; f.watchedAtDeepSleep = f.watched; },
       [](void* p, const char* name, esp_err_t error, bool initializing) {
         if (std::strcmp(name, "Sleep PM rollback") == 0 && error != ESP_OK)
           ++static_cast<Fake*>(p)->rollbackFailuresReported;
@@ -177,8 +184,14 @@ struct Fake
       },
       [](void* p) { auto& f = *static_cast<Fake*>(p); ++f.policyReads; return f.storedPower; },
       [](void* p) { return static_cast<Fake*>(p)->clockMs; },
-      [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; return f.buttonWake; },
-      [](void* p) { return static_cast<Fake*>(p)->resetReason; }};
+      [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; f.watchedAtWait = f.watched; return f.buttonWake; },
+      [](void* p) { return static_cast<Fake*>(p)->resetReason; },
+      [](void* p, Watch w) -> esp_err_t {
+        auto& f = *static_cast<Fake*>(p);
+        if (w == Watch::FEED) { ++f.feeds; return f.watched ? ESP_OK : ESP_ERR_NOT_FOUND; }
+        if (w == Watch::SUBSCRIBE) { ++f.subscribes; if (f.watched) return ESP_ERR_INVALID_ARG; if (f.subscribeError != ESP_OK) return f.subscribeError; f.watched = true; return ESP_OK; }
+        ++f.unsubscribes; if (f.unsubscribeError != ESP_OK) return f.unsubscribeError; f.watched = false; return ESP_OK;
+      }};
   }
   esp_err_t start() { return core.init({this, init<0>}); }
   void boot()
@@ -995,6 +1008,169 @@ void test_failed_startup_keeps_history_and_error_cleanup_does_not_clear_it()
   f.idle(31);
   TEST_ASSERT_EQUAL_INT(1, f.sleeps);
   TEST_ASSERT_EQUAL_UINT32(8, f.failures);
+}
+
+
+void test_supervisor_task_is_watched_while_awake_and_fed_each_step()
+{
+  Fake f;
+  f.connected = true;
+  f.boot();
+  TEST_ASSERT_TRUE(f.watched);
+  TEST_ASSERT_EQUAL_INT(1, f.subscribes);
+  f.idle(5);
+  TEST_ASSERT_EQUAL_INT(1, f.subscribes);  // subscribed once, not per step
+  TEST_ASSERT_GREATER_OR_EQUAL_INT(6, f.feeds);  // once per step, plus before each component call
+}
+
+void test_watchdog_is_off_during_the_sleep_wait_and_back_on_after_wake()
+{
+  Fake f;
+  f.connected = false;
+  f.alive = true;
+  f.boot();
+  f.volts = 12.0f;
+  f.idle(60);  // inactivity -> STOPPING
+  f.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+  TEST_ASSERT_EQUAL_INT(1, f.watchedAtStop);  // a hung deinit is still watched
+  TEST_ASSERT_TRUE(f.watched);
+  f.core.step();  // sleeps, wakes to a live bus
+  TEST_ASSERT_EQUAL_INT(0, f.watchedAtWait);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::NOT_CONNECTED), static_cast<int>(f.core.state()));
+  TEST_ASSERT_TRUE(f.watched);
+}
+
+void test_watchdog_stays_off_while_the_dead_bus_wake_keeps_sleeping()
+{
+  Fake f;
+  f.connected = false;
+  f.alive = false;
+  f.boot();
+  f.idle(61);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+  f.core.step();
+  f.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+  TEST_ASSERT_FALSE(f.watched);
+  TEST_ASSERT_EQUAL_INT(0, f.watchedAtWait);
+}
+
+void test_watchdog_covers_the_error_blink_and_ends_before_the_deep_sleep()
+{
+  Fake f;
+  f.initErrors[1] = ESP_FAIL;
+  f.boot();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::ERROR), static_cast<int>(f.core.state()));
+  TEST_ASSERT_TRUE(f.watched);
+  f.idle(31);
+  TEST_ASSERT_EQUAL_INT(1, f.sleeps);
+  TEST_ASSERT_EQUAL_INT(0, f.watchedAtDeepSleep);
+}
+
+void test_failed_subscribe_is_retried_and_never_stops_the_supervisor()
+{
+  Fake f;
+  f.connected = true;
+  f.subscribeError = ESP_ERR_NO_MEM;
+  f.boot();
+  f.idle(3);
+  TEST_ASSERT_FALSE(f.watched);
+  TEST_ASSERT_EQUAL_INT(4, f.subscribes);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::RUNNING), static_cast<int>(f.core.state()));
+  f.subscribeError = ESP_OK;
+  f.core.step();
+  TEST_ASSERT_TRUE(f.watched);
+}
+
+void test_inline_error_recovery_without_a_task_never_touches_the_watchdog()
+{
+  Fake f;
+  f.taskError = ESP_FAIL;
+  (void)f.start();
+  TEST_ASSERT_EQUAL_INT(0, f.subscribes);
+  TEST_ASSERT_EQUAL_INT(0, f.unsubscribes);
+}
+
+void test_long_wait_component_deinit_runs_unwatched_and_resubscribes()
+{
+  Fake g(false);
+  for (size_t i = 1; i < g.descriptors.size(); ++i)
+  {
+    g.descriptors[i].longWait = i == 6;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, g.core.registerComponent(g.descriptors[i]));
+  }
+  g.connected = false;
+  g.alive = true;
+  g.boot();
+  g.idle(60);
+  g.core.step();  // STOPPING: every deinit runs
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(g.core.state()));
+  TEST_ASSERT_EQUAL_INT(1, g.watchedAtStop);   // an ordinary component stays watched
+  TEST_ASSERT_EQUAL_INT(0, g.watchedAtStop4);  // the flagged one is not
+  TEST_ASSERT_TRUE(g.watched);                  // and the task is subscribed again afterwards
+}
+
+void test_long_wait_component_init_runs_unwatched()
+{
+  Fake g(false);
+  for (size_t i = 1; i < g.descriptors.size(); ++i)
+  {
+    g.descriptors[i].longWait = i == 8;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, g.core.registerComponent(g.descriptors[i]));
+  }
+  g.connected = true;
+  g.boot();  // STARTING initialises every component; init<8> records nothing about the watchdog, so check the pair
+  TEST_ASSERT_TRUE(g.watched);
+  TEST_ASSERT_GREATER_OR_EQUAL_INT(1, g.unsubscribes);
+}
+
+void test_sleep_ending_in_error_or_stopping_resubscribes()
+{
+  for (int mode = 0; mode < 2; ++mode)
+  {
+    Fake f;
+    f.alive = true;
+    f.boot();
+    f.idle(60);
+    f.core.step();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+    if (mode == 0) f.prepareError = ESP_FAIL; else f.initErrors[6] = ESP_FAIL;
+    f.core.step();
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(mode == 0 ? State::ERROR : State::STOPPING), static_cast<int>(f.core.state()));
+    TEST_ASSERT_TRUE(f.watched);
+  }
+}
+
+void test_failed_unsubscribe_leaves_the_task_covered_and_resubscribe_is_idempotent()
+{
+  Fake f;
+  f.alive = true;
+  f.boot();
+  f.idle(60);
+  f.core.step();  // SLEEPING
+  f.unsubscribeError = ESP_FAIL;
+  f.core.step();  // unsubscribe fails; the wake then subscribes: INVALID_ARG means already covered
+  TEST_ASSERT_TRUE(f.watched);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::NOT_CONNECTED), static_cast<int>(f.core.state()));
+  f.core.step();
+  TEST_ASSERT_TRUE(f.watched);
+  f.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::NOT_CONNECTED), static_cast<int>(f.core.state()));
+}
+
+void test_pause_and_resume_bracket_unbounded_loop_work()
+{
+  Fake f;
+  f.connected = true;
+  f.boot();
+  const bool was = f.core.pauseWatchdog();
+  TEST_ASSERT_TRUE(was);
+  TEST_ASSERT_FALSE(f.watched);
+  f.core.resumeWatchdog(was);
+  TEST_ASSERT_TRUE(f.watched);
+  f.core.resumeWatchdog(f.core.pauseWatchdog());
+  TEST_ASSERT_TRUE(f.watched);
 }
 
 void startCrashed(Fake& f, int reason, uint32_t before)
@@ -1960,6 +2136,17 @@ extern "C" void run_supervisor_core_tests()
   RUN_TEST(test_sleep_transaction_owns_exactly_one_release_and_restore);
   RUN_TEST(test_battery_cleanup_failure_does_not_enter_light_sleep);
   RUN_TEST(test_configured_awake_boundary_and_boot_only_policy_snapshot);
+  RUN_TEST(test_supervisor_task_is_watched_while_awake_and_fed_each_step);
+  RUN_TEST(test_watchdog_is_off_during_the_sleep_wait_and_back_on_after_wake);
+  RUN_TEST(test_watchdog_stays_off_while_the_dead_bus_wake_keeps_sleeping);
+  RUN_TEST(test_watchdog_covers_the_error_blink_and_ends_before_the_deep_sleep);
+  RUN_TEST(test_long_wait_component_deinit_runs_unwatched_and_resubscribes);
+  RUN_TEST(test_long_wait_component_init_runs_unwatched);
+  RUN_TEST(test_sleep_ending_in_error_or_stopping_resubscribes);
+  RUN_TEST(test_failed_unsubscribe_leaves_the_task_covered_and_resubscribe_is_idempotent);
+  RUN_TEST(test_pause_and_resume_bracket_unbounded_loop_work);
+  RUN_TEST(test_failed_subscribe_is_retried_and_never_stops_the_supervisor);
+  RUN_TEST(test_inline_error_recovery_without_a_task_never_touches_the_watchdog);
   RUN_TEST(test_disabled_automatic_sleep_includes_low_and_unknown_voltage_but_not_explicit_stop);
   RUN_TEST(test_disabled_sleep_never_blocks_error_recovery);
   RUN_TEST(test_configured_thresholds_use_exact_voltage_boundaries_and_nan_defaults);

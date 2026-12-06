@@ -270,7 +270,17 @@ esp_err_t Core::initialize(Id id, bool boot)
     ops_.lock(ops_.context);
     c.lifecycle.phase = Phase::STARTING;
     ops_.unlock(ops_.context);
+    const bool resume = d.longWait && watched_;
+    if (resume)
+    {
+        watchdog(false);
+    }
+    feed();
     const esp_err_t error = blocked ? ESP_ERR_INVALID_STATE : d.init(d.context);
+    if (resume)
+    {
+        watchdog(true);
+    }
     ops_.lock(ops_.context);
     c.lifecycle = {blocked ? Phase::STOPPED : error == ESP_OK ? Phase::ACTIVE : Phase::PARTIAL, error, ESP_OK};
     ops_.unlock(ops_.context);
@@ -293,7 +303,17 @@ esp_err_t Core::deinit(Id id)
     ops_.lock(ops_.context);
     c.lifecycle.phase = Phase::STOPPING;
     ops_.unlock(ops_.context);
+    const bool resume = c.descriptor.longWait && watched_;
+    if (resume)
+    {
+        watchdog(false);
+    }
+    feed();
     const esp_err_t error = c.descriptor.deinit(c.descriptor.context);
+    if (resume)
+    {
+        watchdog(true);
+    }
     ops_.lock(ops_.context);
     c.lifecycle.phase       = error == ESP_OK ? Phase::STOPPED : Phase::PARTIAL;
     c.lifecycle.deinitError = error;
@@ -410,6 +430,7 @@ void Core::recover()
         }
     }
     recoveryIssued_ = true;
+    watchdog(false);  // deep sleep never returns; nothing may fire while the CPU powers off
     ops_.deepSleep(ops_.context, error_policy::backoffS(attempt));
 }
 
@@ -498,11 +519,47 @@ void Core::sleepCycle()
     }
 }
 
+// Task watchdog (ROB-3): the supervisor task is subscribed in every state except SLEEPING, whose step blocks for the sleep
+// interval (10 s / 60 s) by design. Every awake step measured at most 1.7 s against the 5 s timeout. A failed subscribe is
+// retried on the next step (the device keeps running unwatched); a failed unsubscribe leaves nothing that could trip.
+void Core::watchdog(bool want)
+{
+    if (ops_.watch == nullptr || want == watched_)
+    {
+        return;
+    }
+    if (want)
+    {
+        // INVALID_ARG: the task is already subscribed (an earlier unsubscribe failed), so it is covered.
+        const esp_err_t error = ops_.watch(ops_.context, Watch::SUBSCRIBE);
+        watched_ = error == ESP_OK || error == ESP_ERR_INVALID_ARG;
+    }
+    else
+    {
+        (void)ops_.watch(ops_.context, Watch::UNSUBSCRIBE);
+        watched_ = false;
+    }
+}
+
+void Core::feed()
+{
+    if (watched_)
+    {
+        (void)ops_.watch(ops_.context, Watch::FEED);
+    }
+}
+
 void Core::step()
 {
     const State before = state();
+    watchdog(before != State::SLEEPING);
+    feed();
     stepOnce();
     const State after = state();
+    if (before == State::SLEEPING && after != State::SLEEPING)
+    {
+        watchdog(true);  // woke from sleep (the step may then end in STOPPING or NOT_CONNECTED)
+    }
     const auto  running = [](State s) { return s == State::NOT_CONNECTED || s == State::RUNNING; };
     if (!running(before) || !running(after))
     {

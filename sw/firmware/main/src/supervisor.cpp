@@ -27,6 +27,7 @@
 #include "esp_mac.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -221,7 +222,31 @@ supervisor::Operations SUPERVISOR::operations(SUPERVISOR* self)
             [](void* p) { return static_cast<SUPERVISOR*>(p)->_config.power; },
             [](void*) { return static_cast<uint32_t>(pdTICKS_TO_MS(xTaskGetTickCount())); },
             [](void*, uint32_t ms) { return sleepWaitForButton(ms); },
-            [](void*) { return static_cast<int>(esp_reset_reason()); }};
+            [](void*) { return static_cast<int>(esp_reset_reason()); },
+            [](void*, supervisor::Watch action) -> esp_err_t
+            {
+                // Runs on the supervisor task: NULL is the calling task. The task is never deleted (stop() requests an
+                // ordered sleep), and the core unsubscribes before the ERROR deep sleep, so no subscription dangles.
+                esp_err_t error = ESP_OK;
+                switch (action)
+                {
+                    case supervisor::Watch::SUBSCRIBE:
+                        error = esp_task_wdt_add(nullptr);
+                        if (static bool warned = false; error != ESP_OK && error != ESP_ERR_INVALID_ARG && !warned)
+                        {
+                            warned = true;  // the core retries every step; log the first failure only
+                            ESP_LOGW(TAG, "Task watchdog subscribe failed: %s", esp_err_to_name(error));
+                        }
+                        break;
+                    case supervisor::Watch::UNSUBSCRIBE:
+                        error = esp_task_wdt_delete(nullptr);
+                        break;
+                    case supervisor::Watch::FEED:
+                        error = esp_task_wdt_reset();
+                        break;
+                }
+                return error;
+            }};
 }
 
 esp_err_t SUPERVISOR::init(const supervisor::SettingsBootstrap& bootstrap)
@@ -300,23 +325,27 @@ void SUPERVISOR::task()
         {
             logStackHighWater();
         }
+        const bool wasWatched = core_.pauseWatchdog();  // revive and SD status have no step-sized bound
         if (loops % kHeapLogLoops == 0)
         {
             logInternalHeap();
             web_server_revive_workers();
         }
+        core_.resumeWatchdog(wasWatched);
         const State before = core_.state();
         core_.step();
         if (core_.state() != before)
         {
             ESP_LOGI(TAG, "State %d -> %d", static_cast<int>(before), static_cast<int>(core_.state()));
         }
+        const bool sdWatched = core_.pauseWatchdog();
         SDCard::getInstance().update_card_status();
         sd_health::State sdState;
         if (SDCard::getInstance().take_state_change(sdState))
         {
             ws_send_sd_state(sdState);  // after the SD lease is released; a dispatcher submit, never blocks
         }
+        core_.resumeWatchdog(sdWatched);
         vTaskDelay(pdMS_TO_TICKS(supervisor::kLoopMs));
     }
 }

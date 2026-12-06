@@ -89,6 +89,9 @@ struct Descriptor
     size_t                                      dependencyCount = 0;
     // Independent of boot criticality; also applies to blocked required providers.
     bool wakeCritical = false;
+    // The component's own init/deinit can legitimately wait about 5 s (its own bounded timeout, then ESP_ERR_TIMEOUT and a
+    // retry), which equals the task watchdog. The core leaves the supervisor task unsubscribed around such a call.
+    bool longWait = false;
 };
 
 struct Component
