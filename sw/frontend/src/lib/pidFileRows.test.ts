@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildRows, formatSize, newFileTargets, sdConfigRelative, sourceLabel, validNewName } from "./pidFileRows";
+import { buildRows, formatSize, newFileCandidates, newFileTargets, pickDefinitions, sdConfigRelative, sourceLabel, validNewName } from "./pidFileRows";
+import type { PidDefinition } from "./types";
 import type { PidFile, PidFileList } from "./pidFiles";
 
 const file = (root: PidFile["root"], name: string, over: Partial<PidFile> = {}): PidFile => ({
@@ -103,5 +104,30 @@ describe("newFileTargets", () => {
   });
   test("the device is always offered", () => {
     expect(newFileTargets(false, true).userdata).toBeNull();
+  });
+});
+
+describe("newFileCandidates", () => {
+  const r = (pid: number, loaded: boolean, selected: boolean) => ({ def: { pid } as PidDefinition, loaded, selected });
+  test("offers every loaded PID and preselects the ticked ones", () => {
+    const out = newFileCandidates([r(1, true, true), r(2, true, false), r(3, false, true), r(4, true, true)]);
+    expect(out.defs.map((d) => d.pid)).toEqual([1, 2, 4]);
+    expect([...out.preselected]).toEqual([1, 4]);
+  });
+  test("preselects all loaded PIDs when none is ticked", () => {
+    const out = newFileCandidates([r(1, true, false), r(2, true, false), r(3, false, false)]);
+    expect([...out.preselected]).toEqual([1, 2]);
+  });
+  test("nothing loaded gives nothing to choose", () => {
+    expect(newFileCandidates([r(1, false, true)])).toEqual({ defs: [], preselected: new Set() });
+    expect(newFileCandidates([])).toEqual({ defs: [], preselected: new Set() });
+  });
+});
+
+describe("pickDefinitions", () => {
+  const d = (pid: number) => ({ pid }) as PidDefinition;
+  test("keeps list order and drops PIDs not chosen", () => {
+    expect(pickDefinitions([d(3), d(1), d(2)], new Set([2, 3])).map((x) => x.pid)).toEqual([3, 2]);
+    expect(pickDefinitions([d(1)], new Set())).toEqual([]);
   });
 });
