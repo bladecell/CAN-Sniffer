@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ListGroup from "$lib/components/list/ListGroup.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
   import { untrack } from "svelte";
   import Icon from "$lib/Icon.svelte";
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
@@ -496,16 +498,19 @@
         <p class="hint bad">Letters, digits, - and _ only, up to 32.</p>
       {/if}
       {#if saved && saved.length > 0}
-        <ul class="sv-list" aria-label="Saved sequences">
+        <ListGroup title="Saved sequences" bare>
           {#each saved as name (name)}
-            <li>
-              <button type="button" class="sv-name mono" disabled={sdBusy} onclick={() => loadFromSd(name)} title="Load {name}">{name}</button>
-              <button type="button" class="btn icon danger sm" aria-label="Delete {name}" disabled={sdBusy} onclick={() => deleteFromSd(name)}>
-                <Icon name="trash" size={18} />
-              </button>
-            </li>
+            <ListRow mono title={name} disabled={sdBusy} dim={sdBusy} onpress={() => loadFromSd(name)} attrs={{ title: `Load ${name}` }}>
+              {#snippet actions()}
+                <span class="sv-act">
+                  <button type="button" class="btn icon danger sm" aria-label="Delete {name}" disabled={sdBusy} onclick={() => deleteFromSd(name)}>
+                    <Icon name="trash" size={18} />
+                  </button>
+                </span>
+              {/snippet}
+            </ListRow>
           {/each}
-        </ul>
+        </ListGroup>
       {:else if saved}
         <p class="hint">Nothing saved yet.</p>
       {/if}
@@ -691,35 +696,8 @@
     gap: 6px;
     align-items: end;
   }
-  .sv-list {
-    display: grid;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .sv-list li {
+  .sv-act {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 2px 6px 2px 4px;
-    border-radius: var(--r-track);
-    background: var(--row);
-  }
-  .sv-name {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 40px;
-    padding: 0 8px;
-    overflow: hidden;
-    border: 0;
-    background: none;
-    color: inherit;
-    font-weight: 800;
-    text-align: left;
-    text-decoration: underline dotted;
-    text-underline-offset: 4px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>
