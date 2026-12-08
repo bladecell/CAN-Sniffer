@@ -92,7 +92,7 @@
           selected={openId === r.id}
           open={openId === r.id}
           onpress={body && onToggle ? () => onToggle(r.id) : undefined}
-          attrs={body && onToggle ? { "aria-expanded": openId === r.id, "aria-controls": `db-body-${r.id}` } : undefined}
+          attrs={body && onToggle ? { "aria-expanded": openId === r.id, "aria-controls": openId === r.id ? `db-body-${r.id}` : undefined } : undefined}
           body={body ? panel : undefined}
         >
           {#snippet lead()}

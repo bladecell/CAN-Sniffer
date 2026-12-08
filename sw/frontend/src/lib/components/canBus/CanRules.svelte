@@ -213,7 +213,7 @@
           {open}
           dim={rule.enabled === false}
           onpress={() => toggle(rule)}
-          attrs={{ id: `cr-row-${rule.id}`, "aria-expanded": open, "aria-controls": `cr-body-${rule.id}` }}
+          attrs={{ id: `cr-row-${rule.id}`, "aria-expanded": open, "aria-controls": open ? `cr-body-${rule.id}` : undefined }}
         >
           {#snippet value()}<span class="sb-val rl-v {cell.cls}">{cell.text}</span>{/snippet}
           {#snippet actions()}
