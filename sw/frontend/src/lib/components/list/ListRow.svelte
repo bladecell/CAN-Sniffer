@@ -45,6 +45,8 @@
     behind?: Snippet;
     /** Keyboard buttons for the swipe actions. */
     kbd?: Snippet;
+    /** Before the press target (a drag handle). */
+    lead?: Snippet;
     /** A panel under the row. With `open` the row and the panel read as one card. */
     body?: Snippet;
     open?: boolean;
@@ -52,7 +54,7 @@
     attrs?: Record<string, string | boolean | undefined>;
   }
 
-  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", color, compact = false, disabled = false, dim = false, ondblclick, phone = false, onpress, attrs, open = false, body, swipe, tags, note, value, actions, behind, kbd }: Props = $props();
+  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", color, compact = false, disabled = false, dim = false, ondblclick, phone = false, onpress, attrs, open = false, body, swipe, tags, note, value, actions, behind, lead, kbd }: Props = $props();
 
   const noSwipe: Attachment<HTMLElement> = () => {};
 </script>
@@ -73,6 +75,7 @@
 <li class={rowClass({ selected, compact, dim, phone, open })}>
   {@render behind?.()}
   <div class="sb-slide" {@attach swipe ?? noSwipe}>
+    {@render lead?.()}
     {#if onpress}
       <button type="button" class="sb-main" class:nov={!value} aria-pressed={attrs ? undefined : selected} aria-disabled={disabled || undefined} onclick={() => !disabled && onpress()} {ondblclick} {...attrs}>
         {@render main()}

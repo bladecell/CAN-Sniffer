@@ -419,3 +419,8 @@ Decided by the user. The Telemetry SD and Settings tabs became one tab, Configur
 - **Choice:** the ECU IDs tab is gone. An ID on the OBD response pattern (0x7E8-0x7EF, 18DAF1xx) is an ordinary row in the ID list with an ECU tag and the sub line "request <id>". An All / ECU switch next to the text filter shows only those.
 - **Why:** one list, one place to look. The tab showed the same IDs with fewer controls.
 - **Changed:** an ECU that goes quiet stays in the Silent group; the 1-minute drop (`ECU_AGE_MS`) and the separate ECU snapshot are removed. Still passive: nothing is sent.
+
+## 2026-12-08: Every list on ListRow (LIST.3, card 0262)
+- **Choice:** PID list, import sheet, Changes, rules, saved sequences, DTCs, trips and the dashboard item list now render `ListRow`. `MasterDetail` stays, and hands each row a control object (`RowCtl`) so the row keeps its aria-current (wide) and aria-expanded (phone) state. A selected DTC row takes a yellow (pending) or red bar.
+- **Look change:** the phone accordion rows lose their chevron and the dotted-underline names are gone; open rows use the selected bar and tint.
+- **Not changed:** PID group headers keep their own accordion markup (`.sb-gh`); reorder stays in `ItemList`.
