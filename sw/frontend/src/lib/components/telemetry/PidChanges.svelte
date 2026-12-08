@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "$lib/components/list/list.css";
   import { telemetryStore, type PidRow } from "$lib/telemetryStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { alertStore } from "$lib/alertStore.svelte";

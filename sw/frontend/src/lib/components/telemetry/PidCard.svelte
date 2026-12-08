@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "$lib/components/list/list.css";
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
 

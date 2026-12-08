@@ -26,8 +26,8 @@
   {:else}
     <ListGroup title="Answering" count={ecus.length}>
       {#each ecus as e (`${e.ext}-${e.id}`)}
-        <ListRow compact mono title={formatId(e.id, e.ext)} sub="request {formatId(e.request, e.ext)}">
-          {#snippet value()}DLC {e.dlc} · {hzText(e.hz)} · {ageText(e.seenMs, now)}{/snippet}
+        <ListRow mono title={formatId(e.id, e.ext)} sub="request {formatId(e.request, e.ext)}">
+          {#snippet value()}<span class="sb-val"><span class="v">{hzText(e.hz)}</span><span class="u">DLC {e.dlc} · {ageText(e.seenMs, now)}</span></span>{/snippet}
         </ListRow>
       {/each}
     </ListGroup>

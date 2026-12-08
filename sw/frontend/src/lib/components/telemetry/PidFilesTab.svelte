@@ -17,6 +17,8 @@
   import PidFileImportSheet from "./PidFileImportSheet.svelte";
   import { swipeRow } from "./swipeRow";
   import SidebarPanel from "./SidebarPanel.svelte";
+  import ListGroup from "$lib/components/list/ListGroup.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
 
   interface Props {
     /** Phone: a swipe left opens a file and right deletes it. The Open and Delete buttons are hidden. */
@@ -196,38 +198,40 @@
 </script>
 
 {#snippet fileRow(file: FileRow)}
-      {@const on = selected === file.path}
-      <li class="sb-row" class:sel={on} class:phone>
-        {#if phone}
-          <div class="sb-lay sb-lay-l sb-lay-del" aria-hidden="true">Delete</div>
-          <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Open</div>
+  <ListRow
+    title={file.name}
+    sub="{file.source} · {formatSize(file.size)}"
+    wrap
+    {phone}
+    selected={selected === file.path}
+    onpress={() => pick(file.path)}
+    swipe={swipeRow({ left: () => swipeOpen(file), right: () => swipeDelete(file) })}
+  >
+    {#snippet tags()}
+      {#if file.active}<span class="inuse">In use</span>{/if}
+      {#if file.readOnly}<span class="chip"><Icon name="lock" size={14} />Read only</span>{/if}
+    {/snippet}
+    {#snippet note()}
+      {#if rowError?.path === file.path}
+        <span class="tel-msg bad" role="alert">{rowError.text}</span>
+      {/if}
+    {/snippet}
+    {#snippet behind()}
+      {#if phone}
+        <div class="sb-lay sb-lay-l sb-lay-del" aria-hidden="true">Delete</div>
+        <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Open</div>
+      {/if}
+    {/snippet}
+    {#snippet kbd()}
+      {#if phone}
+        <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
+        {#if file.canDelete}
+          <button type="button" class="sb-sra sb-sra-l" onclick={() => swipeDelete(file)}>Delete {file.name}</button>
         {/if}
-        <div class="sb-slide" {@attach swipeRow({ left: () => swipeOpen(file), right: () => swipeDelete(file) })}>
-          <button type="button" class="sb-main file" aria-pressed={on} onclick={() => pick(file.path)}>
-            <i class="sb-sw" style:--sw={on ? "var(--accent)" : "var(--text)"}></i>
-            <span class="sb-nm">
-              <span class="sb-nl"><b class="fname">{file.name}</b></span>
-              <span class="sb-hx">{file.source} · {formatSize(file.size)}</span>
-              {#if file.active || file.readOnly}
-                <span class="tags">
-                  {#if file.active}<span class="inuse">In use</span>{/if}
-                  {#if file.readOnly}<span class="chip"><Icon name="lock" size={14} />Read only</span>{/if}
-                </span>
-              {/if}
-              {#if rowError?.path === file.path}
-                <span class="tel-msg bad" role="alert">{rowError.text}</span>
-              {/if}
-            </span>
-          </button>
-        </div>
-        {#if phone}
-          <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
-          {#if file.canDelete}
-            <button type="button" class="sb-sra sb-sra-l" onclick={() => swipeDelete(file)}>Delete {file.name}</button>
-          {/if}
-          <button type="button" class="sb-sra sb-sra-r" onclick={() => swipeOpen(file)}>Open {file.name}</button>
-        {/if}
-      </li>
+        <button type="button" class="sb-sra sb-sra-r" onclick={() => swipeOpen(file)}>Open {file.name}</button>
+      {/if}
+    {/snippet}
+  </ListRow>
 {/snippet}
 
 <SidebarPanel>
@@ -249,14 +253,11 @@
   {:else}
     {#each [{ title: "In use", items: inUse }, { title: "Files", items: others }] as group (group.title)}
       {#if group.items.length > 0}
-        <section class="sb-group" aria-labelledby="fg-{group.title}">
-          <h3 id="fg-{group.title}" class="gh">{group.title}</h3>
-          <ul class="sb-list" aria-label={group.title}>
-            {#each group.items as file (file.path)}
-              {@render fileRow(file)}
-            {/each}
-          </ul>
-        </section>
+        <ListGroup title={group.title}>
+          {#each group.items as file (file.path)}
+            {@render fileRow(file)}
+          {/each}
+        </ListGroup>
       {/if}
     {/each}
     {#if listing.list.truncated}
@@ -375,24 +376,6 @@
   }
   .sb-empty .btn {
     display: inline-flex;
-  }
-  .sb-main.file {
-    grid-template-columns: 6px minmax(0, 1fr);
-  }
-  .fname {
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-  .gh {
-    margin: 0;
-    padding: 4px 6px;
-    font: 800 0.95rem/1.2 var(--font);
-  }
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
   }
   .inuse {
     font-size: 0.78rem;
