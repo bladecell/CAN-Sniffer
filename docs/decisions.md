@@ -413,4 +413,9 @@ Decided by the user. The Telemetry SD and Settings tabs became one tab, Configur
 - **Look:** unselected a 6px white bar, selected a 12px bar in the row tone (accent by default, yellow or red for a DTC later) with the accent tint and accent title, as the PID rows. This is a user decision that overrides "no tinted selected" for list rows.
 - **MasterDetail kept.** DTC and Recorder views keep it; they will share only the row anatomy.
 - **No virtualisation** until a list is measured slow. The file PID count in file rows is deferred.
-- **Pilot:** CanEcuIds. Other lists migrate in later cards.
+- **Pilot:** CanEcuIds, since merged into the ID list (LIST.4). Other lists migrate in later cards.
+
+## 2026-12-08: ECU IDs merged into the ID list (LIST.4, card 0263)
+- **Choice:** the ECU IDs tab is gone. An ID on the OBD response pattern (0x7E8-0x7EF, 18DAF1xx) is an ordinary row in the ID list with an ECU tag and the sub line "request <id>". An All / ECU switch next to the text filter shows only those.
+- **Why:** one list, one place to look. The tab showed the same IDs with fewer controls.
+- **Changed:** an ECU that goes quiet stays in the Silent group; the 1-minute drop (`ECU_AGE_MS`) and the separate ECU snapshot are removed. Still passive: nothing is sent.

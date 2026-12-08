@@ -2,7 +2,7 @@
 // Counters keep running while the view is paused (the page copies a snapshot, not this object).
 import type { RawBatch } from "../wsFrames";
 import { compileRules, type CompiledRules, type FrameLike } from "./canRules";
-import { idKey, isObdId, ecuRequestId } from "./canIds";
+import { idKey, isObdId } from "./canIds";
 
 /** Rows shown in the table (DESIGN: about 500). The log keeps up to twice that between trims. */
 export const TABLE_ROWS = 500;
@@ -14,8 +14,6 @@ const FPS_HISTORY = 60;
 export const ACTIVE_MS = 3000;
 /** An id stays active for a few of its own periods, so a slow signal (one frame every 4 s) does not flip to silent between frames. */
 export const activeLimitMs = (gapMs: number) => Math.max(ACTIVE_MS, 2.5 * gapMs);
-/** An ECU id silent for this long leaves the ECU list. */
-export const ECU_AGE_MS = 60_000;
 /** A bit that flipped this recently (ms, client clock) shows as changing now in the bit view. */
 export const FLIP_WINDOW_MS = 1000;
 
@@ -214,18 +212,5 @@ export function byIdRows(model: CanModel, filter: TableFilter, keep: (f: CanFram
 /** The newest frames of every id: what a draft rule is previewed against. */
 export function* recentFrames(model: CanModel): Generator<CanFrame> {
   for (const e of model.ids.values()) yield* e.recent;
-}
-
-export type EcuRow = { id: number; ext: boolean; request: number; dlc: number; hz: number; seenMs: number };
-
-/** Passive: the ids that follow the OBD response pattern, seen within ECU_AGE_MS. Nothing is sent. */
-export function ecuRows(model: CanModel, nowMs: number): EcuRow[] {
-  const out: EcuRow[] = [];
-  for (const e of model.ids.values()) {
-    const request = ecuRequestId(e.id, e.ext);
-    if (request === null || nowMs - e.seenMs > ECU_AGE_MS) continue;
-    out.push({ id: e.id, ext: e.ext, request, dlc: e.last.data.length, hz: e.hz, seenMs: e.seenMs });
-  }
-  return out.sort((a, b) => a.id - b.id || Number(a.ext) - Number(b.ext));
 }
 

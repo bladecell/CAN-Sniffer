@@ -7,7 +7,7 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
 import type { CanBusStatus, CanModeStatus } from "$lib/types";
 import type { RawStats } from "$lib/wsFrames";
 import { compileFilters, type FilterRule } from "./canFilter";
-import { bitStats, byIdRows, CanModel, ecuRows, logRows, recentFrames, type CanFrame, type EcuRow, type IdView, type LogRow, type TableFilter } from "./canModel";
+import { bitStats, byIdRows, CanModel, logRows, recentFrames, type CanFrame, type IdView, type LogRow, type TableFilter } from "./canModel";
 import { findLastMatch, type RuleMatch } from "./canRules";
 import { findRuleForId, formForId, type RuleRequest } from "./canRuleForm";
 import { newRuleId, rulesStore } from "./canRulesStore.svelte";
@@ -51,7 +51,6 @@ export type Snapshot = {
   rows: LogRow[];
   byId: IdView[];
   ids: IdRow[];
-  ecus: EcuRow[];
   selected: IdDetail | null;
 };
 
@@ -66,7 +65,7 @@ export type Counters = {
   dropped: { driver: number; ring: number; socket: number } | null;
 };
 
-const emptySnapshot = (): Snapshot => ({ startUs: null, ruleValues: new Map(), rows: [], byId: [], ids: [], ecus: [], selected: null });
+const emptySnapshot = (): Snapshot => ({ startUs: null, ruleValues: new Map(), rows: [], byId: [], ids: [], selected: null });
 const emptyCounters = (): Counters => ({ now: Date.now(), fps: 0, fpsHistory: [], frames: 0, streaming: false, filterOn: false, load: null, dropped: null });
 
 class CanBusStore {
@@ -251,7 +250,7 @@ class CanBusStore {
     ids.sort((a, b) => a.id - b.id || Number(a.ext) - Number(b.ext));
     const keep = compileFilters(this.rules);
     const selected = this.selectedKey === null ? null : this.detailFor(this.selectedKey);
-    this.snapshot = { startUs: m.startUs, ruleValues: new Map(m.ruleValues), rows: logRows(m, this.filter, keep), byId: byIdRows(m, this.filter, keep), ids, ecus: ecuRows(m, Date.now()), selected };
+    this.snapshot = { startUs: m.startUs, ruleValues: new Map(m.ruleValues), rows: logRows(m, this.filter, keep), byId: byIdRows(m, this.filter, keep), ids, selected };
   }
 
   /** The newest frame any id produced that the match accepts (the draft rule preview). */

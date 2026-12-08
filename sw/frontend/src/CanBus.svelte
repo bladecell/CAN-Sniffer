@@ -11,13 +11,12 @@
   import CanIdList from "$lib/components/canBus/CanIdList.svelte";
   import CanFrameTable from "$lib/components/canBus/CanFrameTable.svelte";
   import CanIdDetails from "$lib/components/canBus/CanIdDetails.svelte";
-  import CanEcuIds from "$lib/components/canBus/CanEcuIds.svelte";
   import CanRules from "$lib/components/canBus/CanRules.svelte";
   import CanSend from "$lib/components/canBus/CanSend.svelte";
   import CanCaptures from "$lib/components/canBus/CanCaptures.svelte";
   import { captures } from "$lib/canBus/captureStore.svelte";
 
-  type Tab = "ov" | "ids" | "ecu" | "cap" | "info" | "send" | "rules";
+  type Tab = "ov" | "ids" | "cap" | "info" | "send" | "rules";
   const phone = new MediaQuery("max-width: 859px");
   // Phone only: "ov" is the Overview tab (header + status tiles). Desktop always shows those beside the panel.
   let tab = $state<Tab>(phone.current ? "ov" : "ids");
@@ -28,7 +27,6 @@
   const RAIL: { id: Tab; label: string; icon: string }[] = $derived([
     ...(phone.current ? [{ id: "ov" as const, label: "Overview", icon: "grid" }] : []),
     { id: "ids", label: "IDs", icon: "hashtag" },
-    { id: "ecu", label: "ECU IDs", icon: "microchip" },
     { id: "rules", label: "Rules", icon: "filter" },
     { id: "info", label: "ID details", icon: "circle-info" },
     { id: "send", label: "Send", icon: "paper-plane" },
@@ -122,8 +120,6 @@
           onselect={(key) => canBus.select(key)}
           ondetails={openDetails}
         />
-      {:else if tab === "ecu"}
-        <CanEcuIds ecus={canBus.snapshot.ecus} now={canBus.counters.now} />
       {:else if tab === "cap"}
         <CanCaptures />
       {:else if tab === "send"}
