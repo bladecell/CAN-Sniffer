@@ -213,14 +213,14 @@
     <ul class="sb-list" aria-label="Configuration files">
       {#each rows as file (file.path)}
         {@const on = selected === file.path}
-        <li class="sb-row" class:sel={on} class:active={file.active} class:phone>
+        <li class="sb-row" class:sel={file.active} class:phone>
           {#if phone}
             <div class="sb-lay sb-lay-l sb-lay-del" aria-hidden="true">Delete</div>
             <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Open</div>
           {/if}
           <div class="sb-slide" {@attach swipeRow({ left: () => swipeOpen(file), right: () => swipeDelete(file) })}>
             <button type="button" class="sb-main file" aria-pressed={on} onclick={() => pick(file.path)}>
-              <i class="sb-sw" class:off={!on} style:--sw={on ? "var(--accent)" : "transparent"}></i>
+              <i class="sb-sw" class:off={!on && !file.active} style:--sw={on || file.active ? "var(--accent)" : "transparent"}></i>
               <span class="sb-nm">
                 <span class="sb-nl"><b class="fname">{file.name}</b></span>
                 <span class="sb-hx">{file.source} · {formatSize(file.size)}</span>
@@ -370,10 +370,7 @@
     overflow-wrap: anywhere;
     white-space: normal;
   }
-  /* In use: a 3px accent bar on the card's left edge and accent text. The selection keeps its own swatch. */
-  .sb-row.active .sb-slide {
-    box-shadow: inset 3px 0 0 var(--accent);
-  }
+  /* In use looks like a selected PID (shared .sel: tint, accent name, wide swatch). The picked file shows a filled swatch. */
   .tags {
     display: flex;
     flex-wrap: wrap;
