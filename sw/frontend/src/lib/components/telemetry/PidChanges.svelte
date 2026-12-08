@@ -223,7 +223,7 @@
     align-self: center;
     min-height: 44px;
     padding: 0 12px;
-    margin-right: 4px;
+    margin: 0 4px 0 0;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
