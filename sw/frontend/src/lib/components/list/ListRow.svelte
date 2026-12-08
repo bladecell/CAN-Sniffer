@@ -20,10 +20,15 @@
     selected?: boolean;
     /** Bar colour while selected. */
     tone?: RowTone;
+    /** A colour the row carries (PID or ID colour): the bar always shows it. */
+    color?: string;
     /** Dense live lists only. */
     compact?: boolean;
     /** Pressable but inert: aria-disabled, the press does nothing. */
     disabled?: boolean;
+    /** Faded, still pressable (a silent ID). */
+    dim?: boolean;
+    ondblclick?: () => void;
     phone?: boolean;
     /** Makes the row a button with aria-pressed. Without it the row is read-only. */
     onpress?: () => void;
@@ -42,13 +47,13 @@
     kbd?: Snippet;
   }
 
-  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", compact = false, disabled = false, phone = false, onpress, swipe, tags, note, value, actions, behind, kbd }: Props = $props();
+  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", color, compact = false, disabled = false, dim = false, ondblclick, phone = false, onpress, swipe, tags, note, value, actions, behind, kbd }: Props = $props();
 
   const noSwipe: Attachment<HTMLElement> = () => {};
 </script>
 
 {#snippet main()}
-  <i class="sb-sw" style:--sw={barColor(selected, tone)}></i>
+  <i class="sb-sw" style:--sw={barColor(selected, tone, color)}></i>
   <span class="sb-nm">
     <span class="sb-nl">
       <b class:mono class:wrap>{title}</b>
@@ -60,11 +65,11 @@
   {@render value?.()}
 {/snippet}
 
-<li class={rowClass({ selected, compact, disabled, phone })}>
+<li class={rowClass({ selected, compact, dim: dim || disabled, phone })}>
   {@render behind?.()}
   <div class="sb-slide" {@attach swipe ?? noSwipe}>
     {#if onpress}
-      <button type="button" class="sb-main" class:nov={!value} aria-pressed={selected} aria-disabled={disabled || undefined} onclick={() => !disabled && onpress()}>
+      <button type="button" class="sb-main" class:nov={!value} aria-pressed={selected} aria-disabled={disabled || undefined} onclick={() => !disabled && onpress()} {ondblclick}>
         {@render main()}
       </button>
     {:else}
