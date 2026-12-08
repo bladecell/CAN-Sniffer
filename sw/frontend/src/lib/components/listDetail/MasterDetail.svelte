@@ -5,7 +5,7 @@
 <script lang="ts" generics="T">
   import { tick, type Snippet } from "svelte";
   import { slide } from "svelte/transition";
-  import Icon from "$lib/Icon.svelte";
+  import { rowAttrs, type RowCtl } from "./masterDetail";
   import { accordion } from "../accordion";
   import "./listDetail.css";
 
@@ -19,7 +19,8 @@
     listTitle: string;
     listHint?: string;
     detailLabel: string;
-    row: Snippet<[T]>;
+    /** The row: spread `ctl` onto a ListRow and add its title, sub line, tags and value. */
+    row: Snippet<[T, RowCtl]>;
     /** `full` is true in the detail pane (title included), false in the phone accordion. */
     detail: Snippet<[T, boolean]>;
   }
@@ -81,19 +82,7 @@
       {#each items as item, i (keyOf(item))}
         {@const key = keyOf(item)}
         {@const expanded = phone && openKey === key}
-        <li>
-          <button
-            type="button"
-            id="{uid}-row-{i}"
-            class="rv-row"
-            aria-current={phone ? undefined : key === activeKey}
-            aria-expanded={phone ? expanded : undefined}
-            aria-controls={expanded ? `${uid}-panel-${i}` : undefined}
-            onclick={() => pick(item, i)}
-          >
-            {@render row(item)}
-            <Icon name="chevron-down" size={18} class="rv-row-chev" />
-          </button>
+        {#snippet panel()}
           {#if expanded}
             <div
               id="{uid}-panel-{i}"
@@ -106,7 +95,14 @@
               {@render detail(item, false)}
             </div>
           {/if}
-        </li>
+        {/snippet}
+        {@render row(item, {
+          selected: phone ? expanded : key === activeKey,
+          open: expanded,
+          onpress: () => pick(item, i),
+          attrs: rowAttrs(phone, `${uid}-row-${i}`, key === activeKey, expanded, `${uid}-panel-${i}`),
+          body: panel,
+        })}
       {/each}
     </ul>
   </section>

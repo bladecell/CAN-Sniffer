@@ -9,9 +9,13 @@
   import StatusLine from "$lib/components/listDetail/StatusLine.svelte";
   import StateNote from "$lib/components/listDetail/StateNote.svelte";
   import MasterDetail from "$lib/components/listDetail/MasterDetail.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
+  import type { RowCtl } from "$lib/components/listDetail/masterDetail";
 
   const GROUP_ICON: Record<DtcGroup, string> = { confirmed: "triangle-exclamation", pending: "clock", permanent: "lock" };
   const GROUP_TONE: Record<DtcGroup, "crit" | "warn" | "perm"> = { confirmed: "crit", pending: "warn", permanent: "perm" };
+  /** Bar colour of a selected row: yellow for pending, red otherwise. */
+  const GROUP_BAR: Record<DtcGroup, "warn" | "crit"> = { confirmed: "crit", pending: "warn", permanent: "crit" };
   const GROUP_CHIP: Record<DtcGroup, string> = { confirmed: "c-crit", pending: "c-warn", permanent: "c-perm" };
 
   const rows = $derived(dtcRows(vehicleStore.dtc));
@@ -134,16 +138,13 @@
       listHint="Most severe first"
       detailLabel="Code details"
     >
-      {#snippet row(r: DtcRow)}
-        <Icon name={GROUP_ICON[r.group]} size={22} class="rv-row-lead rv-t-{GROUP_TONE[r.group]}" />
-        <span class="rv-row-main">
-          <span class="rv-row-title">
-            <span class="rv-row-code">{r.code}</span>
-            <span class="rv-row-state rv-t-{GROUP_TONE[r.group]}">{r.groupLabel}</span>
-          </span>
-          <span class="rv-row-sub">{r.description || "No description in the DTC file"}</span>
-        </span>
-        <span class="rv-row-trail">{r.priority}</span>
+      {#snippet row(r: DtcRow, ctl: RowCtl)}
+        <ListRow {...ctl} title={r.code} sub={r.description || "No description in the DTC file"} tone={GROUP_BAR[r.group]}>
+          {#snippet tags()}
+            <span class="sb-tag k-{GROUP_TONE[r.group]}"><Icon name={GROUP_ICON[r.group]} size={14} />{r.groupLabel}</span>
+          {/snippet}
+          {#snippet value()}<span class="sb-val">{r.priority}</span>{/snippet}
+        </ListRow>
       {/snippet}
 
       {#snippet detail(r: DtcRow, full: boolean)}

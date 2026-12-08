@@ -184,6 +184,9 @@ button.lg-head:focus-visible {
 .sb-tag.k-warn {
   color: var(--warn);
 }
+.sb-tag.k-perm {
+  color: var(--perm);
+}
 .sb-tag.k-crit {
   color: var(--crit);
 }
