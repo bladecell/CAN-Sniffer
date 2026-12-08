@@ -31,22 +31,20 @@ describe("buildRows", () => {
     expect(rows.map((r) => r.active)).toEqual([false, true]);
   });
 
-  test("built-in files cannot be saved to or deleted", () => {
-    const [row] = buildRows(list([file("defaults", "base.json")]));
-    expect(row).toMatchObject({ canSave: false, canDelete: false });
+  test("built-in files cannot be deleted", () => {
+    expect(buildRows(list([file("defaults", "base.json")]))[0].canDelete).toBe(false);
   });
 
-  test("the active file can be saved to but not deleted", () => {
-    const [row] = buildRows(list([file("userdata", "a.json")], "/userdata/a.json"));
-    expect(row).toMatchObject({ canSave: true, canDelete: false });
+  test("the active file cannot be deleted", () => {
+    expect(buildRows(list([file("userdata", "a.json")], "/userdata/a.json"))[0].canDelete).toBe(false);
   });
 
-  test("an ordinary file can be saved to and deleted", () => {
-    expect(buildRows(list([file("sdcard", "a.json")]))[0]).toMatchObject({ canSave: true, canDelete: true });
+  test("an ordinary file can be deleted", () => {
+    expect(buildRows(list([file("sdcard", "a.json")]))[0].canDelete).toBe(true);
   });
 
   test("a read-only flag from the device wins on any root", () => {
-    expect(buildRows(list([file("userdata", "a.json", { readOnly: true })]))[0]).toMatchObject({ canSave: false, canDelete: false });
+    expect(buildRows(list([file("userdata", "a.json", { readOnly: true })]))[0].canDelete).toBe(false);
   });
 });
 

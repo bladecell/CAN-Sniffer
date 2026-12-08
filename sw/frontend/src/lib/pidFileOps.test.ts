@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activateFile, createFile, deleteFile, readDefs, writeDefs, type FileOpsApi } from "./pidFileOps";
+import { activateFile, createFile, deleteFile, readDefs, type FileOpsApi } from "./pidFileOps";
 import type { FileRow } from "./pidFileRows";
 import type { PidDefinition } from "./types";
 
@@ -57,36 +57,10 @@ describe("readDefs", () => {
   });
 });
 
-describe("writeDefs", () => {
-  test("a device file is replaced with PUT, a card file with an upload", async () => {
-    const f = fake();
-    expect(await writeDefs(f.api, row("userdata"), defs)).toEqual({ ok: true });
-    expect(await writeDefs(f.api, row("sdcard"), defs)).toEqual({ ok: true });
-    expect(f.calls).toEqual(["put a.json", "up /config/a.json"]);
-  });
-  test("a built-in file is never written", async () => {
-    const f = fake();
-    expect((await writeDefs(f.api, row("defaults"), defs)).ok).toBe(false);
-    expect(f.calls).toEqual([]);
-  });
-  test("firmware refusals become short reasons", async () => {
-    const put = (status: number, body: unknown = {}) => writeDefs(fake({ putPidFile: async () => json(status, body) }).api, row("userdata"), defs);
-    expect(await put(409, { code: "STORE_FULL" })).toEqual({ ok: false, reason: "The device storage is full." });
-    expect(await put(403)).toEqual({ ok: false, reason: "The file is read only." });
-    expect(await put(503)).toEqual({ ok: false, reason: "The device is busy. Try again." });
-    expect(await put(422, { reason: "PID 1: bad formula" })).toEqual({ ok: false, reason: "PID 1: bad formula" });
-    expect(await put(500)).toEqual({ ok: false, reason: "HTTP 500." });
-  });
-  test("a card write error keeps the firmware reason", async () => {
-    const f = fake({ uploadSdFile: async () => json(500, { status: "error", reason: "Card is full" }) });
-    expect(await writeDefs(f.api, row("sdcard"), defs)).toEqual({ ok: false, reason: "Card is full" });
-  });
-});
-
 describe("card 503", () => {
   test("a 503 that names the card keeps the firmware reason", async () => {
     const f = fake({ uploadSdFile: async () => json(503, { status: "error", reason: "SD card busy" }), deleteSdFile: async () => json(503, { reason: "SD Card not mounted" }) });
-    expect(await writeDefs(f.api, row("sdcard"), defs)).toEqual({ ok: false, reason: "SD card busy" });
+    expect(await createFile(f.api, "sdcard", "a.json", defs)).toEqual({ ok: false, reason: "SD card busy" });
     expect(await deleteFile(f.api, row("sdcard"))).toEqual({ ok: false, reason: "SD Card not mounted" });
   });
 });
@@ -97,6 +71,13 @@ describe("createFile", () => {
     expect(await createFile(f.api, "userdata", "n.json", defs)).toEqual({ ok: true });
     expect(await createFile(f.api, "sdcard", "n.json", defs)).toEqual({ ok: true });
     expect(f.calls).toEqual(["put n.json", "up /config/n.json"]);
+  });
+  test("firmware refusals become short reasons", async () => {
+    const put = (status: number, body: unknown = {}) => createFile(fake({ putPidFile: async () => json(status, body) }).api, "userdata", "n.json", defs);
+    expect(await put(409, { code: "STORE_FULL" })).toEqual({ ok: false, reason: "The device storage is full." });
+    expect(await put(503)).toEqual({ ok: false, reason: "The device is busy. Try again." });
+    expect(await put(422, { reason: "PID 1: bad formula" })).toEqual({ ok: false, reason: "PID 1: bad formula" });
+    expect(await put(500)).toEqual({ ok: false, reason: "HTTP 500." });
   });
 });
 
