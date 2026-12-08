@@ -407,3 +407,10 @@ Decided by the user (option B). In debug (loopback + self-test) `quickCheckBus()
 
 ## 2026-12-08: One Configuration files tab, fixed SD folder (CFG-FILES.2, card 0259)
 Decided by the user. The Telemetry SD and Settings tabs became one tab, Configuration files. It lists every `*.json` from `GET /pid_files` (Device `/userdata`, SD card `/sdcard/config`, Built in `/defaults`) with no PID-file filter: a file that is not a PID list (`dashboards.json`) fails on Open and the row shows why. Actions per file: make active, Open (import preview), save the ticked PIDs, delete; New file picks Device or SD card. The SD folder is fixed to `/sdcard/config`; the browser-only folder setting (decision 2026-10-29) is removed. Device files use `GET`/`PUT`/`DELETE /pid_files`, card files the `/sd_card/file` routes. The file in use cannot be deleted in the UI (the firmware refuses it with 409 `ACTIVE_FILE` too).
+
+## 2026-12-08: One list family (LIST.1, card 0260)
+- **Choice:** every list shares one look through `ListRow`, `ListGroup` and `list.css` in `lib/components/list/`; behaviour differs per list and stays with the caller. Swipe is the `swipeRow` attachment, expand a `body` snippet, reorder and filter live in the list, not in props. No mega-component with flags.
+- **Look:** unselected a 6px white bar, selected a 12px bar in the row tone (accent by default, yellow or red for a DTC later) with the accent tint and accent title, as the PID rows. This is a user decision that overrides "no tinted selected" for list rows.
+- **MasterDetail kept.** DTC and Recorder views keep it; they will share only the row anatomy.
+- **No virtualisation** until a list is measured slow. The file PID count in file rows is deferred.
+- **Pilot:** CanEcuIds. Other lists migrate in later cards.
