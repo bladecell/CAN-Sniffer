@@ -204,7 +204,7 @@
         {/if}
         <div class="sb-slide" {@attach swipeRow({ left: () => swipeOpen(file), right: () => swipeDelete(file) })}>
           <button type="button" class="sb-main file" aria-pressed={on} onclick={() => pick(file.path)}>
-            <i class="sb-sw" style:--sw="var(--text)"></i>
+            <i class="sb-sw" style:--sw={on ? "var(--accent)" : "var(--text)"}></i>
             <span class="sb-nm">
               <span class="sb-nl"><b class="fname">{file.name}</b></span>
               <span class="sb-hx">{file.source} · {formatSize(file.size)}</span>
