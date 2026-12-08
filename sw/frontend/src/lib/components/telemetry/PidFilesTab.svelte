@@ -400,6 +400,7 @@
     min-height: 44px;
     padding: 0;
     justify-content: center;
+    background: transparent;
   }
   .nf {
     display: grid;
