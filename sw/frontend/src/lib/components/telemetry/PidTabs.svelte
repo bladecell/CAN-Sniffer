@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type PidPanel = "pids" | "changes" | "sd" | "replays" | "settings";
+  export type PidPanel = "pids" | "changes" | "files" | "replays";
   export type PhoneTab = "chart" | PidPanel;
 </script>
 
@@ -15,7 +15,7 @@
     panel?: PhoneTab;
     /** Rail only: a second click on the selected tab hides the panel; another click shows it again. */
     collapsed?: boolean;
-    /** Replay mode: PID definitions are read-only, so the Changes and SD card tabs are disabled. */
+    /** Replay mode: PID definitions are read-only, so the Changes and Configuration files tabs are disabled. */
     replay?: boolean;
   }
 
@@ -27,9 +27,8 @@
     ...(chart ? [{ id: "chart" as const, label: "Chart", icon: "chart" }] : []),
     { id: "pids", label: "PIDs", icon: "list" },
     { id: "changes", label: pendingCount > 0 ? `Changes, ${pendingCount} pending` : "Changes", icon: "code-compare", off: replay },
-    { id: "sd", label: "SD card", icon: "sd-card", off: replay },
+    { id: "files", label: "Configuration files", icon: "file-code", off: replay },
     { id: "replays", label: "Replays", icon: "route" },
-    { id: "settings", label: "Settings", icon: "sliders" },
   ]);
   function select(id: PhoneTab) {
     if (variant === "rail" && panel === id) collapsed = !collapsed;
@@ -52,7 +51,7 @@
       onclick={() => select(p.id)}
     >
       <Icon name={p.icon} size={(variant === "bar" ? 22 : variant === "rail" ? 24 : 20) + (variant === "strip" && p.icon === "list" ? 4 : 0)} />
-      {#if variant === "bar"}<span class="lbl">{p.id === "sd" ? "SD" : p.label.split(",")[0]}</span>{/if}
+      {#if variant === "bar"}<span class="lbl">{p.id === "files" ? "Files" : p.label.split(",")[0]}</span>{/if}
       {#if p.id === "changes" && pendingCount > 0}<span class="badge num" aria-hidden="true">{pendingCount}</span>{/if}
     </button>
   {/each}

@@ -56,6 +56,12 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     deletePidDefinition: (pid: number) => gated<void>(`/api/v1/pid_def/${pid}`, body("DELETE")),
     /** PID files the device can load: built in, device and SD card. Auth-gated like the other SD listings. */
     pidFiles: () => gated<unknown>("/api/v1/pid_files"),
+    /** The stored JSON of a device or built-in file. 400 BAD_NAME, 404, 413, 500. */
+    getPidFile: (root: "userdata" | "defaults", name: string) => gated<unknown>(`/api/v1/pid_files/${root}/${encodeURIComponent(name)}`),
+    /** Creates or replaces a device file from a PID array. 201 created, 200 replaced; 403 READ_ONLY, 409 STORE_FULL, 413, 415, 422, 503 BUSY. */
+    putPidFile: (name: string, defs: unknown[]) => gated<Json>(`/api/v1/pid_files/userdata/${encodeURIComponent(name)}`, body("PUT", defs)),
+    /** 204. 403 READ_ONLY, 404, 409 ACTIVE_FILE (the file in use), 503 BUSY. */
+    deletePidFile: (name: string) => gated<void>(`/api/v1/pid_files/userdata/${encodeURIComponent(name)}`, body("DELETE")),
     savePidDefinitions: (pid_def_path?: string) => gated<Json>("/api/v1/pid_def/save", body("POST", pid_def_path === undefined ? undefined : { pid_def_path })),
     loadPidDefinitions: (pid_def_path?: string) => gated<Json>("/api/v1/pid_def/load", body("POST", pid_def_path === undefined ? undefined : { pid_def_path })),
     pidData: () => open<{ data: PidDataWire[]; count: number }>("/api/v1/pid_data"),

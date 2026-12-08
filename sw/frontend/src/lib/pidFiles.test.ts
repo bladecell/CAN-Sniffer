@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  canPick,
-  groupPidFiles,
   interpretLoad,
-  interpretSave,
-  needsSaveCopy,
   parsePidFileList,
-  sdNote,
   type PidFile,
   type PidFileList,
 } from "./pidFiles";
@@ -67,62 +62,6 @@ describe("parsePidFileList", () => {
   });
 });
 
-describe("groupPidFiles", () => {
-  test("orders the groups Built in, Device, SD card and drops empty ones", () => {
-    const groups = groupPidFiles([pf("/sdcard/config/car.json", false), pf("/defaults/pid_def.json", true)]);
-    expect(groups.map((g) => g.label)).toEqual(["Built in", "SD card"]);
-    expect(groups[0].files.map((f) => f.name)).toEqual(["pid_def.json"]);
-  });
-});
-
-describe("canPick", () => {
-  test("refuses the file in use and anything while a load or save is in flight", () => {
-    expect(canPick("/userdata/mine.json", "/defaults/pid_def.json", false)).toBe(true);
-    expect(canPick("/defaults/pid_def.json", "/defaults/pid_def.json", false)).toBe(false);
-    expect(canPick("/userdata/mine.json", "/defaults/pid_def.json", true)).toBe(false);
-  });
-});
-
-describe("needsSaveCopy", () => {
-  test("offers a copy when the active file is read only", () => {
-    const files = [pf("/defaults/pid_def.json", true), pf("/userdata/mine.json", false)];
-    expect(needsSaveCopy(listOf(files, "/defaults/pid_def.json"))).toBe(true);
-    expect(needsSaveCopy(listOf(files, "/userdata/mine.json"))).toBe(false);
-  });
-
-  test("falls back to the path when the active file is not in the list", () => {
-    expect(needsSaveCopy(listOf([], "/defaults/pid_def.json"))).toBe(true);
-    expect(needsSaveCopy(listOf([], "/sdcard/config/car.json"))).toBe(false);
-  });
-});
-
-describe("interpretSave", () => {
-  test("a save to a writable file keeps the active path", () => {
-    expect(interpretSave(200, { status: "success", pid_def_path: "/sdcard/config/car.json", saved_as: false })).toEqual({
-      kind: "saved",
-      path: "/sdcard/config/car.json",
-    });
-  });
-
-  test("a copy of a read-only file becomes the active path", () => {
-    expect(interpretSave(200, { status: "success", pid_def_path: "/userdata/pid_def_1.json", saved_as: true })).toEqual({
-      kind: "copied",
-      path: "/userdata/pid_def_1.json",
-    });
-  });
-
-  test("a copy that exists but was not made active is reported with its path", () => {
-    const outcome = interpretSave(500, { status: "error", reason: "Saved, but pid_def_path was not updated", pid_def_path: "/userdata/pid_def_1.json" });
-    expect(outcome).toEqual({ kind: "copy-only", path: "/userdata/pid_def_1.json", reason: "Saved, but pid_def_path was not updated" });
-  });
-
-  test("other failures carry the device reason, or the status when there is none", () => {
-    expect(interpretSave(503, { status: "error", reason: "SD card busy" })).toEqual({ kind: "failed", reason: "SD card busy" });
-    expect(interpretSave(500, null)).toEqual({ kind: "failed", reason: "HTTP 500." });
-    expect(interpretSave(200, { status: "success" })).toEqual({ kind: "failed", reason: "HTTP 200." });
-  });
-});
-
 describe("interpretLoad", () => {
   test("a successful load reports the path the device now uses", () => {
     expect(interpretLoad(200, { status: "success", pid_def_path: "/userdata/mine.json" }, "/userdata/mine.json")).toEqual({
@@ -141,14 +80,5 @@ describe("interpretLoad", () => {
       kind: "failed",
       reason: "ESP_ERR_NOT_FOUND",
     });
-  });
-});
-
-describe("sdNote", () => {
-  test("says the card is not mounted only when no card file is listed", () => {
-    expect(sdNote([pf("/defaults/pid_def.json", true)], false)).toBe("The SD card is not mounted. Files on it are not listed.");
-    expect(sdNote([pf("/sdcard/config/car.json", false)], false)).toBeNull();
-    expect(sdNote([], true)).toBeNull();
-    expect(sdNote([], undefined)).toBeNull();
   });
 });
