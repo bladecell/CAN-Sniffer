@@ -5,6 +5,7 @@ test("rowClass is sb-row plus the state classes in a fixed order", () => {
   expect(rowClass({ selected: false })).toBe("sb-row");
   expect(rowClass({ selected: true })).toBe("sb-row sel");
   expect(rowClass({ selected: true, compact: true, dim: true, phone: true })).toBe("sb-row sel compact off phone");
+  expect(rowClass({ selected: false, open: true })).toBe("sb-row open");
 });
 
 test("the bar is white until selected, then takes the tone", () => {

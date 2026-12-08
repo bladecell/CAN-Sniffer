@@ -13,7 +13,7 @@
   import { formatPid } from "$lib/telemetryView";
   import Icon from "$lib/Icon.svelte";
   import { iconLabel } from "./editor/pidIcons";
-  import PidCard from "./PidCard.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
 
   interface Props {
     open?: boolean;
@@ -114,14 +114,14 @@
         {@const def = item.def}
         {@const on = picked.has(def.pid)}
         {@const isOpen = expanded.has(def.pid)}
-        <PidCard
+        <ListRow
           selected={on}
           color={colorHex(def.color)}
-          name={def.name}
-          hex={pidHex(def.pid, def.mode)}
+          title={def.name}
+          sub={pidHex(def.pid, def.mode)}
           open={isOpen}
           disabled={!pick && item.status === "builtin"}
-          onToggle={() => toggle(def.pid)}
+          onpress={() => toggle(def.pid)}
         >
           {#snippet tags()}
             {#if pick}
@@ -144,7 +144,7 @@
               <span class="imp-chev" class:up={isOpen}><Icon name="chevron-down" size={18} /></span>
             </button>
           {/snippet}
-          {#snippet after()}
+          {#snippet body()}
             {#if isOpen}
             <dl id="{uid}-d{def.pid}" class="imp-dl" transition:slide={accordion()}>
               <div><dt>Mode</dt><dd>{getModeLabel(def.mode)} <span class="tel-mono">{hexByte(def.mode)}</span></dd></div>
@@ -169,7 +169,7 @@
             </dl>
             {/if}
           {/snippet}
-        </PidCard>
+        </ListRow>
       {/each}
     </ul>
   </div>
