@@ -14,8 +14,27 @@
   font: 800 0.95rem/1.2 var(--font);
   color: var(--text);
 }
+.lg-h {
+  margin: 0;
+  font-size: inherit;
+}
 button.lg-head {
   cursor: pointer;
+}
+button.lg-head:focus-visible {
+  background: var(--hov);
+}
+.lg-ic {
+  display: inline-grid;
+}
+.lg-ic.t-ok {
+  color: var(--ok);
+}
+.lg-ic.t-warn {
+  color: var(--warn);
+}
+.lg-ic.t-crit {
+  color: var(--crit);
 }
 button.lg-head:focus-visible {
   outline: 3px solid var(--focus);

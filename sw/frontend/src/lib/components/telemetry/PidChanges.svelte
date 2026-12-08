@@ -1,13 +1,12 @@
 <script lang="ts">
-  import "$lib/components/list/list.css";
+  import ListGroup from "$lib/components/list/ListGroup.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
   import { telemetryStore, type PidRow } from "$lib/telemetryStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
   import { safeHexColor } from "$lib/color";
   import { definitionsToApply, pendingKind, pidHex, type PendingKind } from "$lib/telemetryView";
   import Icon from "$lib/Icon.svelte";
-  import { slide } from "svelte/transition";
-  import { accordion } from "$lib/components/accordion";
   import { swipeRow } from "./swipeRow";
   import SidebarHint from "./SidebarHint.svelte";
   import SidebarPanel from "./SidebarPanel.svelte";
@@ -24,10 +23,10 @@
   const pidColor = (row: PidRow) => safeHexColor("#" + Number(row.def.color).toString(16).padStart(6, "0"));
 
   const KIND_ORDER: PendingKind[] = ["added", "modified", "removed"];
-  const GROUP: Record<PendingKind, { title: string; icon: string; cls: string; why: string }> = {
-    added: { title: "Added", icon: "plus", cls: "t-ok", why: "Not on the device yet" },
-    modified: { title: "Modified", icon: "edit", cls: "t-warn", why: "Differs from the device" },
-    removed: { title: "Removed", icon: "trash", cls: "t-crit", why: "Will be removed from the device" },
+  const GROUP: Record<PendingKind, { title: string; icon: string; tone: "ok" | "warn" | "crit"; why: string }> = {
+    added: { title: "Added", icon: "plus", tone: "ok", why: "Not on the device yet" },
+    modified: { title: "Modified", icon: "edit", tone: "warn", why: "Differs from the device" },
+    removed: { title: "Removed", icon: "trash", tone: "crit", why: "Will be removed from the device" },
   };
 
   const devices = $derived(new Map(vehicleStore.pidDefinitions.map((def) => [Number(def.pid), def])));
@@ -149,55 +148,42 @@
     {:else}
       {#each sections as section (section.kind)}
         {@const g = GROUP[section.kind]}
-        <section class="sb-group">
-          <h3 class="chg-h">
-            <button
-              type="button"
-              class="sb-gh"
-              aria-expanded={isOpen(section.kind)}
-              aria-controls="chg-{section.kind}"
-              onclick={() => (toggled[section.kind] = !isOpen(section.kind))}
+        <ListGroup title={g.title} icon={g.icon} tone={g.tone} count={section.items.length} collapsible bind:open={() => isOpen(section.kind), (v) => (toggled[section.kind] = v)}>
+          {#each section.items as change (change.row)}
+            {@const hex = pidHex(change.pid, change.row.mode)}
+            <ListRow
+              title={change.row.name}
+              sub={hex}
+              color={pidColor(change.row)}
+              selected={isSelected(change.pid)}
+              {phone}
+              onpress={() => toggle(change.pid)}
+              swipe={swipeRow({ left: () => void apply([change.pid]), right: () => revert(change.row) })}
             >
-              <span class="chev"><Icon name="chevron-down" size={18} /></span>
-              <span class="gi {g.cls}"><Icon name={g.icon} size={18} /></span>
-              <span>{g.title}</span>
-              <span class="cnt">{section.items.length}</span>
-            </button>
-          </h3>
-          {#if isOpen(section.kind)}
-            <ul class="sb-list" id="chg-{section.kind}" transition:slide={accordion()}>
-              {#each section.items as change (change.row)}
-                {@const hex = pidHex(change.pid, change.row.mode)}
-                <li class="sb-row" class:sel={isSelected(change.pid)} class:phone>
-                  {#if phone}
-                    <div class="sb-lay sb-lay-l sb-lay-rev" aria-hidden="true">Revert</div>
-                    <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Apply</div>
-                  {/if}
-                  <div class="sb-slide" {@attach swipeRow({ left: () => void apply([change.pid]), right: () => revert(change.row) })}>
-                    <button type="button" class="sb-main" aria-pressed={isSelected(change.pid)} onclick={() => toggle(change.pid)}>
-                      <i class="sb-sw" style="--sw: {pidColor(change.row)}"></i>
-                      <span class="sb-nm">
-                        <span class="sb-nl"><b>{change.row.name}</b></span>
-                        {#if hex}<span class="sb-hx">{hex}</span>{/if}
-                        <span class="sb-why">{g.why}</span>
-                      </span>
-                    </button>
-                    {#if !phone}
-                      <button type="button" class="rvb" onclick={() => revert(change.row)} aria-label="Revert {change.row.name}">
-                        <Icon name="arrow-u-turn-up-left" size={18} />Revert
-                      </button>
-                    {/if}
-                  </div>
-                  {#if phone}
-                    <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
-                    <button type="button" class="sb-sra sb-sra-l" onclick={() => revert(change.row)}>Revert {change.row.name}</button>
-                    <button type="button" class="sb-sra sb-sra-r" onclick={() => void apply([change.pid])}>Apply {change.row.name}</button>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </section>
+              {#snippet note()}<span class="sb-why">{g.why}</span>{/snippet}
+              {#snippet actions()}
+                {#if !phone}
+                  <button type="button" class="rvb" onclick={() => revert(change.row)} aria-label="Revert {change.row.name}">
+                    <Icon name="arrow-u-turn-up-left" size={18} />Revert
+                  </button>
+                {/if}
+              {/snippet}
+              {#snippet behind()}
+                {#if phone}
+                  <div class="sb-lay sb-lay-l sb-lay-rev" aria-hidden="true">Revert</div>
+                  <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Apply</div>
+                {/if}
+              {/snippet}
+              {#snippet kbd()}
+                {#if phone}
+                  <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
+                  <button type="button" class="sb-sra sb-sra-l" onclick={() => revert(change.row)}>Revert {change.row.name}</button>
+                  <button type="button" class="sb-sra sb-sra-r" onclick={() => void apply([change.pid])}>Apply {change.row.name}</button>
+                {/if}
+              {/snippet}
+            </ListRow>
+          {/each}
+        </ListGroup>
       {/each}
     {/if}
   </div>
@@ -223,14 +209,6 @@
   }
   .chg[inert] {
     opacity: 0.6;
-  }
-  .chg-h {
-    margin: 0;
-    font-size: inherit;
-  }
-  .sb-group {
-    display: grid;
-    gap: 4px;
   }
   .sb-why {
     font-size: 0.8rem;
@@ -258,18 +236,6 @@
     .rvb:hover {
       background: var(--hov);
     }
-  }
-  .sb-gh .gi {
-    display: inline-grid;
-  }
-  .sb-gh .gi.t-ok {
-    color: var(--ok);
-  }
-  .sb-gh .gi.t-warn {
-    color: var(--warn);
-  }
-  .sb-gh .gi.t-crit {
-    color: var(--crit);
   }
   /* The Apply bar spans the footer. Its failure note is a float layer too, so it blurs over the list. */
   .apply {

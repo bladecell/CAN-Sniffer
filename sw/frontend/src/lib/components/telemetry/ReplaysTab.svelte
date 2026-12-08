@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "$lib/Icon.svelte";
+  import ListGroup from "$lib/components/list/ListGroup.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
   import { recordingStore } from "$lib/recordingStore.svelte";
   import { tripViewer } from "$lib/tripViewer.svelte";
   import { formatBytes, replayRows } from "$lib/recorderView";
@@ -52,95 +53,12 @@
   {:else if rows.length === 0}
     <div class="sb-empty"><b>No recordings yet</b>Record a trip on the Recorder page. It shows up here once it is stopped.</div>
   {:else}
-    <ul class="rp" aria-label="Recorded trips">
+    <ListGroup title="Recorded trips" bare>
       {#each rows as t (t.key)}
-        <li>
-          <button type="button" class="rp-row" class:phone aria-pressed={open === t.name} disabled={tripViewer.loading} onclick={() => onPick(t.name)}>
-            <Icon name={t.sidecar ? "file-doc" : "alert-circle"} size={22} />
-            <span class="rp-nm">
-              <b class="mono">{t.name}</b>
-              <span>{t.sidecar ? "Summary saved" : "No summary file"}</span>
-            </span>
-            <span class="rp-sz num">{formatBytes(t.size)}</span>
-          </button>
-        </li>
+        <ListRow mono title={t.name} sub={t.sidecar ? "Summary saved" : "No summary file"} selected={open === t.name} disabled={tripViewer.loading} onpress={() => onPick(t.name)}>
+          {#snippet value()}<span class="sb-val num">{formatBytes(t.size)}</span>{/snippet}
+        </ListRow>
       {/each}
-    </ul>
+    </ListGroup>
   {/if}
 </SidebarPanel>
-
-<style>
-  .rp {
-    display: grid;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .rp li {
-    margin: 0;
-    padding: 0;
-  }
-  .rp-row {
-    all: unset;
-    box-sizing: border-box;
-    position: relative;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 64px;
-    padding: 8px 14px;
-    border-radius: var(--r-ctl);
-    background: var(--ctl);
-    color: var(--ctl-sub);
-    cursor: pointer;
-  }
-  .rp-row[aria-pressed='true'] {
-    color: var(--ctl-sel);
-    font-weight: 800;
-  }
-  .rp-row[aria-pressed='true']::after {
-    content: '';
-    position: absolute;
-    left: 14px;
-    right: 14px;
-    bottom: 4px;
-    height: 3px;
-    border-radius: 3px;
-    background: var(--accent);
-  }
-  .rp-row:disabled {
-    opacity: 0.6;
-    cursor: progress;
-  }
-  .rp-row:focus-visible {
-    outline: 3px solid var(--focus);
-    outline-offset: -3px;
-  }
-  @media (hover: hover) {
-    .rp-row:hover:not(:disabled) {
-      background: var(--hov);
-    }
-  }
-  .rp-nm {
-    display: grid;
-    min-width: 0;
-  }
-  .rp-nm b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .rp-nm span {
-    color: var(--muted);
-    font-size: 0.8rem;
-    font-weight: 600;
-  }
-  .rp-sz {
-    color: var(--muted);
-    font-weight: 700;
-    white-space: nowrap;
-  }
-</style>
