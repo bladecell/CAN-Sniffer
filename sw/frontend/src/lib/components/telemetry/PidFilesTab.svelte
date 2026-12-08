@@ -9,7 +9,7 @@
   import type { PidDefinition } from "$lib/types";
   import { classifyPidImport, pidImportCounts } from "$lib/pidImport";
   import { MAX_PID_FILES, parsePidFileList, type PidFileList } from "$lib/pidFiles";
-  import { buildRows, formatSize, newFileTargets, validNewName, type FileRow, type NewTarget } from "$lib/pidFileRows";
+  import { buildRows, formatSize, newFileCandidates, newFileTargets, pickDefinitions, validNewName, type FileRow, type NewTarget } from "$lib/pidFileRows";
   import { activateFile, createFile, deleteFile, readDefs, writeDefs } from "$lib/pidFileOps";
   import Dialog from "$lib/components/Dialog.svelte";
   import Sheet from "$lib/components/Sheet.svelte";
@@ -37,6 +37,10 @@
   let newName = $state("");
   let newError = $state("");
   let newTarget = $state<NewTarget>("userdata");
+  /** The PIDs New file chose from, read when the sheet opened, and the ones chosen. */
+  let newDefs = $state<PidDefinition[]>([]);
+  let newPicked = $state<ReadonlySet<number>>(new Set());
+  let pickOpen = $state(false);
   /** The file read by Open, listed in the import sheet until it is closed or imported. */
   let preview = $state<{ name: string; defs: PidDefinition[] } | null>(null);
   let importOpen = $state(false);
@@ -50,7 +54,8 @@
   const canActivate = $derived(ready && row !== undefined && !row.active);
   const canSave = $derived(ready && row !== undefined && row.canSave && pidCount > 0);
   const canDelete = $derived(ready && row !== undefined && row.canDelete);
-  const canNew = $derived(ready && pidCount > 0);
+  const canNew = $derived(ready && newFileCandidates(telemetryStore.local_piddef).defs.length > 0);
+  const newChosen = $derived(pickDefinitions(newDefs, newPicked));
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -147,6 +152,7 @@
 
   function closeNew() {
     newOpen = false;
+    pickOpen = false;
     newName = "";
     newError = "";
   }
@@ -154,18 +160,21 @@
   function openNew() {
     if (!canNew) return;
     if (targets[newTarget] !== null) newTarget = "userdata";
+    const { defs, preselected } = newFileCandidates(telemetryStore.local_piddef);
+    newDefs = defs;
+    newPicked = preselected;
     newOpen = true;
   }
 
   async function createNew() {
-    if (!canNew) return;
+    if (!canNew || newChosen.length === 0) return;
     const name = validNewName(newName, newTarget, rows);
     if (!name.ok) {
       newError = name.reason;
       return;
     }
     busy = true;
-    const result = await createFile(firmwareApi, newTarget, name.name, selectedDefinitions());
+    const result = await createFile(firmwareApi, newTarget, name.name, newChosen.map((def) => normalizePidDefinition(def)));
     busy = false;
     if (!result.ok) {
       newError = result.reason;
@@ -313,6 +322,24 @@
   />
 {/if}
 
+{#if newOpen}
+  <PidFileImportSheet
+    mode="pick"
+    open={pickOpen}
+    title="Choose PIDs"
+    confirmLabel="Use"
+    fileName="New file"
+    preselected={newPicked}
+    defs={newDefs}
+    current={telemetryStore.local_piddef}
+    onImport={(chosen) => {
+      newPicked = new Set(chosen.map((def) => def.pid));
+      pickOpen = false;
+    }}
+    onClose={() => (pickOpen = false)}
+  />
+{/if}
+
 <Sheet open={newOpen} title="New PID file" onClose={closeNew}>
   <form
     class="nf"
@@ -342,11 +369,12 @@
       />
       <span class="tel-mono">.json</span>
     </div>
+    <button type="button" class="btn" onclick={() => (pickOpen = true)}>Choose PIDs ({newChosen.length} of {newDefs.length})</button>
     <p id="nf-msg" class="tel-msg" class:bad={newError !== ""} aria-live="polite">{newError}</p>
   </form>
   {#snippet footer()}
     <button type="button" class="btn" onclick={closeNew}>Cancel</button>
-    <button type="button" class="btn pri" aria-disabled={!canNew} onclick={createNew}>Create file</button>
+    <button type="button" class="btn pri" aria-disabled={!canNew || newChosen.length === 0} onclick={createNew}>Create file ({newChosen.length})</button>
   {/snippet}
 </Sheet>
 

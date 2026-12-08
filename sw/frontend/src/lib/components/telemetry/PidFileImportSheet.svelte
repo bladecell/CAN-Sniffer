@@ -7,6 +7,7 @@
   import { safeHexColor } from "$lib/color";
   import { getModeLabel } from "$lib/modeLabel";
   import { pidHex } from "$lib/telemetryView";
+  import { pickDefinitions } from "$lib/pidFileRows";
   import { chosenDefinitions, classifyPidImport, type CurrentPid, type PidImportStatus } from "$lib/pidImport";
   import type { PidDefinition } from "$lib/types";
   import { formatPid } from "$lib/telemetryView";
@@ -17,6 +18,13 @@
   interface Props {
     open?: boolean;
     fileName: string;
+    /** import: a file's PIDs are classified against the set. pick: the PIDs are only chosen from (New file). */
+    mode?: "import" | "pick";
+    /** pick: the sheet title and the confirm button's label. */
+    title?: string;
+    confirmLabel?: string;
+    /** pick: the PIDs ticked when the sheet opens. */
+    preselected?: ReadonlySet<number>;
     /** The PIDs read from the file, in file order. */
     defs: PidDefinition[];
     /** The PIDs already in the set (the PIDs tab rows). Nothing here is written. */
@@ -25,7 +33,8 @@
     onClose: () => void;
   }
 
-  let { open = false, fileName, defs, current, onImport, onClose }: Props = $props();
+  let { open = false, fileName, mode = "import", title, confirmLabel = "Import", preselected, defs, current, onImport, onClose }: Props = $props();
+  const pick = $derived(mode === "pick");
 
   const uid = $props.id();
   const items = $derived(classifyPidImport(defs, current));
@@ -43,6 +52,7 @@
     void defs;
     untrack(() => {
       picked.clear();
+      if (mode === "pick") for (const pid of preselected ?? []) picked.add(pid);
       expanded.clear();
     });
   });
@@ -54,7 +64,7 @@
     identical: { label: "Identical", tone: "" },
   };
   /** Only these can be ticked: a built-in PID is kept as it is. */
-  const selectable = $derived(items.filter((item) => item.status !== "builtin").map((item) => item.def));
+  const selectable = $derived(pick ? defs : items.filter((item) => item.status !== "builtin").map((item) => item.def));
 
   const colorHex = (color: number) => safeHexColor("#" + Number(color).toString(16).padStart(6, "0"));
   const hexByte = (value: number) => `0x${value.toString(16).toUpperCase().padStart(2, "0")}`;
@@ -76,11 +86,11 @@
   }
   function importSelected() {
     if (chosenCount === 0) return;
-    onImport(chosenDefinitions(items, pickedSet));
+    onImport(pick ? pickDefinitions(defs, pickedSet) : chosenDefinitions(items, pickedSet));
   }
 </script>
 
-<Sheet {open} title="Import {fileName}" {onClose} resizable>
+<Sheet {open} title={title ?? `Import ${fileName}`} {onClose} resizable>
   <div class="imp">
     <div class="sb-selrow">
       <span class="num" aria-live="polite">{chosenCount} of {selectable.length} selected</span>
@@ -93,9 +103,11 @@
         {/if}
       </span>
     </div>
+    {#if !pick}
     <p class="tel-note">
       Nothing is written to the device. New: not on the PIDs tab yet. Changed: replaces the PID there. Identical: already there.
     </p>
+    {/if}
 
     <ul class="sb-list imp-list" aria-label="PIDs in {fileName}">
       {#each items as item (item.def.pid)}
@@ -108,11 +120,13 @@
           name={def.name}
           hex={pidHex(def.pid, def.mode)}
           open={isOpen}
-          disabled={item.status === "builtin"}
+          disabled={!pick && item.status === "builtin"}
           onToggle={() => toggle(def.pid)}
         >
           {#snippet tags()}
-            {#if item.status === "builtin"}
+            {#if pick}
+              <!-- Choosing only: no status. -->
+            {:else if item.status === "builtin"}
               <span class="muted" role="img" title="Built-in PID: cannot be edited or removed" aria-label="Built-in PID: cannot be edited or removed"><Icon name="lock" size={14} /></span>
             {:else}
               <span class="sb-tag {STATUS[item.status].tone}"><i class="dot"></i>{STATUS[item.status].label}</span>
@@ -161,8 +175,8 @@
   </div>
 
   {#snippet footer()}
-    <button type="button" class="btn pri" aria-disabled={chosenCount === 0} onclick={importSelected}>Import ({chosenCount})</button>
-    <button type="button" class="btn" onclick={() => onImport(defs)}>Import all</button>
+    <button type="button" class="btn pri" aria-disabled={chosenCount === 0} onclick={importSelected}>{confirmLabel} ({chosenCount})</button>
+    {#if !pick}<button type="button" class="btn" onclick={() => onImport(defs)}>Import all</button>{/if}
   {/snippet}
 </Sheet>
 

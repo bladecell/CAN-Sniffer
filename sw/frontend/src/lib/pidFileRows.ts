@@ -1,6 +1,7 @@
 // The Configuration files list: PID files from every source as rows, new-file names and targets. Pure, so it is
 // unit-tested (pidFileRows.test.ts).
 import { SD_CONFIG, type PidFile, type PidFileList, type PidFileRoot } from "./pidFiles";
+import type { PidDefinition } from "./types";
 
 export type NewTarget = "userdata" | "sdcard";
 
@@ -62,3 +63,20 @@ export function validNewName(input: string, target: NewTarget, rows: readonly Fi
 export function newFileTargets(mounted: boolean | undefined, unavailable: boolean): Record<NewTarget, string | null> {
   return { userdata: null, sdcard: unavailable ? "SD card unavailable." : mounted === false ? "No SD card." : null };
 }
+
+/** The part of a PID row New file reads. */
+interface PidChoice {
+  def: PidDefinition;
+  loaded: boolean;
+  selected: boolean;
+}
+
+/** The PIDs New file offers: every loaded one, with the ticked ones chosen (all of them when none is ticked). */
+export function newFileCandidates(rows: readonly PidChoice[]): { defs: PidDefinition[]; preselected: Set<number> } {
+  const loaded = rows.filter((row) => row.loaded);
+  const ticked = loaded.filter((row) => row.selected);
+  return { defs: loaded.map((row) => row.def), preselected: new Set((ticked.length > 0 ? ticked : loaded).map((row) => row.def.pid)) };
+}
+
+/** The definitions whose PID is chosen, in list order. */
+export const pickDefinitions = (defs: readonly PidDefinition[], chosen: ReadonlySet<number>): PidDefinition[] => defs.filter((def) => chosen.has(def.pid));
