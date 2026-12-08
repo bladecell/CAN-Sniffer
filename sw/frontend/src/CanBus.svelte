@@ -26,7 +26,7 @@
 
   const RAIL: { id: Tab; label: string; icon: string }[] = $derived([
     ...(phone.current ? [{ id: "ov" as const, label: "Overview", icon: "grid" }] : []),
-    { id: "ids", label: "IDs", icon: "hashtag" },
+    { id: "ids", label: "IDs", icon: "microchip" },
     { id: "rules", label: "Rules", icon: "filter" },
     { id: "info", label: "ID details", icon: "circle-info" },
     { id: "send", label: "Send", icon: "paper-plane" },
