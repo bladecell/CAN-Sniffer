@@ -521,7 +521,7 @@ dialog.overlay .edform input:not([type='checkbox']):not([type='radio']):not([typ
   outline: none !important;
 }
 
-/* Shared by the Changes and SD tabs. Phone swipe layers sit under a card and show the action for the drag direction
+/* Shared by the Changes and Configuration files tabs. Phone swipe layers sit under a card and show the action for the drag direction
    (the same look as PidList). The keyboard buttons are hidden until focused, then they slide the card. */
 .sb-lay {
   position: absolute;

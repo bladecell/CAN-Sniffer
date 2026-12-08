@@ -11,7 +11,7 @@ describe("firmware API client", () => {
     await api.index(); await api.system(); await api.reboot(); await api.sleep(); await api.setKeepAwake(true); await api.canBus(); await api.obd2();
     await api.setAutoPoll(true); await api.pidDefinitions(); await api.getPidDefinition(7);
     await api.addPidDefinitions([]); await api.replacePidDefinitions([]); await api.deletePidDefinition(7);
-    await api.savePidDefinitions(); await api.loadPidDefinitions(); await api.pidFiles(); await api.pidData(); await api.getPidData(7);
+    await api.savePidDefinitions(); await api.loadPidDefinitions(); await api.pidFiles(); await api.getPidFile("userdata", "a.json"); await api.putPidFile("a.json", []); await api.deletePidFile("a.json"); await api.pidData(); await api.getPidData(7);
     await api.requestStaticPid(); await api.vin(); await api.requestVin(); await api.dtc(); await api.dtc(3);
     await api.dtcDescriptions(["P0301"]); await api.requestDtc(); await api.requestDtc(10); await api.clearDtc();
     await api.sdInfo(); await api.sdTree(); await api.sdTree("logs", { depth: 2, limit: 20, offset: 4 });
@@ -20,9 +20,12 @@ describe("firmware API client", () => {
     await api.deleteSdFile("logs/old", true); await api.copySdFile("a", "b"); await api.formatSdCard();
     await api.getSettings(); await api.patchSettings({ can: {} }); await api.startWifiScan(); await api.wifiScan();
     await api.recorder(); await api.startRecorder(); await api.stopRecorder(); await api.recorderTrips(); await api.patchRecorder({ trigger: "auto" });
-    expect(calls).toHaveLength(46);
+    expect(calls).toHaveLength(49);
     expect(calls.filter((call) => call === "GET /api/v1/settings" || call === "GET /api/v1/wifi/scan")).toHaveLength(2);
     expect(calls.some((call) => call.includes("/api/v1/req/clear_dtc"))).toBe(true);
+    expect(calls).toContain("GET /api/v1/pid_files/userdata/a.json");
+    expect(calls).toContain("PUT /api/v1/pid_files/userdata/a.json");
+    expect(calls).toContain("DELETE /api/v1/pid_files/userdata/a.json");
   });
 
   test("retries a GET answered 503 and never a non-GET", async () => {

@@ -8,8 +8,10 @@ export type PidFileRoot = (typeof PID_FILE_ROOTS)[number];
 /** The device lists at most this many files (firmware kMaxPidFiles). */
 export const MAX_PID_FILES = 48;
 
+/** The one folder on the card the device lists and the Configuration files tab uses. */
+export const SD_CONFIG = "/sdcard/config";
+
 const ROOT_PREFIX: Record<PidFileRoot, string> = { defaults: "/defaults/", userdata: "/userdata/", sdcard: "/sdcard/" };
-const ROOT_LABEL: Record<PidFileRoot, string> = { defaults: "Built in", userdata: "Device", sdcard: "SD card" };
 
 export interface PidFile {
   path: string;
@@ -60,42 +62,6 @@ export function parsePidFileList(body: unknown): PidFileListResult {
   }
 }
 
-export interface PidFileGroup {
-  root: PidFileRoot;
-  label: string;
-  files: PidFile[];
-}
-
-/** The groups that hold files, in the device's order: Built in, Device, SD card. */
-export function groupPidFiles(files: readonly PidFile[]): PidFileGroup[] {
-  return PID_FILE_ROOTS.map((root) => ({ root, label: ROOT_LABEL[root], files: files.filter((f) => f.root === root) })).filter(
-    (group) => group.files.length > 0,
-  );
-}
-
-/** A row can be picked when nothing is in flight and it is not the file in use. */
-export function canPick(path: string, activePath: string, busy: boolean): boolean {
-  return !busy && path !== activePath;
-}
-
-/** The active file is read only, so a change needs a copy. Falls back to the path when the list does not show it. */
-export function needsSaveCopy(list: PidFileList): boolean {
-  const active = list.files.find((f) => f.path === list.activePath);
-  return active ? active.readOnly : list.activePath.startsWith(ROOT_PREFIX.defaults);
-}
-
-/** The note for an SD card that is not mounted, when no card file is listed. Null otherwise. */
-export function sdNote(files: readonly PidFile[], mounted: boolean | undefined): string | null {
-  if (mounted !== false || files.some((f) => f.root === "sdcard")) return null;
-  return "The SD card is not mounted. Files on it are not listed.";
-}
-
-export type SaveOutcome =
-  | { kind: "saved"; path: string }
-  | { kind: "copied"; path: string }
-  | { kind: "copy-only"; path: string; reason: string }
-  | { kind: "failed"; reason: string };
-
 export type LoadOutcome = { kind: "loaded"; path: string } | { kind: "loaded-not-saved"; path: string } | { kind: "failed"; reason: string };
 
 const LOAD_NOT_SAVED = "Loaded, but pid_def_path was not saved";
@@ -103,17 +69,6 @@ const LOAD_NOT_SAVED = "Loaded, but pid_def_path was not saved";
 /** The device's reason for a refused call, or its status when it gave none. */
 function reasonOf(status: number, body: unknown): string {
   return isObject(body) && typeof body.reason === "string" ? body.reason : `HTTP ${status}.`;
-}
-
-/** Reply of POST /pid_def/save. A copy made from a read-only file is `copied`; a copy NVS did not switch to is `copy-only`. */
-export function interpretSave(status: number, body: unknown): SaveOutcome {
-  if (status === 200 && isObject(body) && body.status === "success" && typeof body.pid_def_path === "string") {
-    return body.saved_as === true ? { kind: "copied", path: body.pid_def_path } : { kind: "saved", path: body.pid_def_path };
-  }
-  if (status === 500 && isObject(body) && typeof body.pid_def_path === "string") {
-    return { kind: "copy-only", path: body.pid_def_path, reason: reasonOf(status, body) };
-  }
-  return { kind: "failed", reason: reasonOf(status, body) };
 }
 
 /** Reply of POST /pid_def/load. The reply to a load that was not saved names no path, so the requested one is used. */

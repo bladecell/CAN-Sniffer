@@ -220,7 +220,7 @@
       {#if replay}
         <p class="sb-empty"><b>No PIDs</b>This trip has no recorded values.</p>
       {:else}
-        <p class="sb-empty"><b>No PIDs here</b>Add one with New PID, or open a file on the SD tab.</p>
+        <p class="sb-empty"><b>No PIDs here</b>Add one with New PID, or open a file on the Configuration files tab.</p>
       {/if}
     {/each}
   </div>

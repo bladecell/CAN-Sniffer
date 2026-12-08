@@ -2,9 +2,8 @@
   import type { PidRow } from "$lib/telemetryStore.svelte";
   import PidList from "./PidList.svelte";
   import PidChanges from "./PidChanges.svelte";
-  import PidSdTab from "./PidSdTab.svelte";
+  import PidFilesTab from "./PidFilesTab.svelte";
   import ReplaysTab from "./ReplaysTab.svelte";
-  import PidSettingsTab from "./PidSettingsTab.svelte";
   import PidTabs, { type PidPanel } from "./PidTabs.svelte";
 
   interface Props {
@@ -18,7 +17,7 @@
     collapsed?: boolean;
     /** A replay was picked in the Replays tab. */
     onReplay?: (name: string) => void;
-    /** Replay mode: the PIDs tab lists the open trip's PIDs and is read-only; Changes and SD are disabled. */
+    /** Replay mode: the PIDs tab lists the open trip's PIDs and is read-only; Changes and Configuration files are disabled. */
     replay?: { rows: PidRow[]; active: number };
   }
 
@@ -35,12 +34,10 @@
     <PidList phone={variant === "bar"} {onNew} {onEdit} {replay} />
   {:else if panel === "changes"}
     <PidChanges phone={variant === "bar"} />
-  {:else if panel === "sd"}
-    <PidSdTab phone={variant === "bar"} onSettings={() => (panel = "settings")} />
-  {:else if panel === "replays"}
-    <ReplaysTab phone={variant === "bar"} onPick={(name) => onReplay?.(name)} />
+  {:else if panel === "files"}
+    <PidFilesTab phone={variant === "bar"} />
   {:else}
-    <PidSettingsTab />
+    <ReplaysTab phone={variant === "bar"} onPick={(name) => onReplay?.(name)} />
   {/if}
   </div>
 </div>
