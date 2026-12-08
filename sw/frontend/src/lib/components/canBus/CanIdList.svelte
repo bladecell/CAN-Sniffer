@@ -1,7 +1,6 @@
 <script lang="ts">
   import ListGroup from "$lib/components/list/ListGroup.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
-  import Icon from "$lib/Icon.svelte";
   import StateNote from "$lib/components/listDetail/StateNote.svelte";
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import type { IdRow } from "$lib/canBus/canBusStore.svelte";
@@ -41,7 +40,7 @@
     <input class="in mono" placeholder="Filter, e.g. 7E8" aria-label="Filter IDs" bind:value={text} />
     <div class="seg sm" role="group" aria-label="Show">
       <button type="button" aria-pressed={!ecuOnly} onclick={() => (ecuOnly = false)}>All</button>
-      <button type="button" aria-pressed={ecuOnly} onclick={() => (ecuOnly = true)}><Icon name="microchip" size={16} />ECU</button>
+      <button type="button" aria-pressed={ecuOnly} onclick={() => (ecuOnly = true)}>ECU</button>
     </div>
   </div>
 
@@ -83,7 +82,7 @@
     ondblclick={() => ondetails(r.key)}
   >
     {#snippet tags()}
-      {#if isEcuId(r.id, r.ext)}<span class="chip"><Icon name="microchip" size={14} />ECU</span>{/if}
+      {#if isEcuId(r.id, r.ext)}<span class="chip">ECU</span>{/if}
     {/snippet}
     {#snippet value()}<span class="sb-val">{quiet ? "silent" : hzText(r.gapMs > 1000 ? 1000 / r.gapMs : r.hz)}</span>{/snippet}
   </ListRow>
