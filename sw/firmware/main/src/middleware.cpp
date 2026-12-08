@@ -23,6 +23,7 @@
 #include "can_config_limits.hpp"
 #include "esp_check.h"
 #include "esp_err.h"
+#include "esp_littlefs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -43,7 +44,9 @@
 #include "raw_tx_policy.hpp"
 #include "recorder.hpp"
 #include "recorder_http.hpp"
+#include "pid_file_store.hpp"
 #include "pid_json.hpp"
+#include "response_rules.hpp"
 #include "sd_card.hpp"
 #include "settings.hpp"
 #include "sd_path.hpp"
@@ -1724,6 +1727,78 @@ MiddlewareJsonResult m_pid_files_get()
         return json_result(nullptr, 500);
     }
     return json_result(root, 200);
+}
+
+// One PID file write or delete at a time: the temp file name is per target.
+static SingleFlight pidFileFlight;
+
+static MiddlewareJsonResult pid_file_problem(pid_file_store::Status s, const char* reason = nullptr, int http = 0)
+{
+    const pid_file_store::Problem p = pid_file_store::describe(s);
+    return json_result(json_error_body(reason != nullptr ? reason : p.reason, p.code), http != 0 ? http : p.http);
+}
+
+// PUT /pid_files/userdata/<name>: validate the body as a PID array and store its canonical JSON (temp file and rename).
+MiddlewareJsonResult m_pid_file_put(const char* rest, const cJSON* array)
+{
+    pid_file_store::Ref ref;
+    if (!pid_file_store::parseRest(rest, ref))
+    {
+        return pid_file_problem(pid_file_store::Status::BadName);
+    }
+    if (ref.defaults)
+    {
+        return pid_file_problem(pid_file_store::Status::ReadOnly);
+    }
+    SingleFlight::Guard slot(pidFileFlight);
+    if (!slot.held())
+    {
+        return json_result(json_error_body("Another PID file change is running", "BUSY"), 503);
+    }
+    size_t total = 0;
+    size_t used  = 0;
+    if (esp_littlefs_info("userdata", &total, &used) != ESP_OK || used > total)
+    {
+        return pid_file_problem(pid_file_store::Status::IoError);
+    }
+    const char* reason = nullptr;
+    int         http   = 0;
+    size_t      count  = 0;
+    const auto  st     = pid_file_store::put(pid_file_store::Dirs{}, ref, array, total - used, &reason, &http, &count);
+    if (st != pid_file_store::Status::Ok && st != pid_file_store::Status::Created)
+    {
+        return pid_file_problem(st, reason, http);
+    }
+    char path[storage_paths::kListNameMax + 20];
+    cJSON* root = cJSON_CreateObject();
+    if (root == nullptr || !pid_file_store::pathFor(pid_file_store::Dirs{}, ref, path, sizeof(path)) ||
+        cJSON_AddStringToObject(root, "status", "success") == nullptr ||
+        cJSON_AddStringToObject(root, "path", path) == nullptr ||
+        cJSON_AddBoolToObject(root, "created", st == pid_file_store::Status::Created) == nullptr ||
+        cJSON_AddNumberToObject(root, "count", static_cast<double>(count)) == nullptr)
+    {
+        cJSON_Delete(root);
+        return json_result(nullptr, 500);
+    }
+    return json_result(root, response_rules::putStatus(st == pid_file_store::Status::Created));
+}
+
+// DELETE /pid_files/userdata/<name>: 204. The active pid_def_path file is refused with 409 ACTIVE_FILE.
+MiddlewareJsonResult m_pid_file_delete(const char* rest)
+{
+    pid_file_store::Ref ref;
+    if (!pid_file_store::parseRest(rest, ref))
+    {
+        return pid_file_problem(pid_file_store::Status::BadName);
+    }
+    SingleFlight::Guard slot(pidFileFlight);
+    if (!slot.held())
+    {
+        return json_result(json_error_body("Another PID file change is running", "BUSY"), 503);
+    }
+    const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
+    const auto           st     = pid_file_store::remove(pid_file_store::Dirs{}, ref, active.c_str());
+    return st == pid_file_store::Status::Ok ? json_result(nullptr, 204) : pid_file_problem(st);
 }
 
 // Load replaces the live PID set from pid_def_path (default: the active one). A path given in the payload becomes the

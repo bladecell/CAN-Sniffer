@@ -74,6 +74,9 @@ MiddlewareJsonResult m_pid_def_set(cJSON* payload);
 MiddlewareJsonResult m_pid_def_save(cJSON* payload);
 MiddlewareJsonResult m_pid_def_load(cJSON* payload);
 MiddlewareJsonResult m_pid_files_get();
+// PUT /pid_files/userdata/<name>: `rest` is "userdata/<name>"; `array` the request body (a PID definition array).
+MiddlewareJsonResult m_pid_file_put(const char* rest, const cJSON* array);
+MiddlewareJsonResult m_pid_file_delete(const char* rest);
 // Recorder (R4). Start: 200 state, 409 already recording/stopping, 422 bad PID list, 503 no card or recorder not running.
 // Stop is idempotent. `n` = 0 starts the PIDs OBD2 currently polls. Stop blocks up to 5 s: call it from a REST worker only.
 MiddlewareJsonResult m_recorder_get();
