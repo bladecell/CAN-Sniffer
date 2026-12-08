@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ListGroup from "$lib/components/list/ListGroup.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import { tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
@@ -200,20 +202,27 @@
   {#if rows.length === 0}
     <div class="empty-state">No rules yet. New rule starts one, Import loads a file.</div>
   {:else}
-    <ul class="rl" aria-label="Rules">
+    <ListGroup title="Rules" bare>
       {#each rows as rule (rule.id)}
         {@const open = openId === rule.id}
         {@const cell = open && !built.ok ? ({ text: "invalid", cls: "crit" } as Cell) : ruleValue(rule)}
-        <li class="rl-i" class:on={open} class:off={rule.enabled === false} id="cr-row-{rule.id}">
-          <button type="button" class="rl-open" aria-expanded={open} aria-controls="cr-body-{rule.id}" onclick={() => toggle(rule)}>
-            <span class="nm">{nameOf(rule)}</span>
-            <small>{summaryOf(rule)}</small>
-          </button>
-          <span class="rl-v {cell.cls}">{cell.text}</span>
-          {#if rulesStore.list.some((r) => r.id === rule.id)}
-            <Switch checked={rule.enabled !== false} aria-label="Enable {rule.name || 'rule'}" onchange={(on) => rulesStore.setEnabled(rule.id, on)} />
-          {/if}
-          {#if open}
+        <ListRow
+          title={nameOf(rule)}
+          sub={summaryOf(rule)}
+          selected={open}
+          {open}
+          dim={rule.enabled === false}
+          onpress={() => toggle(rule)}
+          attrs={{ id: `cr-row-${rule.id}`, "aria-expanded": open, "aria-controls": `cr-body-${rule.id}` }}
+        >
+          {#snippet value()}<span class="sb-val rl-v {cell.cls}">{cell.text}</span>{/snippet}
+          {#snippet actions()}
+            {#if rulesStore.list.some((r) => r.id === rule.id)}
+              <span class="rl-sw"><Switch checked={rule.enabled !== false} aria-label="Enable {rule.name || 'rule'}" onchange={(on) => rulesStore.setEnabled(rule.id, on)} /></span>
+            {/if}
+          {/snippet}
+          {#snippet body()}
+            {#if open}
             <div class="rl-body" id="cr-body-{rule.id}" role="presentation" oninput={apply} transition:slide={accordion()}>
               <div>
                 <label class="lab" for="cr-nm-{rule.id}">Name</label>
@@ -308,10 +317,11 @@
                 <button type="button" class="btn pri" onclick={close}>Done</button>
               </div>
             </div>
-          {/if}
-        </li>
+            {/if}
+          {/snippet}
+        </ListRow>
       {/each}
-    </ul>
+    </ListGroup>
   {/if}
 
   <p class="muted cr-foot">The hardware filter is in <a href="#settings">Settings</a>.</p>
@@ -402,80 +412,15 @@
   }
 
   /* Rule tiles: the ItemList tile with a live value and a switch. */
-  .rl {
-    display: grid;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .rl-i {
+  .rl-sw {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 2px 10px;
-    padding: 2px 10px 2px 12px;
-    border-radius: var(--r-track);
-    background: var(--row);
-  }
-  .rl-i.off .rl-open,
-  .rl-i.off .rl-v {
-    opacity: 0.55;
-  }
-  .rl-open {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 52px;
-    margin: 0;
-    padding: 6px 0 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-size: 0.95rem;
-    font-weight: 800;
-    text-align: left;
-    cursor: pointer;
-  }
-  .rl-open:focus-visible {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
-  }
-  .nm {
-    display: block;
-    overflow: hidden;
-    line-height: 1.3;
-    text-decoration: underline dotted;
-    text-underline-offset: 4px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .rl-open[aria-expanded="true"] .nm {
-    color: var(--accent-text);
-    text-decoration-style: solid;
-  }
-  small {
-    display: block;
-    margin-top: 1px;
-    padding-bottom: 6px;
-    overflow: hidden;
-    color: var(--muted);
-    font-family: var(--mono);
-    font-size: 0.8rem;
-    font-weight: 600;
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .rl-v {
-    flex: none;
     max-width: 84px;
     overflow: hidden;
     font-weight: 800;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .rl-v.muted {
     color: var(--muted);
@@ -490,10 +435,9 @@
   }
 
   .rl-body {
-    flex: 1 0 100%;
     display: grid;
     gap: 8px;
-    padding: 2px 0 8px;
+    padding: 2px 12px 12px;
   }
   .sec {
     display: grid;
