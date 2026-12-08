@@ -330,6 +330,10 @@ div.sb-main {
 .sb-row.open > .sb-slide {
   border-radius: var(--r-ctl) var(--r-ctl) 0 0;
 }
+/* flow-root keeps a body's bottom margin inside the row; the row clips with overflow hidden, so a collapsed margin was lost. */
+.pc-after {
+  display: flow-root;
+}
 .sb-row.open > .pc-after {
   border-radius: 0 0 var(--r-ctl) var(--r-ctl);
   background: var(--row);
