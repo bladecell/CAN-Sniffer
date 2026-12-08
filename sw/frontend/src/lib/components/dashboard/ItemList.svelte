@@ -4,6 +4,7 @@
   import { accordion } from "$lib/components/accordion";
   import { dragHandle, dragHandleZone, type DndEvent } from "svelte-dnd-action";
   import Icon from "$lib/Icon.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
   import { reduced } from "./flip";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
   import type { SelectMenuOption } from "$lib/selectMenu";
@@ -67,7 +68,7 @@
     <div class="empty-state">{emptyHint}</div>
   {:else}
     <ul
-      class="db-items"
+      class="lg-list"
       aria-label="{title}, in display order"
       bind:this={list}
       use:dragHandleZone={{ items: shown, flipDurationMs: FLIP_MS, type: `items-${title}`, dropTargetStyle: {} }}
@@ -78,46 +79,53 @@
       }}
     >
       {#each shown as r, i (r.id)}
-        <li class="db-item">
-          <button
-            type="button"
-            class="db-ib db-grip"
-            aria-label="Move {r.name}, drag or press the up and down arrow keys"
-            title="Drag, or use the arrow keys"
-            use:dragHandle
-            onkeydown={(e) => gripKey(e, i)}
-          >
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.8" /><circle cx="15" cy="6" r="1.8" /><circle cx="9" cy="12" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="9" cy="18" r="1.8" /><circle cx="15" cy="18" r="1.8" /></svg>
-          </button>
-          {#snippet label()}
-            {#if r.color}<i class="db-sw" style:background={r.color}></i>{/if}
-            <span class="db-nm ellipsis" class:mono={r.mono} title={r.name}>{r.name}</span>
-            {#if r.unit}<span class="tag">{r.unit}</span>{/if}
-          {/snippet}
-          {#if body && onToggle}
-            <button type="button" class="db-mn db-open" aria-expanded={openId === r.id} aria-controls="db-body-{r.id}" onclick={() => onToggle(r.id)}>
-              {@render label()}
-            </button>
-          {:else}
-            <div class="db-mn">{@render label()}</div>
-          {/if}
-          <div class="db-ac">
-            <button type="button" class="db-ib" aria-label="Move {r.name} up" aria-disabled={i === 0} onclick={() => i > 0 && onMove(i, -1)}>
-              <Icon name="chevron-down" size={20} class="up" />
-            </button>
-            <button type="button" class="db-ib" aria-label="Move {r.name} down" aria-disabled={i === rows.length - 1} onclick={() => i < rows.length - 1 && onMove(i, 1)}>
-              <Icon name="chevron-down" size={20} />
-            </button>
-            <button type="button" class="db-ib db-danger" aria-label="Remove {r.name}" aria-disabled={rows.length <= min} onclick={() => rows.length > min && onRemove(i)}>
-              <Icon name="trash" size={20} />
-            </button>
-          </div>
+        {#snippet panel()}
           {#if body && openId === r.id}
             <div class="db-body" id="db-body-{r.id}" transition:slide={accordion()}>{@render body(r, i)}</div>
-          {:else if r.detail}
-            <div class="db-sub" transition:slide={accordion()}>{r.detail}</div>
           {/if}
-        </li>
+        {/snippet}
+        <ListRow
+          title={r.name}
+          mono={r.mono}
+          sub={r.detail}
+          color={r.color}
+          selected={openId === r.id}
+          open={openId === r.id}
+          onpress={body && onToggle ? () => onToggle(r.id) : undefined}
+          attrs={body && onToggle ? { "aria-expanded": openId === r.id, "aria-controls": `db-body-${r.id}` } : undefined}
+          body={body ? panel : undefined}
+        >
+          {#snippet lead()}
+            <span class="db-lead">
+              <button
+                type="button"
+                class="db-ib db-grip"
+                aria-label="Move {r.name}, drag or press the up and down arrow keys"
+                title="Drag, or use the arrow keys"
+                use:dragHandle
+                onkeydown={(e) => gripKey(e, i)}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.8" /><circle cx="15" cy="6" r="1.8" /><circle cx="9" cy="12" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="9" cy="18" r="1.8" /><circle cx="15" cy="18" r="1.8" /></svg>
+              </button>
+            </span>
+          {/snippet}
+          {#snippet tags()}
+            {#if r.unit}<span class="tag">{r.unit}</span>{/if}
+          {/snippet}
+          {#snippet actions()}
+            <div class="db-ac">
+              <button type="button" class="db-ib" aria-label="Move {r.name} up" aria-disabled={i === 0} onclick={() => i > 0 && onMove(i, -1)}>
+                <Icon name="chevron-down" size={20} class="up" />
+              </button>
+              <button type="button" class="db-ib" aria-label="Move {r.name} down" aria-disabled={i === rows.length - 1} onclick={() => i < rows.length - 1 && onMove(i, 1)}>
+                <Icon name="chevron-down" size={20} />
+              </button>
+              <button type="button" class="db-ib db-danger" aria-label="Remove {r.name}" aria-disabled={rows.length <= min} onclick={() => rows.length > min && onRemove(i)}>
+                <Icon name="trash" size={20} />
+              </button>
+            </div>
+          {/snippet}
+        </ListRow>
       {/each}
     </ul>
   {/if}
@@ -149,89 +157,21 @@
   .tag {
     flex: none;
   }
-  .db-items {
-    display: grid;
-    grid-auto-rows: min-content;
-    align-content: start;
-    gap: 6px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .db-item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 8px 6px 4px;
-    border-radius: var(--r-track);
-    background: var(--row);
-  }
-  .db-sub {
-    flex: 1 0 100%;
-    padding: 0 8px 6px 52px;
-    color: var(--muted);
-    font-family: var(--mono);
-    font-size: 0.85rem;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
   .db-grip {
     background: none;
     cursor: grab;
     touch-action: none;
   }
-  .db-mn {
-    flex: 1 1 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    font-size: 0.95rem;
-    font-weight: 800;
-  }
-  .db-nm {
-    min-width: 0;
-  }
-  .db-open {
-    flex-wrap: nowrap;
-    min-height: 44px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-size: 0.95rem;
-    font-weight: 800;
-    text-align: left;
-    cursor: pointer;
-  }
-  .db-open:focus-visible {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
-  }
-  .db-open .db-nm {
-    text-decoration: underline dotted;
-    text-underline-offset: 4px;
-  }
-  .db-open[aria-expanded="true"] .db-nm {
-    color: var(--accent-text);
-    text-decoration-style: solid;
-  }
   .db-body {
-    flex: 1 0 100%;
-    padding: 0 8px 8px;
+    padding: 0 12px 12px;
   }
-  .db-sw {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+  .db-lead {
+    display: flex;
+    align-items: center;
   }
   .db-ac {
     display: flex;
+    align-self: center;
     flex: none;
     align-items: center;
     gap: 4px;
