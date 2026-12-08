@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
-import { rowClass } from "./listRow";
+import { barColor, rowClass } from "./listRow";
 
-test("unselected row has no tone class even when a tone is given", () => {
-  expect(rowClass({ selected: false, tone: "crit" })).toBe("lr");
+test("rowClass is sb-row plus the state classes in a fixed order", () => {
+  expect(rowClass({ selected: false })).toBe("sb-row");
+  expect(rowClass({ selected: true })).toBe("sb-row sel");
+  expect(rowClass({ selected: true, compact: true, disabled: true, phone: true })).toBe("sb-row sel compact off phone");
 });
 
-test("selected row takes sel and no tone class for the default accent", () => {
-  expect(rowClass({ selected: true })).toBe("lr sel");
-});
-
-test("selected row with a tone adds it, compact and disabled append", () => {
-  expect(rowClass({ selected: true, tone: "warn", compact: true, disabled: true })).toBe("lr sel t-warn compact off");
+test("the bar is white until selected, then takes the tone", () => {
+  expect(barColor(false, "crit")).toBe("var(--text)");
+  expect(barColor(true)).toBe("var(--accent)");
+  expect(barColor(true, "warn")).toBe("var(--warn)");
 });

@@ -1,4 +1,4 @@
-/* One list look: rows (ListRow) and group headers (ListGroup). Rows carry no blur (a blurred card may hold them). */
+/* One list look: group headers (ListGroup) and rows (ListRow). Rows carry no blur (a blurred card may hold them). */
 .lg {
   display: grid;
   gap: 4px;
@@ -44,99 +44,91 @@ button.lg-head:focus-visible {
   list-style: none;
 }
 
-.lr {
-  --bar: var(--accent);
-  margin: 0;
+
+/* Row look, shared by every list (ListRow). Moved from telemetry.css: the PID, Changes and file rows use these same rules. */
+.sb-row {
+  /* Pico gives li padding and a bottom margin; the card must fill the list exactly. */
   padding: 0;
-  list-style: none;
-  border-radius: var(--r-ctl);
+  margin: 0;
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
+  border-radius: var(--r-ctl);
 }
-.lr.t-ok {
-  --bar: var(--ok);
-}
-.lr.t-warn {
-  --bar: var(--warn);
-}
-.lr.t-crit {
-  --bar: var(--crit);
-}
-.lr-slide {
+.sb-slide {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 2px;
+  /* Bar to left edge and value to right edge are the same distance. */
   padding: 0 12px;
   border-radius: var(--r-ctl);
   background: var(--row);
-  transition: background-color 0.15s;
+  transition:
+    background-color 0.15s,
+    transform 0.22s var(--ease-out);
 }
-.lr.open > .lr-slide {
-  border-radius: var(--r-ctl) var(--r-ctl) 0 0;
-}
-.lr.sel > .lr-slide {
-  background: color-mix(in oklch, var(--accent) 18%, var(--row));
+.sb-slide.drag {
+  transition: none;
 }
 @media (hover: hover) {
-  .lr:has(button.lr-main):hover > .lr-slide {
+  .sb-row:hover .sb-slide {
     background: var(--hov);
   }
-  .lr.sel:has(button.lr-main):hover > .lr-slide {
-    background: color-mix(in oklch, var(--accent) 18%, var(--hov));
-  }
 }
-.lr-main {
+/* Selected: a card tint in the accent, the name in accent text. No ring. */
+.sb-row.sel .sb-slide {
+  background: color-mix(in oklch, var(--accent) 18%, var(--row));
+}
+.sb-row.sel .sb-nl b {
+  color: var(--accent-text);
+}
+.sb-main {
   all: unset;
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 6px minmax(0, 1fr) minmax(0, max-content);
+  grid-template-columns: 6px minmax(7rem, 1fr) minmax(0, max-content);
   column-gap: 12px;
   align-items: center;
   min-height: 80px;
   padding: 14px 0;
-}
-.lr.compact .lr-main {
-  min-height: 48px;
-  padding: 8px 0;
-}
-button.lr-main {
   cursor: pointer;
 }
-.lr-main:focus-visible {
+.sb-main:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
   border-radius: var(--r-ctl);
 }
-.lr-bar {
+.sb-sw {
   width: 6px;
   height: 30px;
   border-radius: 3px;
-  background: var(--text);
-  transition:
-    width 0.15s,
-    background-color 0.15s;
+  background: var(--sw);
+  transition: width 0.15s;
 }
-.lr.compact .lr-bar {
-  height: 24px;
-}
-.lr.sel .lr-bar {
+.sb-row.sel .sb-sw {
   width: 12px;
-  background: var(--bar);
 }
-.lr-nm {
+/* Unselected: an outline in --muted (about 10:1 on the light and dark sidebar), so the state does not rely on a hairline. */
+.sb-sw.off {
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+.sb-nm {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
-.lr-nl {
+.sb-nl {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0 6px;
   min-width: 0;
 }
-.lr-nl b {
+/* One line for the name: it truncates rather than wrapping, so the card keeps its height. */
+.sb-nl b {
   min-width: 0;
   font-weight: 700;
   line-height: 1.3;
@@ -144,36 +136,183 @@ button.lr-main {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.lr.sel .lr-nl b {
-  color: var(--accent-text);
-}
-.lr-sub {
+.sb-hx {
+  font-family: var(--mono);
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.3;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.lr-val {
+.sb-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--muted);
-  font-weight: 700;
+}
+.sb-tag .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sb-tag.k-ok {
+  color: var(--ok);
+}
+.sb-tag.k-warn {
+  color: var(--warn);
+}
+.sb-tag.k-crit {
+  color: var(--crit);
+}
+.sb-val {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.lr.off {
+.sb-val .v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.sb-val .u {
+  margin-left: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.sb-val .na {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sb-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Shared by the Changes and Configuration files tabs. Phone swipe layers sit under a card and show the action for the drag direction
+   (the same look as PidList). The keyboard buttons are hidden until focused, then they slide the card. */
+.sb-lay {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  font-weight: 800;
+  font-size: 0.95rem;
+  visibility: hidden;
+}
+.sb-lay-l {
+  justify-content: flex-start;
+}
+.sb-lay-r {
+  justify-content: flex-end;
+}
+.sb-lay-del {
+  background: var(--crit);
+  color: var(--bg);
+}
+.sb-lay-rev {
+  background: var(--muted);
+  color: var(--bg);
+}
+.sb-lay-apply {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.sb-row[data-dir='left'] .sb-lay-r,
+.sb-row[data-dir='right'] .sb-lay-l {
+  visibility: visible;
+}
+.sb-row.phone .sb-slide {
+  background: linear-gradient(var(--row), var(--row)), var(--float-solid);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sb-row.phone .sb-lay {
+  border-radius: var(--r-ctl);
+}
+.sb-sra {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+  font-size: 0;
+  white-space: nowrap;
+  clip-path: inset(50%);
+  overflow: hidden;
+  transform: translateY(-50%);
+}
+.sb-sra:focus-visible {
+  top: 0;
+  bottom: 0;
+  width: 112px;
+  height: auto;
+  transform: none;
+  clip-path: none;
+  overflow: visible;
+  outline: none;
+}
+.sb-sra-l {
+  left: 0;
+}
+.sb-sra-r {
+  right: 0;
+}
+.sb-row:has(.sb-sra-l:focus-visible) .sb-slide {
+  transform: translateX(112px);
+}
+.sb-row:has(.sb-sra-r:focus-visible) .sb-slide {
+  transform: translateX(-112px);
+}
+.sb-row:has(.sb-sra-l:focus-visible) .sb-lay-l,
+.sb-row:has(.sb-sra-r:focus-visible) .sb-lay-r {
+  visibility: visible;
+}
+.sb-row.compact .sb-main {
+  min-height: 48px;
+  padding: 8px 0;
+}
+.sb-row.compact .sb-sw {
+  height: 24px;
+}
+.sb-main.nov {
+  grid-template-columns: 6px minmax(0, 1fr);
+}
+div.sb-main {
+  cursor: default;
+}
+.sb-row.off {
   opacity: 0.55;
 }
-.lr-body {
-  padding: 12px;
-  border-radius: 0 0 var(--r-ctl) var(--r-ctl);
-  background: var(--row);
+.sb-nl b.wrap {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lr-slide,
-  .lr-bar,
-  .lg-chev {
+  .sb-slide,
+  .sb-sw {
     transition: none;
   }
 }

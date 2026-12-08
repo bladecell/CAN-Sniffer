@@ -1,65 +1,76 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { rowClass, type RowTone } from "./listRow";
+  import { barColor, rowClass, type RowTone } from "./listRow";
   import "./list.css";
 
   /**
-   * One list row, the same look in every list (list.css). Behaviour stays with the caller: pass `onpress` to make
-   * the row a toggle button, `swipe` (the swipeRow attachment) for phone swipes, `body` for an expandable panel.
+   * One list row, the same look in every list (list.css, the rules the PID rows use). Behaviour stays with the
+   * caller: `onpress` makes the row a toggle button, `swipe` is the swipeRow attachment, `behind` and `kbd` are the
+   * swipe layers and their keyboard buttons.
    */
   interface Props {
     title: string;
-    /** Second line under the title. */
+    /** Second line under the title, in the mono font. */
     sub?: string;
-    /** Title and sub line in the mono font (IDs, hex). */
+    /** Title in the mono font (IDs). */
     mono?: boolean;
+    /** The title wraps instead of truncating (file names). */
+    wrap?: boolean;
     selected?: boolean;
     /** Bar colour while selected. */
     tone?: RowTone;
-    /** Dense live lists (CAN IDs). */
+    /** Dense live lists only. */
     compact?: boolean;
     /** Pressable but inert: aria-disabled, the press does nothing. */
     disabled?: boolean;
+    phone?: boolean;
     /** Makes the row a button with aria-pressed. Without it the row is read-only. */
     onpress?: () => void;
     /** Attached to the sliding element, the one that moves on a swipe. */
     swipe?: Attachment<HTMLElement>;
+    /** After the title, on the same line. */
     tags?: Snippet;
+    /** Under the sub line (a row error). */
+    note?: Snippet;
     value?: Snippet;
     /** Controls beside the row, outside the press target. */
     actions?: Snippet;
-    /** Panel under the row (expand in place). */
-    body?: Snippet;
+    /** Phone swipe layers, under the row. */
+    behind?: Snippet;
+    /** Keyboard buttons for the swipe actions. */
+    kbd?: Snippet;
   }
 
-  let { title, sub = "", mono = false, selected = false, tone = "accent", compact = false, disabled = false, onpress, swipe, tags, value, actions, body }: Props = $props();
+  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", compact = false, disabled = false, phone = false, onpress, swipe, tags, note, value, actions, behind, kbd }: Props = $props();
 
   const noSwipe: Attachment<HTMLElement> = () => {};
 </script>
 
 {#snippet main()}
-  <i class="lr-bar"></i>
-  <span class="lr-nm">
-    <span class="lr-nl">
-      <b class:mono>{title}</b>
+  <i class="sb-sw" style:--sw={barColor(selected, tone)}></i>
+  <span class="sb-nm">
+    <span class="sb-nl">
+      <b class:mono class:wrap>{title}</b>
       {@render tags?.()}
     </span>
-    {#if sub}<span class="lr-sub" class:mono>{sub}</span>{/if}
+    {#if sub}<span class="sb-hx">{sub}</span>{/if}
+    {@render note?.()}
   </span>
-  {#if value}<span class="lr-val">{@render value()}</span>{/if}
+  {@render value?.()}
 {/snippet}
 
-<li class={rowClass({ selected, tone, compact, disabled })} class:open={!!body}>
-  <div class="lr-slide" {@attach swipe ?? noSwipe}>
+<li class={rowClass({ selected, compact, disabled, phone })}>
+  {@render behind?.()}
+  <div class="sb-slide" {@attach swipe ?? noSwipe}>
     {#if onpress}
-      <button type="button" class="lr-main" aria-pressed={selected} aria-disabled={disabled || undefined} onclick={() => !disabled && onpress()}>
+      <button type="button" class="sb-main" class:nov={!value} aria-pressed={selected} aria-disabled={disabled || undefined} onclick={() => !disabled && onpress()}>
         {@render main()}
       </button>
     {:else}
-      <div class="lr-main">{@render main()}</div>
+      <div class="sb-main" class:nov={!value}>{@render main()}</div>
     {/if}
     {@render actions?.()}
   </div>
-  {#if body}<div class="lr-body">{@render body()}</div>{/if}
+  {@render kbd?.()}
 </li>
