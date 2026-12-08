@@ -492,6 +492,10 @@ body::before {
   line-height: 1.5;
   white-space: nowrap;
 }
+/* The padding is lopsided to balance an icon; a text-only chip is symmetric. */
+.chip:not(:has(> svg)) {
+  padding-inline: 10px;
+}
 .chip > svg {
   width: 1em;
   height: 1em;
