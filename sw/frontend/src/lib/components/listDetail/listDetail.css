@@ -123,11 +123,6 @@
   }
 }
 
-button.rv-row:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
-}
-
 /* Two-column master-detail from 860px; phone shows the accordion instead. */
 .rv-split {
   display: grid;
@@ -161,101 +156,6 @@ button.rv-row:focus-visible {
   display: grid;
   gap: var(--row-gap);
 }
-button.rv-row {
-  all: unset;
-  box-sizing: border-box;
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 2px 12px;
-  align-items: center;
-  width: 100%;
-  min-height: var(--row-h);
-  padding: 10px 14px 10px 16px;
-  border-radius: var(--r-ctl);
-  background: var(--row);
-  cursor: pointer;
-}
-@media (hover: hover) {
-  button.rv-row:hover {
-    background: var(--hov);
-  }
-}
-.rv-row::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 24%;
-  bottom: 24%;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--accent);
-  transform: scaleY(0);
-  transition: transform 0.2s var(--ease-out);
-}
-.rv-row[aria-current='true']::before,
-.rv-row[aria-expanded='true']::before {
-  transform: scaleY(1);
-}
-.rv-row[aria-current='true'] .rv-row-code,
-.rv-row[aria-expanded='true'] .rv-row-code {
-  color: var(--accent-text);
-}
-.rv-row[aria-expanded='true'] {
-  background: var(--hov);
-}
-.rv-row-lead {
-  width: 1.4em;
-  height: 1.4em;
-}
-.rv-row-main {
-  display: grid;
-  min-width: 0;
-}
-.rv-row-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 8px;
-}
-.rv-row-code {
-  font-size: 1.05rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.rv-row-state {
-  font-size: 0.8rem;
-  font-weight: 800;
-}
-.rv-row-sub {
-  color: var(--muted);
-  font-size: 0.88rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rv-row-trail {
-  color: var(--muted);
-  font-size: 0.88rem;
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.rv-row-chev {
-  display: none;
-  width: 1.1em;
-  height: 1.1em;
-  color: var(--muted);
-  transition: transform 0.2s var(--ease-out);
-}
-.rv-row[aria-expanded='true'] .rv-row-chev {
-  transform: rotate(0deg);
-}
-.rv-row[aria-expanded='false'] .rv-row-chev {
-  transform: rotate(-90deg);
-}
-
 /* Detail pane (wide) and inline panel (phone). */
 .rv-pane {
   display: none;
@@ -276,7 +176,7 @@ button.rv-row {
 .rv-inline {
   display: grid;
   gap: 12px;
-  margin: 4px 0 6px;
+  margin: 0 12px 12px;
   padding: 10px 14px 14px;
   background: var(--card2);
   border-radius: var(--r-ctl);
@@ -346,9 +246,6 @@ button.rv-row {
   .rv-pane {
     display: grid;
   }
-  .rv-row-chev {
-    display: none;
-  }
   .rv-inline {
     display: none;
   }
@@ -372,17 +269,10 @@ button.rv-row {
   .rv-split {
     gap: 14px;
   }
-  .rv-row-chev {
-    display: block;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .rv-spin {
     animation: none;
-  }
-  .rv-row::before,
-  .rv-row-chev {
-    transition: none;
   }
 }
 

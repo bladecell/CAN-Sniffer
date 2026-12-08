@@ -14,6 +14,8 @@
   import StatusLine from "$lib/components/listDetail/StatusLine.svelte";
   import StateNote from "$lib/components/listDetail/StateNote.svelte";
   import MasterDetail from "$lib/components/listDetail/MasterDetail.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
+  import type { RowCtl } from "$lib/components/listDetail/masterDetail";
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -161,18 +163,14 @@
       listHint={recordingStore.tripsTruncated ? "Newest 100" : "Newest first"}
       detailLabel="Trip details"
     >
-      {#snippet row(t: TripRow)}
-        <Icon name={t.live ? "circle-solid" : t.sidecar ? "file-doc" : "alert-circle"} size={22} class="rv-row-lead rv-t-{t.live ? 'crit' : t.sidecar ? 'ok' : 'warn'}" />
-        <span class="rv-row-main">
-          <span class="rv-row-title">
-            <span class="rv-row-code">{t.name}</span>
-            <span class="rv-row-state rv-t-{t.live ? 'crit' : t.sidecar ? 'ok' : 'warn'}">
-              {t.live ? "Recording" : t.sidecar ? "Saved" : "No summary"}
-            </span>
-          </span>
-          <span class="rv-row-sub">{t.live ? "Writing to the SD card" : t.sidecar ? "Summary file saved" : "Summary file missing"}</span>
-        </span>
-        <span class="rv-row-trail">{t.live ? "live" : formatBytes(t.size)}</span>
+      {#snippet row(t: TripRow, ctl: RowCtl)}
+        {@const tone = t.live ? "crit" : t.sidecar ? "ok" : "warn"}
+        <ListRow {...ctl} mono title={t.name} sub={t.live ? "Writing to the SD card" : t.sidecar ? "Summary file saved" : "Summary file missing"}>
+          {#snippet tags()}
+            <span class="sb-tag k-{tone}"><Icon name={t.live ? "circle-solid" : t.sidecar ? "file-doc" : "alert-circle"} size={14} />{t.live ? "Recording" : t.sidecar ? "Saved" : "No summary"}</span>
+          {/snippet}
+          {#snippet value()}<span class="sb-val">{t.live ? "live" : formatBytes(t.size)}</span>{/snippet}
+        </ListRow>
       {/snippet}
 
       {#snippet detail(t: TripRow, full: boolean)}
