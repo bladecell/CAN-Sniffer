@@ -393,7 +393,7 @@
     display: flex;
     gap: 8px;
   }
-  .acts .ia {
+  .acts .btn.ia {
     flex: 1 1 0;
     width: auto;
     min-width: 44px;
@@ -401,6 +401,13 @@
     padding: 0;
     justify-content: center;
     background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .acts .btn.ia:hover:not([aria-disabled='true']),
+  .acts .btn.ia:focus-visible {
+    background: var(--hov);
   }
   .nf {
     display: grid;
