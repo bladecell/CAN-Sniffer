@@ -47,6 +47,8 @@
 
   const rows = $derived(listing.kind === "ok" ? buildRows(listing.list) : []);
   const row = $derived(rows.find((r) => r.path === selected));
+  const inUse = $derived(rows.filter((r) => r.active));
+  const others = $derived(rows.filter((r) => !r.active));
   const targets = $derived(newFileTargets(sdCardStore.frame?.mounted, sdCardStore.unavailable));
   const ready = $derived(listing.kind === "ok" && !busy);
   const canOpen = $derived(ready && row !== undefined);
@@ -193,6 +195,41 @@
   }
 </script>
 
+{#snippet fileRow(file: FileRow)}
+      {@const on = selected === file.path}
+      <li class="sb-row" class:sel={on} class:phone>
+        {#if phone}
+          <div class="sb-lay sb-lay-l sb-lay-del" aria-hidden="true">Delete</div>
+          <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Open</div>
+        {/if}
+        <div class="sb-slide" {@attach swipeRow({ left: () => swipeOpen(file), right: () => swipeDelete(file) })}>
+          <button type="button" class="sb-main file" aria-pressed={on} onclick={() => pick(file.path)}>
+            <i class="sb-sw" style:--sw="var(--text)"></i>
+            <span class="sb-nm">
+              <span class="sb-nl"><b class="fname">{file.name}</b></span>
+              <span class="sb-hx">{file.source} · {formatSize(file.size)}</span>
+              {#if file.active || file.readOnly}
+                <span class="tags">
+                  {#if file.active}<span class="inuse">In use</span>{/if}
+                  {#if file.readOnly}<span class="chip"><Icon name="lock" size={14} />Read only</span>{/if}
+                </span>
+              {/if}
+              {#if rowError?.path === file.path}
+                <span class="tel-msg bad" role="alert">{rowError.text}</span>
+              {/if}
+            </span>
+          </button>
+        </div>
+        {#if phone}
+          <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
+          {#if file.canDelete}
+            <button type="button" class="sb-sra sb-sra-l" onclick={() => swipeDelete(file)}>Delete {file.name}</button>
+          {/if}
+          <button type="button" class="sb-sra sb-sra-r" onclick={() => swipeOpen(file)}>Open {file.name}</button>
+        {/if}
+      </li>
+{/snippet}
+
 <SidebarPanel>
   {#snippet header()}
     <h2>Configuration files</h2>
@@ -210,42 +247,18 @@
   {:else if rows.length === 0}
     <div class="sb-empty"><b>No PID files</b></div>
   {:else}
-    <ul class="sb-list" aria-label="Configuration files">
-      {#each rows as file (file.path)}
-        {@const on = selected === file.path}
-        <li class="sb-row" class:sel={on} class:active={file.active} class:phone>
-          {#if phone}
-            <div class="sb-lay sb-lay-l sb-lay-del" aria-hidden="true">Delete</div>
-            <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Open</div>
-          {/if}
-          <div class="sb-slide" {@attach swipeRow({ left: () => swipeOpen(file), right: () => swipeDelete(file) })}>
-            <button type="button" class="sb-main file" aria-pressed={on} onclick={() => pick(file.path)}>
-              <i class="sb-sw" class:off={!file.active} style:--sw={file.active ? "var(--accent)" : "transparent"}></i>
-              <span class="sb-nm">
-                <span class="sb-nl"><b class="fname">{file.name}</b></span>
-                <span class="sb-hx">{file.source} · {formatSize(file.size)}</span>
-                {#if file.active || file.readOnly}
-                  <span class="tags">
-                    {#if file.active}<span class="inuse">In use</span>{/if}
-                    {#if file.readOnly}<span class="chip"><Icon name="lock" size={14} />Read only</span>{/if}
-                  </span>
-                {/if}
-                {#if rowError?.path === file.path}
-                  <span class="tel-msg bad" role="alert">{rowError.text}</span>
-                {/if}
-              </span>
-            </button>
-          </div>
-          {#if phone}
-            <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
-            {#if file.canDelete}
-              <button type="button" class="sb-sra sb-sra-l" onclick={() => swipeDelete(file)}>Delete {file.name}</button>
-            {/if}
-            <button type="button" class="sb-sra sb-sra-r" onclick={() => swipeOpen(file)}>Open {file.name}</button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+    {#each [{ title: "In use", items: inUse }, { title: "Files", items: others }] as group (group.title)}
+      {#if group.items.length > 0}
+        <section class="sb-group" aria-labelledby="fg-{group.title}">
+          <h3 id="fg-{group.title}" class="gh">{group.title}</h3>
+          <ul class="sb-list" aria-label={group.title}>
+            {#each group.items as file (file.path)}
+              {@render fileRow(file)}
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/each}
     {#if listing.list.truncated}
       <p class="tel-note trunc">The list stops at {MAX_PID_FILES} files. Some are not shown.</p>
     {/if}
@@ -370,12 +383,10 @@
     overflow-wrap: anywhere;
     white-space: normal;
   }
-  /* In use: the wide accent swatch. Selected: the shared .sel tint and accent name, with the swatch left as is. */
-  .sb-row.active .sb-sw {
-    width: 12px;
-  }
-  .sb-row.sel:not(.active) .sb-sw {
-    width: 6px;
+  .gh {
+    margin: 0;
+    padding: 4px 6px;
+    font: 800 0.95rem/1.2 var(--font);
   }
   .tags {
     display: flex;
