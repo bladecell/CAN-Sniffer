@@ -173,13 +173,12 @@
   line-height: 1.1;
   overflow-wrap: anywhere;
 }
+/* The open row is the container: the detail sits in it with no second card. */
 .rv-inline {
   display: grid;
   gap: 12px;
-  margin: 0 12px 12px;
-  padding: 10px 14px 14px;
-  background: var(--card2);
-  border-radius: var(--r-ctl);
+  margin: 0;
+  padding: 4px 12px 14px;
 }
 .rv-lede {
   font-size: 1.15rem;
