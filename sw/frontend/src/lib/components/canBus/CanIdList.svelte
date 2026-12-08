@@ -41,7 +41,7 @@
     <input class="in mono" placeholder="Filter, e.g. 7E8" aria-label="Filter IDs" bind:value={text} />
     <div class="seg sm" role="group" aria-label="Show">
       <button type="button" aria-pressed={!ecuOnly} onclick={() => (ecuOnly = false)}>All</button>
-      <button type="button" aria-pressed={ecuOnly} onclick={() => (ecuOnly = true)}>ECU</button>
+      <button type="button" aria-pressed={ecuOnly} onclick={() => (ecuOnly = true)}><Icon name="microchip" size={16} />ECU</button>
     </div>
   </div>
 
