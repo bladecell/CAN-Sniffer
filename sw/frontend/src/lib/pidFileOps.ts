@@ -79,12 +79,6 @@ async function write(api: FileOpsApi, root: NewTarget, name: string, defs: PidDe
   }
 }
 
-/** Replaces an existing file with these PIDs. A built-in or read-only file is refused here too. */
-export function writeDefs(api: FileOpsApi, row: FileRow, defs: PidDefinition[]): Promise<OpResult> {
-  if (!row.canSave || row.root === "defaults") return Promise.resolve({ ok: false, reason: "The file is read only." });
-  return write(api, row.root, row.name, defs);
-}
-
 export const createFile = write;
 
 export async function deleteFile(api: FileOpsApi, row: FileRow): Promise<OpResult> {

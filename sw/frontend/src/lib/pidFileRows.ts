@@ -18,7 +18,6 @@ export const sourceLabel = (root: PidFileRoot): string => LABEL[root];
 export interface FileRow extends PidFile {
   source: string;
   active: boolean;
-  canSave: boolean;
   /** The file in use cannot be deleted; neither can a read-only one. */
   canDelete: boolean;
 }
@@ -28,7 +27,7 @@ export function buildRows(list: PidFileList): FileRow[] {
   return list.files
     .map((file) => {
       const active = file.path === list.activePath;
-      return { ...file, source: LABEL[file.root], active, canSave: !file.readOnly, canDelete: !file.readOnly && !active };
+      return { ...file, source: LABEL[file.root], active, canDelete: !file.readOnly && !active };
     })
     .sort((a, b) => ORDER[a.root] - ORDER[b.root] || a.name.localeCompare(b.name));
 }

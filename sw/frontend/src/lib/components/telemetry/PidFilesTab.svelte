@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { telemetryStore, type PidRow } from "$lib/telemetryStore.svelte";
+  import { telemetryStore } from "$lib/telemetryStore.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
@@ -10,7 +10,7 @@
   import { classifyPidImport, pidImportCounts } from "$lib/pidImport";
   import { MAX_PID_FILES, parsePidFileList, type PidFileList } from "$lib/pidFiles";
   import { buildRows, formatSize, newFileCandidates, newFileTargets, pickDefinitions, validNewName, type FileRow, type NewTarget } from "$lib/pidFileRows";
-  import { activateFile, createFile, deleteFile, readDefs, writeDefs } from "$lib/pidFileOps";
+  import { activateFile, createFile, deleteFile, readDefs } from "$lib/pidFileOps";
   import Dialog from "$lib/components/Dialog.svelte";
   import Sheet from "$lib/components/Sheet.svelte";
   import Icon from "$lib/Icon.svelte";
@@ -32,7 +32,7 @@
   let busy = $state(false);
   /** The last failed action on a file, shown on its row. */
   let rowError = $state<{ path: string; text: string } | null>(null);
-  let confirm = $state<"overwrite" | "delete" | null>(null);
+  let confirm = $state<"delete" | null>(null);
   let newOpen = $state(false);
   let newName = $state("");
   let newError = $state("");
@@ -47,12 +47,10 @@
 
   const rows = $derived(listing.kind === "ok" ? buildRows(listing.list) : []);
   const row = $derived(rows.find((r) => r.path === selected));
-  const pidCount = $derived(telemetryStore.local_piddef.filter((r) => r.loaded && r.selected).length);
   const targets = $derived(newFileTargets(sdCardStore.frame?.mounted, sdCardStore.unavailable));
   const ready = $derived(listing.kind === "ok" && !busy);
   const canOpen = $derived(ready && row !== undefined);
   const canActivate = $derived(ready && row !== undefined && !row.active);
-  const canSave = $derived(ready && row !== undefined && row.canSave && pidCount > 0);
   const canDelete = $derived(ready && row !== undefined && row.canDelete);
   const canNew = $derived(ready && newFileCandidates(telemetryStore.local_piddef).defs.length > 0);
   const newChosen = $derived(pickDefinitions(newDefs, newPicked));
@@ -88,11 +86,6 @@
   function pick(path: string) {
     selected = selected === path ? null : path;
     rowError = null;
-  }
-
-  /** The PIDs ticked on the PIDs tab, as the file holds them. */
-  function selectedDefinitions(): PidDefinition[] {
-    return telemetryStore.local_piddef.filter((r: PidRow) => r.loaded && r.selected).map((r) => normalizePidDefinition(r.def));
   }
 
   /** Open file: reads the file and lists its PIDs in a sheet. Nothing is added until the user imports them. */
@@ -135,19 +128,6 @@
     if (outcome.kind !== "failed") await vehicleStore.refreshDefinitions().catch(() => false);
     await load();
     busy = false;
-  }
-
-  async function saveSelected() {
-    confirm = null;
-    if (!row || !canSave) return;
-    const target = row;
-    const count = pidCount;
-    busy = true;
-    const result = await writeDefs(firmwareApi, target, selectedDefinitions());
-    busy = false;
-    if (result.ok) alertStore.add(`Saved ${plural(count, "PID")} to ${target.name}`, "success");
-    else alertStore.add(`Could not save ${target.name}: ${result.reason}`, "error");
-    await load();
   }
 
   function closeNew() {
@@ -272,23 +252,31 @@
   {/if}
 
   {#snippet footer()}
-    <button type="button" class="btn ft" class:pri={phone} aria-disabled={!canActivate} onclick={makeActive}>Make active</button>
-    {#if !phone}
-      <button type="button" class="btn pri ft" aria-disabled={!canOpen} onclick={() => openFile()}>Open file</button>
-    {/if}
-    <button type="button" class="btn ft" aria-disabled={!canSave} onclick={() => canSave && (confirm = "overwrite")}>Save selected PIDs</button>
-    <button type="button" class="btn ft" aria-disabled={!canNew} onclick={openNew}>New file</button>
-    {#if !phone}
-      <button
-        type="button"
-        class="btn danger ft"
-        aria-disabled={!canDelete}
-        title={row?.active ? "The file is in use" : undefined}
-        onclick={() => canDelete && (confirm = "delete")}
-      >
-        Delete file
+    <div class="acts">
+      <button type="button" class="btn icon ia" aria-label="Make active" title="Make active" aria-disabled={!canActivate} onclick={makeActive}>
+        <Icon name="circle-check" size={22} />
       </button>
-    {/if}
+      {#if !phone}
+        <button type="button" class="btn icon ia" aria-label="Open file" title="Open file" aria-disabled={!canOpen} onclick={() => openFile()}>
+          <Icon name="import" size={22} />
+        </button>
+      {/if}
+      <button type="button" class="btn icon ia" aria-label="New file" title="New file" aria-disabled={!canNew} onclick={openNew}>
+        <Icon name="plus" size={22} />
+      </button>
+      {#if !phone}
+        <button
+          type="button"
+          class="btn icon danger ia"
+          aria-label="Delete file"
+          title={row?.active ? "The file is in use" : "Delete file"}
+          aria-disabled={!canDelete}
+          onclick={() => canDelete && (confirm = "delete")}
+        >
+          <Icon name="trash" size={22} />
+        </button>
+      {/if}
+    </div>
   {/snippet}
 </SidebarPanel>
 
@@ -301,16 +289,6 @@
   onConfirm={removeSelected}
   onCancel={() => (confirm = null)}
 />
-<Dialog
-  open={confirm === "overwrite"}
-  title="Overwrite {row?.name ?? 'this file'}?"
-  message="The file will hold the {plural(pidCount, 'PID')} selected on the PIDs tab. What it holds now is replaced."
-  confirmLabel="Overwrite file"
-  danger
-  onConfirm={saveSelected}
-  onCancel={() => (confirm = null)}
-/>
-
 {#if preview}
   <PidFileImportSheet
     open={importOpen}
@@ -410,8 +388,18 @@
   .trunc {
     padding: 8px 6px 0;
   }
-  .ft:last-child:nth-child(odd) {
+  .acts {
     grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+  }
+  .acts .ia {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
   }
   .nf {
     display: grid;
