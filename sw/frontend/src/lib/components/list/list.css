@@ -21,9 +21,6 @@
 button.lg-head {
   cursor: pointer;
 }
-button.lg-head:focus-visible {
-  background: var(--hov);
-}
 .lg-ic {
   display: inline-grid;
 }
@@ -40,6 +37,7 @@ button.lg-head:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-radius: var(--r-sm);
+  background: var(--hov);
 }
 .lg-chev {
   display: inline-grid;
@@ -129,10 +127,6 @@ button.lg-head:focus-visible {
 }
 .sb-row.sel .sb-sw {
   width: 12px;
-}
-/* Unselected: an outline in --muted (about 10:1 on the light and dark sidebar), so the state does not rely on a hairline. */
-.sb-sw.off {
-  box-shadow: inset 0 0 0 2px var(--muted);
 }
 .sb-nm {
   display: grid;
@@ -325,7 +319,7 @@ button.lg-head:focus-visible {
 div.sb-main {
   cursor: default;
 }
-.sb-row.off {
+.sb-row.off .sb-main {
   opacity: 0.55;
 }
 .sb-nl b.wrap {
