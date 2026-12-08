@@ -41,7 +41,7 @@ No card, or a card that is unreadable, never stops the boot: the SD step succeed
 ## Flash storage: /defaults and /userdata
 Two LittleFS partitions beside `www` (`partitions.csv`, `ota.md`), mounted by the `FLASH_FILESYSTEM` startup step and never unmounted (retained, `decisions.md` 2026-12-04).
 - `/defaults` (`defaults`, 1 MB, read-only): built by CMake from `sw/firmware/default_storage/` (`dtcs.bin`, `pid_def.json`, `obd2_standard.json` placeholder) and rewritten by every full flash. Not writable at runtime.
-- `/userdata` (`userdata`, 1 MB, read-write): PID JSON copies made by save-as (`api.md`, `POST /pid_def/save`). Formatted on its first mount (an erased partition); the build never flashes it, so normal flashes keep it. A failed mount disables only that feature.
+- `/userdata` (`userdata`, 1 MB, read-write): PID JSON files, made by save-as (`api.md`, `POST /pid_def/save`) or by `PUT /pid_files/userdata/<name>`; at most 32, read and delete through `/pid_files/…` (the active file cannot be deleted). Formatted on its first mount (an erased partition); the build never flashes it, so normal flashes keep it. A failed mount disables only that feature.
 - A failed `/defaults` mount leaves the core PIDs and no DTC text from flash; the rest runs.
 
 ## DTC description database

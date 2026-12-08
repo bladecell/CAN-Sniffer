@@ -47,6 +47,7 @@
 #include "json_budget.hpp"
 #include "middleware.hpp"
 #include "obd2_patch.hpp"
+#include "pid_file_store.hpp"
 #include "obd2.hpp"
 #include "recorder_http.hpp"
 #include "sd_card.hpp"
@@ -977,6 +978,110 @@ esp_err_t g_recorder_trips_handler(httpd_req_t* req, void* arg)
 esp_err_t g_pid_files_handler(httpd_req_t* req, void* arg)
 {
     return send_json_response(req, m_pid_files_get());
+}
+
+// "<root>/<name>" from /api/v1/pid_files/<root>/<name>, copied raw (no decoding: pid_file_store::parseRest refuses '%').
+// False: empty, too long or carrying a query.
+static bool pid_file_rest(const httpd_req_t* req, char* out, size_t cap)
+{
+    static const char prefix[] = "/api/v1/pid_files/";
+    if (req == nullptr || strncmp(req->uri, prefix, sizeof(prefix) - 1) != 0)
+    {
+        return false;
+    }
+    const char*  rest = req->uri + sizeof(prefix) - 1;
+    const size_t len  = strlen(rest);
+    if (len == 0 || len >= cap || strchr(rest, '?') != nullptr)
+    {
+        return false;
+    }
+    memcpy(out, rest, len + 1);
+    return true;
+}
+
+static esp_err_t send_pid_file_problem(httpd_req_t* req, pid_file_store::Status s)
+{
+    const pid_file_store::Problem p = pid_file_store::describe(s);
+    return AsyncWebServer::sendError(req, p.http, p.reason, p.code);
+}
+
+esp_err_t g_pid_file_read_handler(httpd_req_t* req, void* arg)
+{
+    char                rest[96];
+    pid_file_store::Ref ref;
+    if (!pid_file_rest(req, rest, sizeof(rest)) || !pid_file_store::parseRest(rest, ref))
+    {
+        return send_pid_file_problem(req, pid_file_store::Status::BadName);
+    }
+    FILE*             fd   = nullptr;
+    size_t            size = 0;
+    const auto        st   = pid_file_store::openRead(pid_file_store::Dirs{}, ref, fd, size);
+    if (st != pid_file_store::Status::Ok)
+    {
+        return send_pid_file_problem(req, st);
+    }
+    if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
+        httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK)
+    {
+        (void)fclose(fd);
+        return send_pid_file_problem(req, pid_file_store::Status::IoError);
+    }
+    char   chunk[1024];
+    size_t sent = 0;
+    while (sent < size)
+    {
+        const size_t got = fread(chunk, 1, sizeof(chunk), fd);
+        if (got == 0)
+        {
+            break;
+        }
+        if (httpd_resp_send_chunk(req, chunk, got) != ESP_OK)
+        {
+            (void)fclose(fd);
+            return ESP_FAIL;
+        }
+        sent += got;
+    }
+    const bool complete = sent == size && ferror(fd) == 0;
+    (void)fclose(fd);
+    if (!complete && sent == 0)
+    {
+        return send_pid_file_problem(req, pid_file_store::Status::IoError);
+    }
+    // A short read after bytes went out cannot be answered with an error body: close the connection.
+    return httpd_resp_send_chunk(req, nullptr, 0) == ESP_OK && complete ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t put_pid_file_handler(httpd_req_t* req, void* arg)
+{
+    char                rest[96];
+    pid_file_store::Ref ref;
+    if (!pid_file_rest(req, rest, sizeof(rest)) || !pid_file_store::parseRest(rest, ref))
+    {
+        return send_pid_file_problem(req, pid_file_store::Status::BadName);
+    }
+    if (ref.defaults)
+    {
+        return send_pid_file_problem(req, pid_file_store::Status::ReadOnly);
+    }
+    cJSON* root = get_validated_json_payload(req, pid_file_store::kBodyMax, PID_DEF_PUT_RECEIVE_DEADLINE_US);
+    if (root == nullptr)
+    {
+        return ESP_OK;  // the helper already answered
+    }
+    MiddlewareJsonResult resp = m_pid_file_put(rest, root);
+    cJSON_Delete(root);
+    return send_json_response(req, resp);
+}
+
+esp_err_t d_pid_file_handler(httpd_req_t* req, void* arg)
+{
+    char rest[96];
+    if (!pid_file_rest(req, rest, sizeof(rest)))
+    {
+        return send_pid_file_problem(req, pid_file_store::Status::BadName);
+    }
+    return send_json_response(req, m_pid_file_delete(rest));
 }
 
 esp_err_t g_vin_index_handler(httpd_req_t* req, void* arg)
