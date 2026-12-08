@@ -26,6 +26,15 @@ export function ecuRequestId(id: number, ext: boolean): number | null {
   return 0x18da00f1 | ((id & 0xff) << 8);
 }
 
+/** True for an id that follows the OBD response pattern (an ECU answering). */
+export const isEcuId = (id: number, ext: boolean): boolean => ecuRequestId(id, ext) !== null;
+
+/** Sub line of an id row: the request an ECU answers, else the name, else the id kind. */
+export function idSub(id: number, ext: boolean, name: string): string {
+  const request = ecuRequestId(id, ext);
+  return request !== null ? `request ${formatId(request, ext)}` : name || (ext ? "extended" : "standard");
+}
+
 export function hexBytes(data: ArrayLike<number>): string {
   let out = "";
   for (let i = 0; i < data.length; i++) out += (i ? " " : "") + data[i].toString(16).toUpperCase().padStart(2, "0");
