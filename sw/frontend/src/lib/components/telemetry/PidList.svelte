@@ -9,7 +9,7 @@
   import { slide } from "svelte/transition";
   import { accordion } from "$lib/components/accordion";
   import { swipeRow } from "./swipeRow";
-  import PidCard from "./PidCard.svelte";
+  import ListRow from "$lib/components/list/ListRow.svelte";
   import SidebarHint from "./SidebarHint.svelte";
   import SidebarPanel from "./SidebarPanel.svelte";
   import { SIDEBAR_HINTS } from "./sidebarHints";
@@ -114,13 +114,13 @@
     {#each items as row (row)}
       {@const index = telemetryStore.local_piddef.indexOf(row)}
       {@const hex = pidHex(parseInt(row.pid, 16), row.mode)}
-      <PidCard
+      <ListRow
         selected={row.selected}
         color={pidColor(row)}
-        name={row.name}
-        {hex}
+        title={row.name}
+        sub={hex}
         {phone}
-        onToggle={() => pressPid(row)}
+        onpress={() => pressPid(row)}
         swipe={replay || row.builtin ? undefined : swipeRow({ left: () => onEdit(index), right: () => removeOne(row) })}
       >
         {#snippet behind()}
@@ -152,14 +152,14 @@
             </span>
           {/if}
         {/snippet}
-        {#snippet after()}
+        {#snippet kbd()}
           {#if phone && !replay && !row.builtin}
             <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
             <button type="button" class="sb-sra sb-sra-l" onclick={() => removeOne(row)}>Delete {row.name}</button>
             <button type="button" class="sb-sra sb-sra-r" onclick={() => onEdit(index)}>Edit {row.name}</button>
           {/if}
         {/snippet}
-      </PidCard>
+      </ListRow>
     {/each}
   </ul>
 {/snippet}

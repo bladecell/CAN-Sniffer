@@ -4,12 +4,10 @@ import { readFileSync } from "node:fs";
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 const classes = ["sb-row", "sb-slide", "sb-main", "sb-sw", "sb-nm", "sb-nl", "sb-hx"];
 
-test("ListRow and PidCard render the same row classes", () => {
+test("ListRow renders the row classes", () => {
   const row = read("./ListRow.svelte") + read("./listRow.ts");
-  const card = read("../telemetry/PidCard.svelte");
   for (const c of classes) {
     expect(row).toContain(c);
-    expect(card).toContain(c);
   }
 });
 

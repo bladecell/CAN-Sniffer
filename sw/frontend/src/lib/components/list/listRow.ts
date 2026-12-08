@@ -5,11 +5,12 @@ interface RowState {
   compact?: boolean;
   dim?: boolean;
   phone?: boolean;
+  open?: boolean;
 }
 
 /** Class list for a list row (rules in list.css). */
-export const rowClass = ({ selected, compact = false, dim = false, phone = false }: RowState): string =>
-  ["sb-row", selected && "sel", compact && "compact", dim && "off", phone && "phone"].filter(Boolean).join(" ");
+export const rowClass = ({ selected, compact = false, dim = false, phone = false, open = false }: RowState): string =>
+  ["sb-row", selected && "sel", compact && "compact", dim && "off", phone && "phone", open && "open"].filter(Boolean).join(" ");
 
 const toneColor: Record<RowTone, string> = { accent: "var(--accent)", ok: "var(--ok)", warn: "var(--warn)", crit: "var(--crit)" };
 

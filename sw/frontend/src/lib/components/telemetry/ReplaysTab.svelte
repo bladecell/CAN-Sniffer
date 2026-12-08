@@ -55,7 +55,7 @@
   {:else}
     <ListGroup title="Recorded trips" bare>
       {#each rows as t (t.key)}
-        <ListRow mono title={t.name} sub={t.sidecar ? "Summary saved" : "No summary file"} selected={open === t.name} disabled={tripViewer.loading} onpress={() => onPick(t.name)}>
+        <ListRow mono title={t.name} sub={t.sidecar ? "Summary saved" : "No summary file"} selected={open === t.name} disabled={tripViewer.loading} dim={tripViewer.loading} onpress={() => onPick(t.name)}>
           {#snippet value()}<span class="sb-val num">{formatBytes(t.size)}</span>{/snippet}
         </ListRow>
       {/each}

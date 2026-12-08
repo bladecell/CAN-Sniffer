@@ -45,9 +45,12 @@
     behind?: Snippet;
     /** Keyboard buttons for the swipe actions. */
     kbd?: Snippet;
+    /** A panel under the row. With `open` the row and the panel read as one card. */
+    body?: Snippet;
+    open?: boolean;
   }
 
-  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", color, compact = false, disabled = false, dim = false, ondblclick, phone = false, onpress, swipe, tags, note, value, actions, behind, kbd }: Props = $props();
+  let { title, sub = "", mono = false, wrap = false, selected = false, tone = "accent", color, compact = false, disabled = false, dim = false, ondblclick, phone = false, onpress, open = false, body, swipe, tags, note, value, actions, behind, kbd }: Props = $props();
 
   const noSwipe: Attachment<HTMLElement> = () => {};
 </script>
@@ -65,7 +68,7 @@
   {@render value?.()}
 {/snippet}
 
-<li class={rowClass({ selected, compact, dim: dim || disabled, phone })}>
+<li class={rowClass({ selected, compact, dim, phone, open })}>
   {@render behind?.()}
   <div class="sb-slide" {@attach swipe ?? noSwipe}>
     {#if onpress}
@@ -78,4 +81,5 @@
     {@render actions?.()}
   </div>
   {@render kbd?.()}
+  {#if body}<div class="pc-after">{@render body()}</div>{/if}
 </li>
