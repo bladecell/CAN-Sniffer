@@ -241,6 +241,8 @@ export class VehicleStore {
     dtc = $state<DtcData>(emptyDtcData());
     totalDTCs = $state(0);
     private dtcLatest = createLatest();
+    /** Descriptions already fetched; the DTC file is static, so each code is asked for once per page load. */
+    private descCache = new Map<string, string>();
 
     getDTC = singleFlight(() => this.once("dtc", () => this.readDtc(), true, Boolean));
 
@@ -252,7 +254,8 @@ export class VehicleStore {
             const groups = parseDtcGroups(await parseJsonResponse<unknown>(response));
             if (!isCurrent()) return false;
 
-            const codesArray = Array.from(new Set(groups.flatMap((g) => g.dtc)));
+            const allCodes = Array.from(new Set(groups.flatMap((g) => g.dtc)));
+            const codesArray = allCodes.filter((c) => !this.descCache.has(c));
             const descriptions: Record<string, string> = {};
             // GET /dtc/descriptions takes at most 30 codes.
             const CHUNK_SIZE = 30;
@@ -262,7 +265,8 @@ export class VehicleStore {
 
                 try {
                     const descResponse = await firmwareApi.dtcDescriptions(codeChunk);
-                    Object.assign(descriptions, parseDtcDescriptions(await parseJsonResponse<unknown>(descResponse)));
+                    const parsed = parseDtcDescriptions(await parseJsonResponse<unknown>(descResponse));
+                    for (const [code, text] of Object.entries(parsed)) this.descCache.set(code, text);
                 } catch (chunkErr) {
                     // If one chunk fails, log it but don't break the whole app
                     console.error(`Failed to fetch descriptions for chunk ${codeChunk.join(",")}:`, chunkErr);
@@ -270,6 +274,10 @@ export class VehicleStore {
                 if (!isCurrent()) return false;
             }
 
+            for (const c of allCodes) {
+                const text = this.descCache.get(c);
+                if (text !== undefined) descriptions[c] = text;
+            }
             // The response may omit an empty mode; building from scratch cannot leave stale codes.
             this.dtc = buildDtcData(groups, descriptions);
             this.totalDTCs =
