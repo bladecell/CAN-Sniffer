@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bitStats, changedMasks, byIdRows, CanModel, changedMask, logRows, MAX_IDS, TABLE_ROWS } from "./canModel";
+import { bitStats, changedMasks, byIdRows, CanModel, changedMask, idActive, logRows, MAX_IDS, TABLE_ROWS } from "./canModel";
 import { compileRules, type Rule } from "./canRules";
 import { ecuRequestId, isObdId } from "./canIds";
 import type { RawBatch, RawRecord } from "../wsFrames";
@@ -208,5 +208,44 @@ describe("recent frames", () => {
     const newestFirst = [{ data: new Uint8Array([1, 3]) }, { data: new Uint8Array([1, 2]) }, { data: new Uint8Array([0, 2]) }];
     expect(changedMasks(newestFirst)).toEqual([0b10, 0b1, 0]);
     expect(changedMasks([])).toEqual([]);
+  });
+});
+
+describe("active and silent", () => {
+  // One frame of id `id` at client time `ms`.
+  const at = (m: CanModel, id: number, ms: number) => m.ingest(batch([rec(id, [0])]), ms);
+
+  test("a sporadic id (0x714) stays active between its uneven frames", () => {
+    const m = new CanModel();
+    for (const ms of [0, 5_000, 65_000, 70_000]) at(m, 0x714, ms);
+    const e = m.ids.get(0x714)!;
+    // The last gap is 5 s, but it has been quiet for 60 s before: 50 s of quiet is still normal for it.
+    expect(idActive(e, 120_000)).toBe(true);
+    at(m, 0x714, 130_000);
+    expect(idActive(m.ids.get(0x714)!, 131_000)).toBe(true);
+  });
+
+  test("a periodic id goes silent 3 s after its last frame, no later", () => {
+    const m = new CanModel();
+    for (let ms = 0; ms <= 2_000; ms += 100) at(m, 0x100, ms);
+    const e = m.ids.get(0x100)!;
+    expect(idActive(e, 2_000 + 2_999)).toBe(true);
+    expect(idActive(e, 2_000 + 3_000)).toBe(false);
+  });
+
+  test("an outage is forgotten after a few frames, so a periodic id does not lag going silent", () => {
+    const m = new CanModel();
+    at(m, 0x100, 0);
+    for (let ms = 60_000; ms <= 61_000; ms += 100) at(m, 0x100, ms);
+    expect(idActive(m.ids.get(0x100)!, 61_000 + 3_000)).toBe(false);
+  });
+
+  test("a long silence counts at most 60 s, so a stopped sporadic id goes silent", () => {
+    const m = new CanModel();
+    at(m, 0x200, 0);
+    at(m, 0x200, 600_000);
+    const e = m.ids.get(0x200)!;
+    expect(idActive(e, 600_000 + 149_999)).toBe(true);
+    expect(idActive(e, 600_000 + 150_000)).toBe(false);
   });
 });

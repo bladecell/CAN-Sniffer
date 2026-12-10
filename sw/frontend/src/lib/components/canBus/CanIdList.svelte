@@ -4,8 +4,8 @@
   import StateNote from "$lib/components/listDetail/StateNote.svelte";
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import type { IdRow } from "$lib/canBus/canBusStore.svelte";
-  import { activeLimitMs } from "$lib/canBus/canModel";
-  import { formatId, idColorIndex, idSub, isEcuId } from "$lib/canBus/canIds";
+  import { idActive } from "$lib/canBus/canModel";
+  import { displayId, idColorIndex, idMatches, idSub, isEcuId } from "$lib/canBus/canIds";
   import { hzText } from "$lib/canBus/canFormat";
 
   interface Props {
@@ -20,9 +20,8 @@
 
   let text = $state("");
   let ecuOnly = $state(false);
-  const needle = $derived(text.replace(/\s/g, "").toUpperCase());
-  const shown = $derived(ids.filter((r) => (!needle || formatId(r.id, r.ext).includes(needle)) && (!ecuOnly || isEcuId(r.id, r.ext))));
-  const isActive = (r: IdRow) => now - r.seenMs < activeLimitMs(r.gapMs);
+  const shown = $derived(ids.filter((r) => idMatches(r.id, r.ext, text) && (!ecuOnly || isEcuId(r.id, r.ext))));
+  const isActive = (r: IdRow) => idActive(r, now);
   const active = $derived(shown.filter(isActive));
   const silent = $derived(shown.filter((r) => !isActive(r)));
   const silentTotal = $derived(ids.filter((r) => !isActive(r)).length);
@@ -74,7 +73,7 @@
     compact
     mono
     dim={quiet}
-    title={formatId(r.id, r.ext)}
+    title={displayId(r.id, r.ext)}
     sub={idSub(r.id, r.ext, r.name)}
     color="var(--c{idColorIndex(r.key)})"
     selected={selected === r.key}

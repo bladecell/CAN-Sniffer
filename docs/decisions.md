@@ -429,3 +429,7 @@ Decided by the user. The Telemetry SD and Settings tabs became one tab, Configur
 - **Choice:** the DTC description file gets a 128-byte header record (`#DTC`, version 1, record size, count; `sd-card.md`). Headerless files are rejected, with no backward compatibility. There is no CRC. The record cap is 16384.
 - **Fallback:** an invalid override is skipped silently for lookups, and the built-in copy answers. The new `GET /api/v1/dtc/db` reports the reason.
 - **Access:** `GET /api/v1/dtc/db` is gated, because `?path=` probes any file on the card or flash, like the SD listings. `GET /dtc/descriptions` stays open.
+
+## 2026-12-10: ID list active/silent hysteresis and 0x ids (LIST.4f)
+- **Rule:** an ID is active while its quiet time is under 2.5 x the longest of its last 5 gaps (at least 3 s, the gap capped at 60 s, so at most 150 s). A sporadic ID such as 0x714 stays active through its usual quiet, and a periodic ID forgets an outage after 5 frames. Before, only the last gap counted, so an uneven sender flipped on every frame.
+- **0x:** the ID list rows, the ECU request sub line and the ID details header show `0x7E8`. The filter takes `7E8` or `0x7E8`. The frame table and the rule form (which fills the ID input) keep the bare hex.
