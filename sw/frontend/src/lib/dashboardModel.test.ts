@@ -84,7 +84,8 @@ describe("parseDashboards", () => {
     const d = parseDashboards(JSON.stringify(doc(many)));
     expect(d!.dashboards[0].sections[0].cards.length).toBe(CAPS.cardsPerSection);
     const dashboards = Array.from({ length: 10 }, (_, i) => ({ id: `d${i}`, name: "n", sections: Array.from({ length: 14 }, (_, j) => ({ id: `s${i}${j}`, cards: Array.from({ length: 24 }, (_, k) => card({ id: `c${i}${j}${k}` })) })) }));
-    const big = parseDashboards(JSON.stringify({ version: 1, updatedAt: 1, dashboards }));
+    // An object, not text: the text form of 3360 cards is over the 64 KiB document limit.
+    const big = parseDashboards({ version: 1, updatedAt: 1, dashboards });
     expect(big!.dashboards.length).toBe(CAPS.dashboards);
     expect(big!.dashboards[0].sections.length).toBe(CAPS.sectionsPerDashboard);
     const total = big!.dashboards.flatMap((d) => d.sections).reduce((n, s) => n + s.cards.length, 0);

@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "settings_validation.hpp"
+#include "dashboards_store.hpp"
 #include "power_settings_storage.hpp"
 #include "utilities.h"
 #include "wifi.hpp"
@@ -124,12 +125,13 @@ bool anyValue(int64_t)
 
 // N is the read buffer size; the validators cap the length below it, so a string we wrote always fits.
 template <size_t N>
-void readStr(NvsRead& r, const char* key, std::string& dst, const std::string& fallback, bool (*valid)(std::string_view))
+void readStr(NvsRead& r, const char* key, std::string& dst, const std::string& fallback, bool (*valid)(std::string_view),
+             bool optional = false)
 {
     char      buf[N];
     size_t    len = N;
     esp_err_t e   = nvs_get_str(r.h, key, buf, &len);
-    if (!r.accept(e, key, false))
+    if (!r.accept(e, key, optional))
     {
         if (r.bad)
         {
@@ -196,6 +198,10 @@ const char* Settings::checkSupervisorConfig(const SUPERVISOR::Config& c)
     {
         return "dtc_desc_path must be an /sdcard/, /defaults/ or /userdata/ path of at most 255 bytes";
     }
+    if (!dashboards_store::settingValid(c.dashboards_path))
+    {
+        return "dashboards_path must be /userdata/ui/dashboards.json or an /sdcard/ .json path of at most 255 bytes";
+    }
     return power_settings::check(c.power);
 }
 
@@ -235,6 +241,7 @@ SUPERVISOR::Config Settings::defaultSupervisorConfig()
     SUPERVISOR::Config config;
     config.pid_def_path  = PID_DEF_DB_PATH;
     config.dtc_desc_path = DTC_DESC_DB_PATH;
+    config.dashboards_path = storage_paths::kDefaultDashboards;
     return config;
 }
 
@@ -435,6 +442,7 @@ esp_err_t Settings::setSupervisorConfig(const SUPERVISOR::Config& config)
 
     ESP_GOTO_ON_ERROR(nvs_set_str(handle, "pid_def_path", config.pid_def_path.c_str()), out, TAG, "pid_def_path");
     ESP_GOTO_ON_ERROR(nvs_set_str(handle, "dtc_desc_path", config.dtc_desc_path.c_str()), out, TAG, "dtc_desc_path");
+    ESP_GOTO_ON_ERROR(nvs_set_str(handle, "dash_path", config.dashboards_path.c_str()), out, TAG, "dash_path");
     ESP_GOTO_ON_ERROR(power_settings::write(config.power,
         [&](const char* key, uint32_t value) { return nvs_set_u32(handle, key, value); },
         [&](const char* key, uint8_t value) { return nvs_set_u8(handle, key, value); }), out, TAG, "power settings");
@@ -477,6 +485,9 @@ esp_err_t Settings::getSupervisorConfig(SUPERVISOR::Config& config)
     const SUPERVISOR::Config def = defaultSupervisorConfig();
     readStr<sv::kPathBuf>(r, "pid_def_path", config.pid_def_path, def.pid_def_path, sv::sdPathValid);
     readStr<sv::kPathBuf>(r, "dtc_desc_path", config.dtc_desc_path, def.dtc_desc_path, sv::sdPathValid);
+    // Added with DASH-FLASH.1: older NVS has no key, which keeps the flash default.
+    config.dashboards_path = def.dashboards_path;
+    readStr<sv::kPathBuf>(r, "dash_path", config.dashboards_path, def.dashboards_path, dashboards_store::settingValid, true);
     const esp_err_t powerError = power_settings::read(config.power,
         [&](const char* key, uint32_t& value) { return nvs_get_u32(r.h, key, &value); },
         [&](const char* key, uint8_t& value) { return nvs_get_u8(r.h, key, &value); });

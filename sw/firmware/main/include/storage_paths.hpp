@@ -18,6 +18,8 @@ constexpr const char* kUserdata = "/userdata";
 
 constexpr const char* kDefaultPidDef = "/defaults/pid_def.json";
 constexpr const char* kDefaultDtcs   = "/defaults/dtcs.bin";
+// Dashboards layout document (DASH-FLASH.1). /userdata/ui is a subfolder, so the flat PID file listing never sees it.
+constexpr const char* kDefaultDashboards = "/userdata/ui/dashboards.json";
 
 // Longest file stem of a save-as copy; "/userdata/" + stem + ".json" stays far below the 255 byte path limit.
 constexpr size_t kStemMax = 64;

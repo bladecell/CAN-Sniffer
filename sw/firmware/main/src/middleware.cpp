@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "cJSON.h"
+#include "dashboards_store.hpp"
 #include "dtc_db.hpp"
 #include "fixed_text.hpp"
 #include "power_settings_json.hpp"
@@ -1827,6 +1828,65 @@ MiddlewareJsonResult m_pid_file_put(const char* rest, const cJSON* array)
     return json_result(root, response_rules::putStatus(st == pid_file_store::Status::Created));
 }
 
+static MiddlewareJsonResult dashboards_problem(dashboards_store::Status s)
+{
+    const dashboards_store::Problem p = dashboards_store::describe(s);
+    return json_result(json_error_body(p.reason, p.code), p.http);
+}
+
+// PUT /dashboards: `body` is the raw request body (len bytes, already capped and budget-checked). Stored as received at
+// dashboards_path; an SD target holds the SD lease for the whole write.
+MiddlewareJsonResult m_dashboards_put(const char* body, size_t len)
+{
+    // Shared with GET /dashboards: a read's recover() must never run between this write's two renames.
+    SingleFlight::Guard slot(dashboards_store::flight());
+    if (!slot.held())
+    {
+        return dashboards_problem(dashboards_store::Status::Busy);
+    }
+    FixedText<256> path = SUPERVISOR::getInstance().get_dashboards_path();
+    if (!dashboards_store::settingValid(path.c_str()))
+    {
+        path.set(storage_paths::kDefaultDashboards);
+    }
+    std::optional<SDCard::Operation> lease;
+    size_t                           freeBytes = SIZE_MAX;
+    if (storage_paths::usesSdCard(path.c_str()))
+    {
+        lease.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true));
+        if (!*lease)
+        {
+            const esp_err_t err = lease->status();
+            return json_result(json_error_body(err == ESP_ERR_TIMEOUT ? "SD card busy" : "SD card not available", "SD_UNAVAILABLE"), 503);
+        }
+    }
+    else
+    {
+        size_t total = 0;
+        size_t used  = 0;
+        if (esp_littlefs_info("userdata", &total, &used) != ESP_OK || used > total)
+        {
+            return dashboards_problem(dashboards_store::Status::IoError);
+        }
+        freeBytes = total - used;
+    }
+    const auto st = dashboards_store::put(slot, path.c_str(), body, len, freeBytes);
+    lease.reset();
+    if (st != dashboards_store::Status::Ok && st != dashboards_store::Status::Created)
+    {
+        return dashboards_problem(st);
+    }
+    cJSON* root = cJSON_CreateObject();
+    if (root == nullptr || cJSON_AddStringToObject(root, "status", "success") == nullptr ||
+        cJSON_AddStringToObject(root, "path", path.c_str()) == nullptr ||
+        cJSON_AddBoolToObject(root, "created", st == dashboards_store::Status::Created) == nullptr)
+    {
+        cJSON_Delete(root);
+        return json_result(nullptr, 500);
+    }
+    return json_result(root, response_rules::putStatus(st == dashboards_store::Status::Created));
+}
+
 // DELETE /pid_files/userdata/<name>: 204. The active pid_def_path file is refused with 409 ACTIVE_FILE.
 MiddlewareJsonResult m_pid_file_delete(const char* rest)
 {
@@ -2062,6 +2122,7 @@ MiddlewareJsonResult m_settings_get()
         cJSON* sup_settings = cJSON_CreateObject();
         cJSON_AddStringToObject(sup_settings, "pid_def_path", supervisor_cfg.pid_def_path.c_str());
         cJSON_AddStringToObject(sup_settings, "dtc_desc_path", supervisor_cfg.dtc_desc_path.c_str());
+        cJSON_AddStringToObject(sup_settings, "dashboards_path", supervisor_cfg.dashboards_path.c_str());
         if (power_settings::append(sup_settings, supervisor_cfg.power))
         {
             cJSON_AddItemToObject(root, "system", sup_settings);
@@ -2205,6 +2266,7 @@ static SettingsFields apply_system_settings(cJSON* s, SUPERVISOR::Config& c)
     SettingsFields f(s);
     f.str("pid_def_path", c.pid_def_path);
     f.str("dtc_desc_path", c.dtc_desc_path);
+    f.str("dashboards_path", c.dashboards_path);
     const auto power = power_settings::patch(s, c.power);
     f.n += power.count;
     if (power.error != nullptr)
@@ -2288,6 +2350,7 @@ static settings_patch::Outcome patch_one_section(const char* name, cJSON* fields
                 SUPERVISOR::Config stored;
                 if (Settings::getInstance().getSupervisorConfig(stored) == ESP_OK)
                 {
+                    SUPERVISOR::getInstance().set_dashboards_path(stored.dashboards_path);
                     const esp_err_t applied = SUPERVISOR::getInstance().apply_power_policy(stored.power);
                     if (applied != ESP_OK)
                     {

@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
 
 #include "api_routes.hpp"
@@ -47,6 +49,7 @@
 #include "json_budget.hpp"
 #include "middleware.hpp"
 #include "obd2_patch.hpp"
+#include "dashboards_store.hpp"
 #include "pid_file_store.hpp"
 #include "obd2.hpp"
 #include "recorder_http.hpp"
@@ -494,7 +497,9 @@ static esp_err_t get_download_query(httpd_req_t* req, bool* download)
     return ESP_ERR_INVALID_ARG;
 }
 
-cJSON* get_validated_json_payload(httpd_req_t* req, size_t max_size, int64_t deadline_us = JSON_PAYLOAD_RECEIVE_DEADLINE_US)
+// Reads a required JSON body of at most max_size bytes into a NUL-terminated heap buffer (caller frees) and runs the
+// cJSON node budget on it. nullptr: the request was already answered (400, 413, 503 or 500).
+static char* read_json_body(httpd_req_t* req, size_t max_size, int64_t deadline_us, size_t* out_len)
 {
     size_t total_len = req->content_len;
     const auto length_result = http_body_policy::jsonContentLength(total_len, max_size);
@@ -542,6 +547,18 @@ cJSON* get_validated_json_payload(httpd_req_t* req, size_t max_size, int64_t dea
         {
             AsyncWebServer::sendError(req, 400, json_budget::reason(budget), http_error::kBadJson);
         }
+        return nullptr;
+    }
+    *out_len = total_len;
+    return buf;
+}
+
+cJSON* get_validated_json_payload(httpd_req_t* req, size_t max_size, int64_t deadline_us = JSON_PAYLOAD_RECEIVE_DEADLINE_US)
+{
+    size_t total_len = 0;
+    char*  buf       = read_json_body(req, max_size, deadline_us, &total_len);
+    if (buf == nullptr)
+    {
         return nullptr;
     }
 
@@ -1073,6 +1090,94 @@ esp_err_t put_pid_file_handler(httpd_req_t* req, void* arg)
     }
     MiddlewareJsonResult resp = m_pid_file_put(rest, root);
     cJSON_Delete(root);
+    return send_json_response(req, resp);
+}
+
+// GET /dashboards: streams the document at dashboards_path, or the flash default when the SD override is missing or the
+// card is unavailable. X-Dashboards-Path names the file served. Holds dashboards_store::flight() until the stream ends,
+// so no PUT renames the file under the open handle and recover() never meets a half-done save (503 BUSY meanwhile).
+esp_err_t g_dashboards_handler(httpd_req_t* req, void* arg)
+{
+    if (strchr(req->uri, '?') != nullptr)
+    {
+        return AsyncWebServer::sendError(req, 400, "No query expected");
+    }
+    // Destroyed last: released after the file is closed and the lease returned.
+    SingleFlight::Guard  slot(dashboards_store::flight());
+    const FixedText<256> configured = SUPERVISOR::getInstance().get_dashboards_path();
+    const char*          paths[2]   = {nullptr, nullptr};
+    const size_t         n          = dashboards_store::candidates(configured.c_str(), paths);
+    // Declared before the file so the file closes first; held while an SD file is streamed.
+    std::optional<SDCard::Operation> lease;
+    auto available = [&lease](const char* path) {
+        lease.reset();
+        if (!storage_paths::usesSdCard(path))
+        {
+            return true;
+        }
+        lease.emplace(SDCard::getInstance().acquire_operation(SD_FILE_READ_OPERATION_TIMEOUT, true));
+        return static_cast<bool>(*lease);
+    };
+    FILE*       fd     = nullptr;
+    size_t      size   = 0;
+    const char* served = nullptr;
+    const auto  st     = dashboards_store::openFirst(slot, paths, n, available, fd, size, served);
+    if (st != dashboards_store::Status::Ok)
+    {
+        const dashboards_store::Problem p = dashboards_store::describe(st);
+        return AsyncWebServer::sendError(req, p.http, p.reason, p.code);
+    }
+    if (served != paths[0])
+    {
+        ESP_LOGW(TAG, "Dashboards file %s not usable, serving %s", paths[0], served);
+    }
+    std::unique_ptr<FILE, decltype(&fclose)> file(fd, fclose);
+    if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
+        httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK ||
+        httpd_resp_set_hdr(req, "X-Dashboards-Path", served) != ESP_OK)
+    {
+        return AsyncWebServer::sendError(req, 500, "Failed to set headers");
+    }
+    char   chunk[1024];
+    size_t sent = 0;
+    while (sent < size)
+    {
+        const size_t got = fread(chunk, 1, sizeof(chunk), file.get());
+        if (got == 0)
+        {
+            break;
+        }
+        if (httpd_resp_send_chunk(req, chunk, got) != ESP_OK)
+        {
+            return ESP_FAIL;
+        }
+        sent += got;
+    }
+    const bool complete = sent == size && ferror(file.get()) == 0;
+    if (!complete && sent == 0)
+    {
+        const dashboards_store::Problem p = dashboards_store::describe(dashboards_store::Status::IoError);
+        return AsyncWebServer::sendError(req, p.http, p.reason, p.code);
+    }
+    // A short read after bytes went out cannot be answered with an error body: close the connection.
+    return httpd_resp_send_chunk(req, nullptr, 0) == ESP_OK && complete ? ESP_OK : ESP_FAIL;
+}
+
+// PUT /dashboards: the body (application/json, at most 64 KiB) must be one JSON object; it is stored as received.
+esp_err_t put_dashboards_handler(httpd_req_t* req, void* arg)
+{
+    if (strchr(req->uri, '?') != nullptr)
+    {
+        return AsyncWebServer::sendError(req, 400, "No query expected");
+    }
+    size_t len  = 0;
+    char*  body = read_json_body(req, dashboards_store::kBodyMax, PID_DEF_PUT_RECEIVE_DEADLINE_US, &len);
+    if (body == nullptr)
+    {
+        return ESP_OK;  // the helper already answered
+    }
+    MiddlewareJsonResult resp = m_dashboards_put(body, len);
+    free(body);
     return send_json_response(req, resp);
 }
 

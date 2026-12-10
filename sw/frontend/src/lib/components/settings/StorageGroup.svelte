@@ -9,6 +9,8 @@
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, anyShown, parseSdInfo, rowShown, sdView, type RowMeta, type SdInfoWire, type SettingsDoc } from "$lib/settingsModel";
   import { DTC_BUILTIN, dtcDbView, dtcSourceText, parseDtcDb, type DtcDbView } from "$lib/dtcFile";
+  import { DASHBOARDS_DEVICE, dashboardsSourceText } from "$lib/dashboardPersistence";
+  import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
   import SdBrowserSheet from "./SdBrowserSheet.svelte";
   import SettingRow from "./SettingRow.svelte";
 
@@ -85,6 +87,16 @@
       (dtcDb?.problem ? ` ${dtcDb.problem.detail}` : ""),
   );
 
+  // Dashboards layout: system.dashboards_path, the device flash unless a card .json is chosen in Browse files.
+  const dashPath = $derived(doc?.system.dashboards_path ?? null);
+  const dashText = $derived(
+    dashPath !== null ? dashboardsSourceText(dashPath)
+      : !canUse ? "Log in to change" : doc ? "Device" : settingsStore.loadError ? "Could not read the settings" : "Reading settings",
+  );
+  async function useDeviceDashboards() {
+    if (await settingsStore.save("system", { dashboards_path: DASHBOARDS_DEVICE }, false)) void dashboardDocStore.sync();
+  }
+
   let browsing = $state(false);
   let confirmFormat = $state(false);
   let formatting = $state(false);
@@ -129,12 +141,17 @@
 
 <div class="st-sec">
   <h2>Files</h2>
-  {#if anyShown(q, GROUP.storage, [ROW.dtcFile, ROW.sdBrowse, ROW.sdFormat])}
+  {#if anyShown(q, GROUP.storage, [ROW.dtcFile, ROW.dashboardsFile, ROW.sdBrowse, ROW.sdFormat])}
   <div class="st-list">
     {#if show(ROW.dtcFile)}
       <SettingRow title={ROW.dtcFile.title} hint={dtcText} help={dtcHelp}>
         {#if dtcDb?.problem}<span class="chip c-warn"><Icon name="triangle-exclamation" size={14} />{dtcDb.problem.label}</span>{/if}
         <button type="button" class="btn sm" onclick={() => settingsStore.save("system", { dtc_desc_path: DTC_BUILTIN })} disabled={dtcPath === null || dtcPath === DTC_BUILTIN || settingsStore.saving}>Use built-in</button>
+      </SettingRow>
+    {/if}
+    {#if show(ROW.dashboardsFile)}
+      <SettingRow title={ROW.dashboardsFile.title} hint={dashText} help="Stores your dashboards and their cards. The copy on the device is used unless a .json on the card is chosen in Browse files below.">
+        <button type="button" class="btn sm" onclick={useDeviceDashboards} disabled={dashPath === null || dashPath === DASHBOARDS_DEVICE || settingsStore.saving}>Use device</button>
       </SettingRow>
     {/if}
     {#if show(ROW.sdBrowse) && view?.kind === "ok"}

@@ -12,11 +12,11 @@ export interface DashboardView {
   editing: boolean;
   /** Nothing has been stored or chosen yet: the page offers starting layouts instead of showing the default. */
   fresh: boolean;
-  /** The SD copy is being read after login. */
+  /** The device copy is being read. */
   loading: boolean;
-  /** The SD copy exists but could not be read; the page shows the local copy. */
+  /** The device copy exists but could not be read; the page shows the local copy. */
   unreadable: boolean;
-  /** Result of the last Done: where it was saved. */
+  /** Result of the last Done: whether the device write worked. */
   save: { sd: SdSave | "idle"; message?: string };
 }
 
@@ -71,7 +71,7 @@ export function createDashboardController(deps: ControllerDeps) {
     changed();
   }
 
-  /** Commits the draft, then saves it. The commit stands even when the SD write fails; `view().save` says what happened. */
+  /** Commits the draft, then saves it. The commit stands even when the device write fails; `view().save` says what happened. */
   async function done(): Promise<void> {
     if (!draft) return;
     committed = { ...draft, updatedAt: deps.now() };
@@ -83,12 +83,12 @@ export function createDashboardController(deps: ControllerDeps) {
     changed();
   }
 
-  /** After login: adopts the newest copy. Skipped while editing so a draft is never replaced. */
-  async function sync(): Promise<void> {
+  /** Adopts the newest copy (writes only when logged in). Skipped while editing so a draft is never replaced. */
+  async function runSync(): Promise<void> {
     if (draft) return;
     loading = true;
     changed();
-    const r = await deps.persistence.sync();
+    const r = await deps.persistence.sync(deps.isLoggedIn());
     loading = false;
     unreadable = r.unreadable;
     if (draft) {
@@ -100,6 +100,10 @@ export function createDashboardController(deps: ControllerDeps) {
     activeId = activeOf(committed).id;
     changed();
   }
+
+  // One sync at a time: the page loads before login and again after it, and both may overlap.
+  let queue: Promise<void> = Promise.resolve();
+  const sync = (): Promise<void> => (queue = queue.then(runSync));
 
   return {
     view,

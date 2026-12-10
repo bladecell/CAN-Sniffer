@@ -30,6 +30,20 @@ describe("firmware API client", () => {
     expect(calls).toContain("DELETE /api/v1/pid_files/userdata/a.json");
   });
 
+  test("dashboards: GET is open, PUT is gated and sends the text as JSON", async () => {
+    const calls: Array<{ url: string; init?: RequestInit; gated: boolean }> = [];
+    const api = createFirmwareApi({
+      fetch: async (url, init) => { calls.push({ url, init, gated: false }); return new Response("{}"); },
+      gatedFetch: async (url, init) => { calls.push({ url, init, gated: true }); return new Response("{}"); },
+    });
+    await api.dashboards();
+    await api.putDashboards('{"version":1}');
+    expect(calls[0]).toMatchObject({ url: "/api/v1/dashboards", gated: false });
+    expect(calls[0].init?.method ?? "GET").toBe("GET");
+    expect(calls[1]).toMatchObject({ url: "/api/v1/dashboards", gated: true, init: { method: "PUT", body: '{"version":1}' } });
+    expect(new Headers(calls[1].init?.headers).get("content-type")).toBe("application/json");
+  });
+
   test("retries a GET answered 503 and never a non-GET", async () => {
     const waits: number[] = [];
     const calls: string[] = [];

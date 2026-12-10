@@ -9,6 +9,7 @@
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "storage_paths.hpp"
 #include "supervisor_core.hpp"
 
 #define SUPERVISOR_TASK_STACK_SIZE 4096
@@ -32,6 +33,7 @@ public:
     {
         std::string            pid_def_path  = PID_DEF_DB_PATH;
         std::string            dtc_desc_path = DTC_DESC_DB_PATH;
+        std::string            dashboards_path = storage_paths::kDefaultDashboards;
         power_settings::Config power{};
     };
 
@@ -113,6 +115,22 @@ public:
     void set_dtc_desc_path(const std::string& path)
     {
         _config.dtc_desc_path = path;
+    }
+    // Read by every GET/PUT /dashboards and changed live by PATCH /settings, so it shares the PID path spinlock.
+    FixedText<256> get_dashboards_path() const
+    {
+        FixedText<256> t;
+        portENTER_CRITICAL(&pidPathLock_);
+        t.set(_config.dashboards_path.c_str());
+        portEXIT_CRITICAL(&pidPathLock_);
+        return t;
+    }
+    void set_dashboards_path(const std::string& path)
+    {
+        std::string next(path);
+        portENTER_CRITICAL(&pidPathLock_);
+        _config.dashboards_path.swap(next);
+        portEXIT_CRITICAL(&pidPathLock_);
     }
 
     esp_err_t               load_config_from_nvs();

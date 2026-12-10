@@ -75,6 +75,10 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     dtcDb: (path?: string) => gated<DtcDbResponse>(`/api/v1/dtc/db${path === undefined ? "" : `?path=${encodeURIComponent(path)}`}`),
     requestDtc: (mode?: 3 | 7 | 10) => open<Json>(`/api/v1/req/dtc${mode === undefined ? "" : `?mode=${mode}`}`, body("POST")),
     clearDtc: () => gated<Json>("/api/v1/req/clear_dtc", body("POST")),
+    /** Open. 200 is the stored document (header X-Dashboards-Path: the file served), 404 when none is stored. */
+    dashboards: () => open<unknown>("/api/v1/dashboards"),
+    /** Body is the document JSON, at most 64 KiB. 400, 409 STORE_FULL, 413, 503 card unavailable. */
+    putDashboards: (json: string) => gated<Json>("/api/v1/dashboards", { method: "PUT", headers: jsonHeaders, body: json }),
     sdInfo: () => open<SDCardInfo>("/api/v1/sd_card/info"),
     sdTree: (path = "", query: { depth?: number; limit?: number; offset?: number } = {}) => {
       const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));

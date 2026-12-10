@@ -17,6 +17,7 @@ void run_settings_validation_tests(void);
 void run_storage_paths_tests(void);
 void run_dtc_db_tests(void);
 void run_pid_file_store_tests(void);
+void run_dashboards_store_tests(void);
 void run_delete_tree_tests(void);
 void run_body_reader_tests(void);
 void run_http_body_policy_tests(void);
@@ -77,6 +78,7 @@ void app_main(void)
     run_storage_paths_tests();
     run_dtc_db_tests();
     run_pid_file_store_tests();
+    run_dashboards_store_tests();
     run_delete_tree_tests();
     run_body_reader_tests();
     run_http_body_policy_tests();

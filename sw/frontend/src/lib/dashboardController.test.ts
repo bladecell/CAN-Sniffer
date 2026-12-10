@@ -4,23 +4,26 @@ import { createDashboardPersistence, LOCAL_KEY } from "./dashboardPersistence";
 import { parseDashboards } from "./dashboardModel";
 import { templateById } from "./dashboardTemplates";
 
+const DEVICE = "device";
+
 function setup(opts: { loggedIn?: boolean; sdFails?: boolean } = {}) {
   const store = new Map<string, string>();
+  /** `device` is the firmware's stored document; other keys are SD card files. */
   const files = new Map<string, string>();
   let t = 100;
   const persistence = createDashboardPersistence({
     storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
-    sd: {
-      download: async (p) => (files.has(p) ? new Response(files.get(p)) : new Response("", { status: 404 })),
-      upload: async (p, b) => { if (opts.sdFails) return new Response("", { status: 500 }); files.set(p, await b.text()); return new Response("{}"); },
-      copy: async (s, d) => { files.set(d, files.get(s)!); return new Response("{}"); },
-      remove: async (p) => { files.delete(p); return new Response("{}"); },
+    api: {
+      get: async () => { return files.has(DEVICE) ? new Response(files.get(DEVICE)) : new Response("", { status: 404 }); },
+      put: async (json) => { if (opts.sdFails) return new Response("", { status: 500 }); files.set(DEVICE, json); return new Response("{}"); },
+      readLegacy: async (p) => (files.has(p) ? new Response(files.get(p)) : new Response("", { status: 404 })),
     },
     now: () => t,
   });
   let changes = 0;
-  const c = createDashboardController({ persistence, isLoggedIn: () => opts.loggedIn ?? false, now: () => ++t, onChange: () => void changes++ });
-  return { c, store, files, changes: () => changes };
+  const login = { on: opts.loggedIn ?? false };
+  const c = createDashboardController({ persistence, isLoggedIn: () => login.on, now: () => ++t, onChange: () => void changes++ });
+  return { c, store, files, login, changes: () => changes };
 }
 
 describe("controller", () => {
@@ -33,9 +36,9 @@ describe("controller", () => {
     expect(c.view().fresh).toBe(false);
     expect(store.size).toBeGreaterThan(0);
   });
-  test("an unreadable SD copy falls back to the local copy and is flagged", async () => {
+  test("an unreadable device copy falls back to the local copy and is flagged", async () => {
     const { c, files } = setup({ loggedIn: true });
-    files.set("config/dashboards.json", "{not json");
+    files.set(DEVICE, "{not json");
     await c.sync();
     expect(c.view().unreadable).toBe(true);
     expect(c.view().loading).toBe(false);
@@ -74,11 +77,11 @@ describe("controller", () => {
     expect(parseDashboards(store.get(LOCAL_KEY))?.dashboards.length).toBe(2);
     expect(c.view().save.sd).toBe("skipped");
   });
-  test("done while logged in writes the SD file; failure is reported and the edit is kept", async () => {
+  test("done while logged in writes the device copy; failure is reported and the edit is kept", async () => {
     const ok = setup({ loggedIn: true });
     ok.c.startEdit(); ok.c.addDashboard("Trip");
     await ok.c.done();
-    expect(ok.files.has("config/dashboards.json")).toBe(true);
+    expect(ok.files.has(DEVICE)).toBe(true);
     expect(ok.c.view().save.sd).toBe("saved");
     const bad = setup({ loggedIn: true, sdFails: true });
     bad.c.startEdit(); bad.c.addDashboard("Trip");
@@ -120,10 +123,31 @@ describe("controller", () => {
     expect(c.view().active.sections[1].cards[0].id).toBe(card.id);
     expect(c.removeCard(card.id)).toBeNull();
   });
-  test("sync after login adopts a newer SD copy but not while editing", async () => {
+  test("sync before login reads the device copy; after login the old SD file is migrated", async () => {
+    const { c, files, login } = setup();
+    const sd = JSON.stringify({ version: 1, updatedAt: 9_999_999, dashboards: [{ id: "s", name: "Card", sections: [] }] });
+    files.set("config/dashboards.json", sd);
+    await c.sync();
+    expect(c.view().active.name).toBe("Driving");
+    expect(files.has(DEVICE)).toBe(false);
+    login.on = true;
+    await c.sync();
+    expect(c.view().active.name).toBe("Card");
+    expect(files.has(DEVICE)).toBe(true);
+  });
+  test("overlapping syncs run one after another", async () => {
+    const real = createDashboardPersistence({ storage: { getItem: () => null, setItem: () => {} }, api: { get: async () => new Response("", { status: 404 }), put: async () => new Response("{}"), readLegacy: async () => new Response("", { status: 404 }) }, now: () => 1 });
+    let running = 0;
+    let most = 0;
+    const persistence = { ...real, sync: async (loggedIn: boolean) => { most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 5)); running--; return real.sync(loggedIn); } };
+    const c = createDashboardController({ persistence, isLoggedIn: () => true, now: () => 1, onChange: () => {} });
+    await Promise.all([c.sync(), c.sync(), c.sync()]);
+    expect(most).toBe(1);
+  });
+  test("sync adopts a newer device copy but not while editing", async () => {
     const { c, files } = setup({ loggedIn: true });
     const remote = JSON.stringify({ version: 1, updatedAt: 9_999_999, dashboards: [{ id: "r", name: "Remote", sections: [] }] });
-    files.set("config/dashboards.json", remote);
+    files.set(DEVICE, remote);
     c.startEdit();
     await c.sync();
     expect(c.view().active.name).toBe("Driving");

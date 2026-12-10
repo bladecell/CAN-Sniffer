@@ -434,6 +434,13 @@ Decided by the user. The Telemetry SD and Settings tabs became one tab, Configur
 - **Rule:** an ID is active while its quiet time is under 2.5 x the longest of its last 5 gaps (at least 3 s, the gap capped at 60 s, so at most 150 s). A sporadic ID such as 0x714 stays active through its usual quiet, and a periodic ID forgets an outage after 5 frames. Before, only the last gap counted, so an uneven sender flipped on every frame.
 - **0x:** the ID list rows, the ECU request sub line and the ID details header show `0x7E8`. The filter takes `7E8` or `0x7E8`. The frame table and the rule form (which fills the ID input) keep the bare hex.
 
+## 2026-12-11: Dashboards on device flash (DASH-FLASH.1)
+Decided by the user on the board (card 0271, for card 0257). Supersedes the Storage line of 2026-11-02.
+- **Where:** `/userdata/ui/dashboards.json` on flash by default, so dashboards work with no SD card and stop adding SD writes (card 227). An SD file can be chosen instead, like the DTC file: setting `system.dashboards_path`, picked in Settings > Storage and Browse files. A subfolder keeps it out of the flat `GET /pid_files` listing and its 32-file cap.
+- **API:** dedicated `GET /dashboards` (open, so the layout shows before login) and `PUT /dashboards` (gated). The firmware checks it is a JSON object of at most 64 KiB and writes it atomically; the frontend's temp-file-and-copy steps are gone. A missing SD override falls back to the flash copy on read.
+- **Migration:** once, after login, when the device has no layout, the frontend copies `/sdcard/config/dashboards.json` to the device. The SD file is kept.
+- localStorage stays the offline copy, last write wins by `updatedAt`.
+
 ## 2026-12-11: Built-in DTC descriptions from OBDex (DTC-CSV.1)
 Decided by the user on the board (card 0272, for card 0269).
 - **Why:** `obd-trouble-codes.csv` (mytrile/obd-trouble-codes, byte-identical to upstream) had its code column slipped against the descriptions from P0126 on, by one row and up to four by P07xx, into P1. Its B/C/U and P1 rows were Ford-specific and mean other things on other makes.
