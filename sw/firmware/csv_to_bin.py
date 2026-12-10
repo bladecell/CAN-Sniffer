@@ -1,6 +1,6 @@
 """Builds the DTC description file (docs/sd-card.md) from a two-column CSV: code, description.
 
-Usage, from sw/firmware/:  python3 csv_to_bin.py [obd-trouble-codes.csv] [default_storage/dtcs.bin]
+Usage, from sw/firmware/:  python3 csv_to_bin.py [obd-generic-dtc.csv] [default_storage/dtcs.bin]
 """
 import csv
 import re
@@ -14,7 +14,7 @@ MAX_RECORDS = 16384
 VERSION = 1
 CODE_RE = re.compile(r'[PBCU][0-3][0-9A-F]{3}')
 
-src = sys.argv[1] if len(sys.argv) > 1 else 'obd-trouble-codes.csv'
+src = sys.argv[1] if len(sys.argv) > 1 else 'obd-generic-dtc.csv'
 dst = sys.argv[2] if len(sys.argv) > 2 else 'default_storage/dtcs.bin'
 
 with open(src, mode='r', encoding='utf-8') as f:

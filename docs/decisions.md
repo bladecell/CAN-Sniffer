@@ -433,3 +433,8 @@ Decided by the user. The Telemetry SD and Settings tabs became one tab, Configur
 ## 2026-12-10: ID list active/silent hysteresis and 0x ids (LIST.4f)
 - **Rule:** an ID is active while its quiet time is under 2.5 x the longest of its last 5 gaps (at least 3 s, the gap capped at 60 s, so at most 150 s). A sporadic ID such as 0x714 stays active through its usual quiet, and a periodic ID forgets an outage after 5 frames. Before, only the last gap counted, so an uneven sender flipped on every frame.
 - **0x:** the ID list rows, the ECU request sub line and the ID details header show `0x7E8`. The filter takes `7E8` or `0x7E8`. The frame table and the rule form (which fills the ID input) keep the bare hex.
+
+## 2026-12-11: Built-in DTC descriptions from OBDex (DTC-CSV.1)
+Decided by the user on the board (card 0272, for card 0269).
+- **Why:** `obd-trouble-codes.csv` (mytrile/obd-trouble-codes, byte-identical to upstream) had its code column slipped against the descriptions from P0126 on, by one row and up to four by P07xx, into P1. Its B/C/U and P1 rows were Ford-specific and mean other things on other makes.
+- **Choice:** `obd-generic-dtc.csv` from OBDex generic P0, B0, C0 and U0 titles (CC0-1.0), 5709 codes, 730880 bytes in `/defaults` (1 MB). P2, P3 and U3 are left out to fit the partition. Manufacturer codes show no description.
