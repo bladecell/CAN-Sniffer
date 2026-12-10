@@ -21,6 +21,13 @@
 button.lg-head {
   cursor: pointer;
 }
+.lg-head.sub {
+  min-height: 40px;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+}
 .lg-ic {
   display: inline-grid;
 }
@@ -32,6 +39,9 @@ button.lg-head {
 }
 .lg-ic.t-crit {
   color: var(--crit);
+}
+.lg-ic.t-muted {
+  color: var(--muted);
 }
 button.lg-head:focus-visible {
   outline: 3px solid var(--focus);
@@ -347,6 +357,7 @@ div.sb-main {
   background: color-mix(in oklch, var(--accent) 18%, var(--row));
 }
 @media (prefers-reduced-motion: reduce) {
+  .lg-chev,
   .sb-slide,
   .sb-sw {
     transition: none;
