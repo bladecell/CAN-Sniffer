@@ -139,7 +139,7 @@ void test_routes_fit_the_http_handler_table_with_headroom(void)
 
 void test_route_count_matches_docs(void)
 {
-  TEST_ASSERT_EQUAL_UINT32(61, kCount);  // docs/api.md: GET / plus 60 under /api/v1
+  TEST_ASSERT_EQUAL_UINT32(62, kCount);  // docs/api.md: GET / plus 61 under /api/v1
 }
 // The access-control decision (docs/decisions.md 2026-10-18), spelled out. A route is gated if and only if it is listed;
 // adding a route forces a decision here.
@@ -166,6 +166,7 @@ const GatedRoute kGated[] = {
     {"GET", "/api/v1/can/captures"}, {"GET", "/api/v1/can/captures/*"}, {"DELETE", "/api/v1/can/captures/*"},
     {"GET", "/api/v1/recorder/trips"},   {"GET", "/api/v1/pid_files"},
     {"GET", "/api/v1/pid_files/*"}, {"PUT", "/api/v1/pid_files/*"}, {"DELETE", "/api/v1/pid_files/*"},
+    {"GET", "/api/v1/dtc/db"},  // DTC-BIN.1: probes any file path, like the SD listings
 };
 constexpr size_t kGatedCount = sizeof(kGated) / sizeof(kGated[0]);
 

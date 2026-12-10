@@ -424,3 +424,8 @@ Decided by the user. The Telemetry SD and Settings tabs became one tab, Configur
 - **Choice:** PID list, import sheet, Changes, rules, saved sequences, DTCs, trips and the dashboard item list now render `ListRow`. `MasterDetail` stays, and hands each row a control object (`RowCtl`) so the row keeps its aria-current (wide) and aria-expanded (phone) state. A selected DTC row takes a yellow (pending) or red bar.
 - **Look change:** the phone accordion rows lose their chevron and the dotted-underline names are gone; open rows use the selected bar and tint.
 - **Not changed:** PID group headers keep their own accordion markup (`.sb-gh`); reorder stays in `ItemList`.
+
+## 2026-12-10: DTC file header (DTC-BIN.1, card 0266)
+- **Choice:** the DTC description file gets a 128-byte header record (`#DTC`, version 1, record size, count; `sd-card.md`). Headerless files are rejected, with no backward compatibility. There is no CRC. The record cap is 16384.
+- **Fallback:** an invalid override is skipped silently for lookups, and the built-in copy answers. The new `GET /api/v1/dtc/db` reports the reason.
+- **Access:** `GET /api/v1/dtc/db` is gated, because `?path=` probes any file on the card or flash, like the SD listings. `GET /dtc/descriptions` stays open.

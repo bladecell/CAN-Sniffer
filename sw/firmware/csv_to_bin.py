@@ -1,21 +1,45 @@
+"""Builds the DTC description file (docs/sd-card.md) from a two-column CSV: code, description.
+
+Usage, from sw/firmware/:  python3 csv_to_bin.py [obd-trouble-codes.csv] [default_storage/dtcs.bin]
+"""
 import csv
+import re
+import struct
+import sys
 
 RECORD_SIZE = 128
 CODE_SIZE = 6
 DESC_SIZE = RECORD_SIZE - CODE_SIZE
+MAX_RECORDS = 16384
+VERSION = 1
+CODE_RE = re.compile(r'[PBCU][0-3][0-9A-F]{3}')
 
-with open('obd-trouble-codes.csv', mode='r', encoding='utf-8') as f:
+src = sys.argv[1] if len(sys.argv) > 1 else 'obd-trouble-codes.csv'
+dst = sys.argv[2] if len(sys.argv) > 2 else 'default_storage/dtcs.bin'
 
-    rows = [r for r in csv.reader(f) if len(r) >= 2]
+with open(src, mode='r', encoding='utf-8') as f:
+    rows = [(r[0].strip(), r[1].strip()) for r in csv.reader(f) if len(r) >= 2]
 
-rows.sort(key=lambda x: x[0].strip())
+bad = [code for code, _ in rows if not CODE_RE.fullmatch(code)]
+if bad:
+    sys.exit(f'Invalid codes (need [PBCU][0-3][0-9A-F]{{3}}): {bad[:10]}')
+rows.sort(key=lambda r: r[0])
+dupes = sorted({a for (a, _), (b, _) in zip(rows, rows[1:]) if a == b})
+if dupes:
+    sys.exit(f'Duplicate codes: {dupes[:10]}')
+if not 1 <= len(rows) <= MAX_RECORDS:
+    sys.exit(f'Need 1 to {MAX_RECORDS} codes, got {len(rows)}')
 
-with open('dtcs.bin', mode='wb') as out:
+
+def printable(text):
+    return ''.join(c for c in text if 0x20 <= ord(c) <= 0x7E).encode('ascii')
+
+
+header = b'#DTC' + struct.pack('<BBHI', VERSION, 0, RECORD_SIZE, len(rows))
+with open(dst, mode='wb') as out:
+    out.write(header.ljust(RECORD_SIZE, b'\0'))
     for code, desc in rows:
-        c_bytes = code.strip().encode('ascii', errors='ignore').ljust(CODE_SIZE, b'\0')
-        d_bytes = desc.strip().encode('ascii', errors='ignore')[: (DESC_SIZE - 1)].ljust(DESC_SIZE, b'\0')
-        out.write(c_bytes + d_bytes)
-        
-    final_size_kb = out.tell() / 1024  # <-- Grab the size while the door is still open
+        out.write(code.encode('ascii').ljust(CODE_SIZE, b'\0') + printable(desc)[:DESC_SIZE - 1].ljust(DESC_SIZE, b'\0'))
+    size = out.tell()
 
-print(f"Success! Packed {len(rows)} DTCs into a {final_size_kb:.1f} KB binary file.")
+print(f'Packed {len(rows)} DTCs into {dst} ({size} bytes).')

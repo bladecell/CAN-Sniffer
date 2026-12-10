@@ -1,7 +1,7 @@
 import { sdCardFileEndpoint } from "./api";
 import { retryBusy } from "./retryBusy";
 import type {
-  CanBusStatus, CanModeStatus, CanSendStatus, CaptureList, CaptureStatus, RecorderSettingsPatch, RecorderStatus, RecorderTrips, DtcDescriptionResponse, DtcResponse, Obd2StatusWire, PidDataWire, PidDefinitionWire,
+  CanBusStatus, CanModeStatus, CanSendStatus, CaptureList, CaptureStatus, RecorderSettingsPatch, RecorderStatus, RecorderTrips, DtcDbResponse, DtcDescriptionResponse, DtcResponse, Obd2StatusWire, PidDataWire, PidDefinitionWire,
   SDCardInfo, SdTreeNode, SystemStatus,
 } from "./types";
 
@@ -71,6 +71,8 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     requestVin: () => open<Json>("/api/v1/req/vin", body("POST")),
     dtc: (mode?: 3 | 7 | 10) => open<DtcResponse>(`/api/v1/dtc${mode === undefined ? "" : `?mode=${mode}`}`),
     dtcDescriptions: (codes: readonly string[]) => open<DtcDescriptionResponse>(`/api/v1/dtc/descriptions?codes=${codes.map(encodeURIComponent).join(",")}`),
+    /** No path: the file DTC lookups use. 400 BAD_PATH, 503 card busy or not mounted (a card path). */
+    dtcDb: (path?: string) => gated<DtcDbResponse>(`/api/v1/dtc/db${path === undefined ? "" : `?path=${encodeURIComponent(path)}`}`),
     requestDtc: (mode?: 3 | 7 | 10) => open<Json>(`/api/v1/req/dtc${mode === undefined ? "" : `?mode=${mode}`}`, body("POST")),
     clearDtc: () => gated<Json>("/api/v1/req/clear_dtc", body("POST")),
     sdInfo: () => open<SDCardInfo>("/api/v1/sd_card/info"),

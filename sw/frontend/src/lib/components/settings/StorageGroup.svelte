@@ -8,7 +8,7 @@
   import { SD_UNAVAILABLE_TEXT, sdCardStore } from "$lib/sdCardStore.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, anyShown, parseSdInfo, rowShown, sdView, type RowMeta, type SdInfoWire, type SettingsDoc } from "$lib/settingsModel";
-  import { DTC_BUILTIN, dtcSourceText } from "$lib/dtcFile";
+  import { DTC_BUILTIN, dtcDbView, dtcSourceText, parseDtcDb, type DtcDbView } from "$lib/dtcFile";
   import SdBrowserSheet from "./SdBrowserSheet.svelte";
   import SettingRow from "./SettingRow.svelte";
 
@@ -62,8 +62,27 @@
 
   // DTC descriptions: system.dtc_desc_path. A card file is chosen in Browse files.
   const dtcPath = $derived(doc?.system.dtc_desc_path ?? null);
+  // GET /dtc/db (gated) says which file lookups use, how many codes it has and why a card file was skipped.
+  let dtcDb = $state<DtcDbView | null>(null);
+  async function loadDtcDb() {
+    try {
+      const r = parseDtcDb(await parseJsonResponse<unknown>(await firmwareApi.dtcDb()));
+      dtcDb = r === null ? null : dtcDbView(r);
+    } catch {
+      dtcDb = null;
+    }
+  }
+  $effect(() => {
+    if (canUse && dtcPath !== null) void loadDtcDb();
+  });
   const dtcText = $derived(
-    dtcPath !== null ? dtcSourceText(dtcPath) : !canUse ? "Log in to change" : settingsStore.loadError ? "Could not read the settings" : "Reading settings",
+    dtcPath === null
+      ? !canUse ? "Log in to change" : settingsStore.loadError ? "Could not read the settings" : "Reading settings"
+      : (dtcDb?.text ?? dtcSourceText(dtcPath)),
+  );
+  const dtcHelp = $derived(
+    "Maps trouble codes such as P0301 to the text shown in Diagnostics. The built-in copy is used unless a valid .bin on the card is chosen in Browse files below." +
+      (dtcDb?.problem ? ` ${dtcDb.problem.detail}` : ""),
   );
 
   let browsing = $state(false);
@@ -113,7 +132,8 @@
   {#if anyShown(q, GROUP.storage, [ROW.dtcFile, ROW.sdBrowse, ROW.sdFormat])}
   <div class="st-list">
     {#if show(ROW.dtcFile)}
-      <SettingRow title={ROW.dtcFile.title} hint={dtcText} help="To use a .bin file from the card, select it in Browse files below.">
+      <SettingRow title={ROW.dtcFile.title} hint={dtcText} help={dtcHelp}>
+        {#if dtcDb?.problem}<span class="chip c-warn"><Icon name="triangle-exclamation" size={14} />{dtcDb.problem.label}</span>{/if}
         <button type="button" class="btn sm" onclick={() => settingsStore.save("system", { dtc_desc_path: DTC_BUILTIN })} disabled={dtcPath === null || dtcPath === DTC_BUILTIN || settingsStore.saving}>Use built-in</button>
       </SettingRow>
     {/if}

@@ -194,6 +194,18 @@ export interface DtcResponse {
 }
 
 /** `GET /dtc/descriptions?codes=...` */
+/** GET /api/v1/dtc/db: the DTC description file checked from its header and size. */
+export interface DtcDbResponse {
+  status: string;
+  path: string;
+  valid: boolean;
+  format: "v1" | "unknown";
+  count: number;
+  reason?: string;
+  /** The configured file, when it exists but lookups passed it over. */
+  skipped?: { path: string; reason: string };
+}
+
 export interface DtcDescriptionResponse {
   status: string;
   dtc_count: number;
