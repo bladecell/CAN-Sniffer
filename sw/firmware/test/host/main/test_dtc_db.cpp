@@ -1,6 +1,8 @@
 // DTC-BIN.1: the DTC description file (dtc_db.hpp). Hostile files must give a reason, never a crash or an unbounded search.
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "dtc_db.hpp"
@@ -200,6 +202,29 @@ void test_bad_code_argument(void)
   TEST_ASSERT_EQUAL_INT(static_cast<int>(dtc_db::Lookup::NotFound), static_cast<int>(dtc_db::find(r, 1, "P010", out)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(dtc_db::Lookup::NotFound), static_cast<int>(dtc_db::find(r, 1, nullptr, out)));
 }
+
+// DTC-CSV.1: the old CSV had descriptions slipped by one or more rows from P0126 on (P0301 read "Random/Multiple").
+void test_builtin_file_codes_match_descriptions(void)
+{
+  std::ifstream     in(std::string(DEFAULT_STORAGE_DIR) + "/dtcs.bin", std::ios::binary);
+  const std::string f((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  const auto        h = check(f);
+  TEST_ASSERT_TRUE_MESSAGE(h.valid, h.reason);
+  const struct
+  {
+    const char* code;
+    const char* text;
+  } cases[] = {{"P0126", "Stable Operation"}, {"P0128", "Thermostat"}, {"P0300", "Random"}, {"P0301", "Cylinder 1 "},
+               {"P0312", "Cylinder 12"},       {"P0420", "Catalyst"},   {"P0500", "Vehicle Speed"}, {"P0790", "Normal/Performance"},
+               {"U0100", "ECM/PCM"}};
+  for (const auto& c : cases)
+  {
+    Reader r{&f};
+    char   out[dtc_db::kDescBuf];
+    TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(dtc_db::Lookup::Found), static_cast<int>(dtc_db::find(r, h.count, c.code, out)), c.code);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(out, c.text), c.code);
+  }
+}
 }  // namespace
 
 extern "C" void run_dtc_db_tests(void)
@@ -214,4 +239,5 @@ extern "C" void run_dtc_db_tests(void)
   RUN_TEST(test_description_bytes_are_sanitized);
   RUN_TEST(test_full_description_without_nul);
   RUN_TEST(test_bad_code_argument);
+  RUN_TEST(test_builtin_file_codes_match_descriptions);
 }
