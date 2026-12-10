@@ -8,10 +8,8 @@
   import { SD_UNAVAILABLE_TEXT, sdCardStore } from "$lib/sdCardStore.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, anyShown, parseSdInfo, rowShown, sdView, type RowMeta, type SdInfoWire, type SettingsDoc } from "$lib/settingsModel";
-  import { DTC_BUILTIN, DTC_CARD_DEFAULT, cardRelative, checkDtcPath, checkDtcUpload, dtcBrowseStart, dtcSourceText, fileSize, isBinEntry } from "$lib/dtcFile";
-  import { parseListing } from "$lib/sdBrowser";
+  import { DTC_BUILTIN, dtcSourceText } from "$lib/dtcFile";
   import SdBrowserSheet from "./SdBrowserSheet.svelte";
-  import { DTC_FILE, SD_DIRS } from "$lib/sdPaths";
   import SettingRow from "./SettingRow.svelte";
 
   let { q, doc, canUse }: { q: string; doc: SettingsDoc | null; canUse: boolean } = $props();
@@ -62,106 +60,13 @@
     }
   });
 
-  // DTC descriptions: the system.dtc_desc_path file, Built-in (/defaults/dtcs.bin) or a .bin on the card.
-  const cardOk = $derived(view?.kind === "ok");
+  // DTC descriptions: system.dtc_desc_path. A card file is chosen in Browse files.
   const dtcPath = $derived(doc?.system.dtc_desc_path ?? null);
-  const dtcRel = $derived(dtcPath === null ? null : cardRelative(dtcPath));
-  /** Bytes, null when the card file is missing. */
-  let dtcSize = $state<number | null>(null);
-  let dtcRead = $state<"idle" | "ok" | "error">("idle");
-  let dtcSeq = 0;
-  async function loadDtc(rel: string) {
-    const mine = ++dtcSeq;
-    const parts = rel.split("/");
-    const name = parts.pop() ?? "";
-    dtcRead = "idle";
-    try {
-      const res = await firmwareApi.sdTree(parts.join("/"), { depth: 0, limit: 512 });
-      if (mine !== dtcSeq) return;
-      if (res.status === 404) dtcSize = null;
-      else if (res.ok) dtcSize = fileSize(parseListing(await res.json()).entries, name);
-      else return void (dtcRead = "error");
-      if (mine === dtcSeq) dtcRead = "ok";
-    } catch {
-      if (mine === dtcSeq) dtcRead = "error";
-    }
-  }
-  $effect(() => {
-    if (cardOk && dtcRel !== null) void loadDtc(dtcRel);
-  });
-  const dtcText = $derived.by(() => {
-    if (dtcPath === null) return !canUse ? "Log in to change" : settingsStore.loadError ? "Could not read the settings" : "Reading settings";
-    if (dtcRel === null) return dtcSourceText(dtcPath, undefined);
-    if (card.kind === "loading") return "Checking";
-    if (card.kind !== "ok") return dtcSourceText(dtcPath, undefined);
-    if (!cardOk) return dtcSourceText(dtcPath, null);
-    if (dtcRead === "error") return `${dtcPath}, could not read the card`;
-    return dtcRead === "idle" ? "Checking" : dtcSourceText(dtcPath, dtcSize);
-  });
-
-  let dtcInput: HTMLInputElement | undefined = $state();
-  let dtcBusy = $state(false);
-  let confirmDtc = $state(false);
-  const dtcLocked = $derived(dtcPath === null || dtcBusy || settingsStore.saving);
-
-  async function setDtcPath(path: string) {
-    if (path === dtcPath) return;
-    const problem = checkDtcPath(path);
-    if (problem) return void alertStore.add(problem, "error");
-    await settingsStore.save("system", { dtc_desc_path: path });
-  }
-  async function uploadDtc(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    const problem = checkDtcUpload(file.size);
-    if (problem) return void alertStore.add(problem, "error");
-    dtcBusy = true;
-    try {
-      await parseJsonResponse<unknown>(await firmwareApi.createSdDirectory(SD_DIRS.config));
-      await parseJsonResponse<unknown>(await firmwareApi.uploadSdFile(DTC_FILE, file));
-      alertStore.add("Descriptions uploaded", "success");
-      if (dtcPath === DTC_CARD_DEFAULT) await loadDtc(DTC_FILE);
-      else await setDtcPath(DTC_CARD_DEFAULT);
-    } catch (err) {
-      alertStore.add(`Upload failed: ${errorText(err)}`, "error");
-    } finally {
-      dtcBusy = false;
-    }
-  }
-  async function removeDtc() {
-    confirmDtc = false;
-    if (dtcRel === null) return;
-    const rel = dtcRel;
-    dtcBusy = true;
-    try {
-      const res = await firmwareApi.deleteSdFile(rel);
-      if (!res.ok && res.status !== 404) await parseJsonResponse(res);
-      alertStore.add("Built-in descriptions in use", "success");
-      await loadDtc(rel);
-    } catch (err) {
-      alertStore.add(`Remove failed: ${errorText(err)}`, "error");
-    } finally {
-      dtcBusy = false;
-    }
-  }
+  const dtcText = $derived(
+    dtcPath !== null ? dtcSourceText(dtcPath) : !canUse ? "Log in to change" : settingsStore.loadError ? "Could not read the settings" : "Reading settings",
+  );
 
   let browsing = $state(false);
-  let picking = $state(false);
-  let browseAt = $state<string[]>([]);
-  const browse = (at: string[], pick = false) => {
-    browseAt = at;
-    picking = pick;
-    browsing = true;
-  };
-  const dtcPick = {
-    accept: isBinEntry,
-    onPick: (rel: string) => {
-      browsing = false;
-      void setDtcPath(`/sdcard/${rel}`);
-    },
-  };
   let confirmFormat = $state(false);
   let formatting = $state(false);
   async function format() {
@@ -208,24 +113,13 @@
   {#if anyShown(q, GROUP.storage, [ROW.dtcFile, ROW.sdBrowse, ROW.sdFormat])}
   <div class="st-list">
     {#if show(ROW.dtcFile)}
-      <SettingRow title={ROW.dtcFile.title} stack>
-        <div class="st-btns">
-          <span class="st-val">{dtcText}</span>
-          {#if dtcPath !== null && dtcPath !== DTC_BUILTIN}
-            <button type="button" class="btn sm" onclick={() => setDtcPath(DTC_BUILTIN)} disabled={dtcLocked}>Use built-in</button>
-          {/if}
-          <button type="button" class="btn sm" onclick={() => dtcPath !== null && browse(dtcBrowseStart(dtcPath), true)} disabled={!cardOk || dtcLocked}><Icon name="folder-open" size={16} />Browse…</button>
-          <button type="button" class="btn sm" onclick={() => dtcInput?.click()} disabled={!cardOk || dtcLocked}><Icon name="upload" size={16} />Upload…</button>
-          {#if dtcRel !== null && cardOk && dtcRead === "ok" && dtcSize !== null}
-            <button type="button" class="btn sm danger" onclick={() => (confirmDtc = true)} disabled={dtcLocked}><Icon name="trash" size={16} />Remove</button>
-          {/if}
-        </div>
-        <input bind:this={dtcInput} hidden type="file" accept=".bin,application/octet-stream" onchange={uploadDtc} aria-label={ROW.dtcFile.title} />
+      <SettingRow title={ROW.dtcFile.title} hint={dtcText} help="To use a .bin file from the card, select it in Browse files below.">
+        <button type="button" class="btn sm" onclick={() => settingsStore.save("system", { dtc_desc_path: DTC_BUILTIN })} disabled={dtcPath === null || dtcPath === DTC_BUILTIN || settingsStore.saving}>Use built-in</button>
       </SettingRow>
     {/if}
     {#if show(ROW.sdBrowse) && view?.kind === "ok"}
       <SettingRow title={ROW.sdBrowse.title}>
-        <button type="button" class="btn" onclick={() => browse([])}><Icon name="folder-open" size={16} />Browse…</button>
+        <button type="button" class="btn" onclick={() => (browsing = true)}><Icon name="folder-open" size={16} />Browse…</button>
       </SettingRow>
     {/if}
     {#if show(ROW.sdFormat)}
@@ -239,17 +133,7 @@
   {/if}
 </div>
 
-<SdBrowserSheet open={browsing} start={browseAt} title={picking ? ROW.dtcFile.title : "Files"} pick={picking ? dtcPick : undefined} onClose={() => (browsing = false)} />
-
-<Dialog
-  open={confirmDtc}
-  title="Delete the card file?"
-  message="{dtcPath} is deleted. The built-in descriptions are used until you pick another file."
-  confirmLabel="Delete file"
-  danger
-  onConfirm={removeDtc}
-  onCancel={() => (confirmDtc = false)}
-/>
+<SdBrowserSheet open={browsing} onClose={() => (browsing = false)} />
 
 <Dialog
   open={confirmFormat}

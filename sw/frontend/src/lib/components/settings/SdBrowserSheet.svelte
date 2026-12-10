@@ -7,12 +7,12 @@
   import { parseJsonResponseAllowEmpty } from "$lib/api";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
   import { sdCardStore } from "$lib/sdCardStore.svelte";
-  import { entryPath, parseListing, type SdEntry } from "$lib/sdBrowser";
+  import { entryPath, parseListing, uploadPlan, type SdEntry } from "$lib/sdBrowser";
   import { formatBytes } from "$lib/recorderView";
+  import { settingsStore } from "$lib/settingsStore.svelte";
+  import { checkDtcPath, dtcPathOf, isBinEntry } from "$lib/dtcFile";
 
-  /** `pick`: choose one file. Only folders and accepted files show, a tap on a file picks it, nothing can be changed. */
-  type Pick = { accept: (e: SdEntry) => boolean; onPick: (path: string) => void };
-  let { open, start = [], title = "Files", pick, onClose }: { open: boolean; start?: string[]; title?: string; pick?: Pick; onClose: () => void } = $props();
+  let { open, onClose }: { open: boolean; onClose: () => void } = $props();
 
   let parts = $state<string[]>([]);
   let entries = $state<SdEntry[]>([]);
@@ -53,7 +53,7 @@
     if (!open) return;
     untrack(() => {
       active = null;
-      parts = [...start];
+      parts = [];
       selecting = false;
       picked = [];
       void load();
@@ -67,11 +67,8 @@
     void load();
   }
 
-  const shown = $derived(pick ? entries.filter((e) => e.dir || pick.accept(e)) : entries);
-
   function tap(e: SdEntry) {
-    if (pick && !e.dir) pick.onPick(entryPath(parts, e.name));
-    else if (selecting) picked = picked.includes(e.name) ? picked.filter((n) => n !== e.name) : [...picked, e.name];
+    if (selecting) picked = picked.includes(e.name) ? picked.filter((n) => n !== e.name) : [...picked, e.name];
     else if (e.dir) {
       parts = [...parts, e.name];
       active = null;
@@ -86,6 +83,13 @@
   }
 
   const cur = $derived(entries.find((e) => e.name === active) ?? null);
+  /** Firmware path when the selected file can be the DTC file. */
+  const curDtcPath = $derived.by(() => {
+    if (!cur || !isBinEntry(cur)) return null;
+    const path = dtcPathOf(entryPath(parts, cur.name));
+    return checkDtcPath(path) === null ? path : null;
+  });
+  const dtcInUse = $derived(curDtcPath !== null && curDtcPath === settingsStore.doc?.system.dtc_desc_path);
   const nameError = $derived.by(() => {
     const v = nameDlg?.value.trim() ?? "";
     if (v === "") return "Enter a name.";
@@ -142,6 +146,31 @@
     picked = [];
   }
 
+  let fileInput: HTMLInputElement | undefined = $state();
+  let replace = $state<{ path: string; file: File } | null>(null);
+  function chooseUpload(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const plan = uploadPlan(parts, entries, file);
+    if ("error" in plan) return void alertStore.add(plan.error, "error");
+    if (plan.overwrite) replace = { path: plan.path, file };
+    else void upload(plan.path, file);
+  }
+  async function upload(path: string, file: File) {
+    replace = null;
+    busy = true;
+    try {
+      await parseJsonResponseAllowEmpty(await firmwareApi.uploadSdFile(path, file));
+      alertStore.add(`Uploaded ${file.name}`, "success");
+    } catch (err) {
+      alertStore.add(`Upload failed: ${sdCardStore.explain(err)}`, "error");
+    }
+    busy = false;
+    await load();
+  }
+
   async function remove() {
     confirmDelete = false;
     busy = true;
@@ -162,15 +191,13 @@
   }
 </script>
 
-<Sheet {open} {title} {onClose}>
+<Sheet {open} title="Files" {onClose}>
   <nav class="sdb-crumbs" aria-label="Folder">
     {#each ["SD card", ...parts] as name, i (i)}
       {#if i > 0}<span class="sdb-sep" aria-hidden="true">/</span>{/if}
       <button type="button" class="sdb-crumb" aria-current={i === parts.length ? "page" : undefined} onclick={() => goTo(i)}>{name}</button>
     {/each}
-    {#if !pick}
-      <button type="button" class="chip sdb-sel" aria-pressed={selecting} onclick={toggleSelect}>{selecting ? "Done" : "Select"}</button>
-    {/if}
+    <button type="button" class="chip sdb-sel" aria-pressed={selecting} onclick={toggleSelect}>{selecting ? "Done" : "Select"}</button>
   </nav>
 
   <div class="sdb">
@@ -190,7 +217,7 @@
               <span class="sdb-nm">Back</span>
             </button>
           {/if}
-          {#each shown as e (e.name)}
+          {#each entries as e (e.name)}
             {@const on = picked.includes(e.name)}
             <button type="button" class="sdb-row" class:on class:act={!selecting && active === e.name} aria-pressed={selecting ? on : undefined} onclick={() => tap(e)}>
               {#if selecting}<span class="sdb-ck"><Icon name="check" size={14} /></span>{/if}
@@ -199,17 +226,20 @@
               {#if !e.dir}<span class="sdb-meta">{formatBytes(e.size)}</span>{:else}<Icon name="chevron-right" size={14} />{/if}
             </button>
           {/each}
-          {#if shown.length === 0}<p class="sdb-none">{entries.length === 0 ? "Empty folder" : "No matching files"}</p>{/if}
+          {#if entries.length === 0}<p class="sdb-none">Empty folder</p>{/if}
         </div>
         {#if truncated}<p class="sdb-none">Only the first {entries.length} entries are shown.</p>{/if}
       {/if}
     </div>
-    {#if cur && !selecting && !pick}
+    {#if cur && !selecting}
       <aside class="sdb-detail" aria-label="Selected item">
         <Icon name={iconFor(cur)} size={28} />
         <h3>{cur.name}</h3>
         <dl><dt>Path</dt><dd>/{entryPath(parts, cur.name)}</dd><dt>Size</dt><dd>{formatBytes(cur.size)}</dd></dl>
         <div class="sdb-acts">
+          {#if curDtcPath !== null}
+            <button type="button" class="btn" disabled={busy || dtcInUse || !settingsStore.doc || settingsStore.saving} onclick={() => curDtcPath && settingsStore.save("system", { dtc_desc_path: curDtcPath })}><Icon name="check" size={16} />{dtcInUse ? "DTC file in use" : "Use as DTC file"}</button>
+          {/if}
           <button type="button" class="btn" disabled={busy} onclick={() => downloadOne(cur)}><Icon name="download" size={16} />Download</button>
           <button type="button" class="btn" disabled={busy} onclick={() => (nameDlg = { kind: "copy", value: copyName(cur.name) })}><Icon name="copy" size={16} />Copy</button>
           <button type="button" class="btn" disabled={busy} onclick={() => (nameDlg = { kind: "rename", value: cur.name })}><Icon name="pen-to-square" size={16} />Rename</button>
@@ -224,6 +254,9 @@
       <span class="sdb-count">{picked.length} selected</span>
       <button type="button" class="btn" disabled={files.length === 0 || busy} onclick={download}><Icon name="download" size={16} />Download</button>
       <button type="button" class="btn danger" disabled={picked.length === 0 || busy} onclick={() => (confirmDelete = true)}><Icon name="trash" size={16} />Delete</button>
+    {:else}
+      <button type="button" class="btn" disabled={status !== "ok" || busy} onclick={() => fileInput?.click()}><Icon name="upload" size={16} />Upload…</button>
+      <input bind:this={fileInput} hidden type="file" onchange={chooseUpload} aria-label="Upload a file" />
     {/if}
   {/snippet}
 </Sheet>
@@ -240,6 +273,16 @@
     {#if nameError}<p class="sdb-err">{nameError}</p>{/if}
   {/if}
 </Dialog>
+
+<Dialog
+  open={replace !== null}
+  title="Replace {replace?.file.name}?"
+  message="The file on the card is overwritten."
+  confirmLabel="Replace"
+  danger
+  onConfirm={() => replace && upload(replace.path, replace.file)}
+  onCancel={() => (replace = null)}
+/>
 
 <Dialog
   open={confirmDelete}
