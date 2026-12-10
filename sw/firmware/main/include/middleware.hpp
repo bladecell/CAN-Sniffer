@@ -64,6 +64,9 @@ MiddlewareJsonResult m_sdcard_file_delete_delete(const char* path);
 MiddlewareJsonResult m_vin_get();
 MiddlewareJsonResult m_dtc_get(int mode);
 MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t count);
+// Checks a DTC description file from its header and size. nullptr: the file DTC lookups use (with "skipped" when the
+// configured file was passed over).
+MiddlewareJsonResult m_dtc_db_get(const char* path);
 MiddlewareJsonResult m_vin_request();
 MiddlewareJsonResult m_dtc_request(int mode);
 // Sends OBD mode 0x04 (clears codes on a real vehicle). The route is gated by a Bearer session; there is no other check.

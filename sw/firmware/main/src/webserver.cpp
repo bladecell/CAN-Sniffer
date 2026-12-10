@@ -51,6 +51,8 @@
 #include "obd2.hpp"
 #include "recorder_http.hpp"
 #include "sd_card.hpp"
+#include "settings_validation.hpp"
+#include "storage_paths.hpp"
 #include "wifi.hpp"
 #include "wifi_scan_http.hpp"
 
@@ -1138,6 +1140,32 @@ esp_err_t g_dtc_descriptions_handler(httpd_req_t* req, void* arg)
     }
 
     return AsyncWebServer::sendError(req, 400, "Invalid DTC query");
+}
+
+// GET /dtc/db[?path=]: header + size check of a DTC description file. `path` (percent-encoded) follows the settings
+// path rules: /sdcard/, /defaults/ or /userdata/, no "..", at most 255 bytes.
+esp_err_t g_dtc_db_handler(httpd_req_t* req, void* arg)
+{
+    static const char* const keys[] = {"path"};
+    unsigned                 present = 0;
+    if (check_query_keys(req, keys, 1, &present) != ESP_OK)
+    {
+        return AsyncWebServer::sendError(req, 400, "Invalid DTC file query");
+    }
+    if (present == 0)
+    {
+        return send_json_response(req, m_dtc_db_get(nullptr));
+    }
+    namespace sv = settings_validation;
+    char encoded[CONFIG_HTTPD_MAX_URI_LEN + 1];
+    char path[sv::kPathBuf];
+    if (!get_query_str(req, "path", encoded, sizeof(encoded)) ||
+        !http_parse::percentDecodeDtcCodes(encoded, path, sizeof(path)) || !sv::sdPathValid(path) ||
+        !storage_paths::valid(path))
+    {
+        return AsyncWebServer::sendError(req, 400, "Invalid SD card path", http_error::kBadPath);
+    }
+    return send_json_response(req, m_dtc_db_get(path));
 }
 
 esp_err_t p_dtc_index_handler(httpd_req_t* req, void* arg)

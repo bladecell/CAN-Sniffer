@@ -47,17 +47,32 @@ Two LittleFS partitions beside `www` (`partitions.csv`, `ota.md`), mounted by th
 ## DTC description database
 - Files: the `dtc_desc_path` file (`/sdcard/config/dtcs.bin` by default, `DTC_DESC_DB_PATH`) is tried first, then the built-in `/defaults/dtcs.bin`. A missing or unreadable override falls through to the built-in copy.
 - Settings > Storage: the DTC row shows the source (Built-in or the path). Use built-in saves `dtc_desc_path` = `/defaults/dtcs.bin` and keeps any card file. In Browse files, Use as DTC file on a selected `.bin` saves its `/sdcard/…` path. Path changes apply after a restart.
-- Format: a flat array of fixed 128-byte records, no header, no index, no checksum, no multi-byte numbers (so no endianness).
+- Format (version 1): fixed 128-byte records. Record 0 is the header, records 1..count are the codes. Multi-byte numbers are little-endian. There is no CRC (decided for DTC-BIN.1): the size check catches truncation, and a flipped byte only spoils one description.
+
+Header (record 0):
+
+| Offset | Size | Content |
+|---|---|---|
+| 0 | 4 | Magic `#DTC` (ASCII). `#` sorts before every code letter, so the header is never matched as a code |
+| 4 | 1 | Format version, `1` |
+| 5 | 1 | `0` |
+| 6 | 2 | Record size, u16, `128` |
+| 8 | 4 | Record count after the header, u32, 1 to 16384 |
+| 12 | 116 | Reserved, written as zero, ignored on read |
+
+Code record (records 1..count):
 
 | Offset | Size | Content |
 |---|---|---|
 | 0 | 6 | DTC code as ASCII, 5 characters (`P0301`) padded with NUL to 6 bytes |
-| 6 | 122 | Description, ASCII, at most 121 characters, padded with NUL |
+| 6 | 122 | Description, printable ASCII, padded with NUL |
 
-- Record count is `file size / 128`. A trailing partial record is ignored. Fewer than one record is an error (500, `No records found`).
-- The records must be sorted by the code, byte-wise ascending.
-- Lookup (`m_dtc_description_get` in `middleware.cpp`): binary search over the records. For each probe it reads the first 6 bytes, compares the first 5 characters to the requested code (`strcmp`), and on a match reads the description. Codes must be 5 characters, upper case, `[PBCU][0-3][0-9A-F]{3}`. The 122 description bytes are returned verbatim. A code that is not in the file gives `"Description not found"`.
-- Built by `sw/firmware/csv_to_bin.py` from `sw/firmware/obd-trouble-codes.csv` (two columns: code, description). Run it from `sw/firmware/`. It strips whitespace, sorts by code, drops non-ASCII characters and cuts descriptions to 121 characters. The result in the repo, `sw/firmware/dtcs.bin`, has 3071 records (393088 bytes). Copy it to `/config/dtcs.bin` on the card, for example with `POST /api/v1/sd_card/file/config/dtcs.bin`.
+- A file is valid only when the magic, version and record size match, the count is 1 to 16384, and the file size is exactly `128 × (1 + count)`. The size comes from `fstat`, and the check reads only the header. Files without the header (the format before DTC-BIN.1) are rejected. Logic: `main/include/dtc_db.hpp`, host test `test_dtc_db.cpp`.
+- The cap of 16384 records (2 MB) bounds every lookup to 15 probes per code. Each seek stays inside a short FAT chain (fast seek is off), so no file can hold the SD lease for long.
+- The records must be sorted by code, byte-wise ascending. An unsorted file gives wrong or missing descriptions, but the search stays bounded.
+- Fallback: an override that is missing, busy, too small or too large, or has a bad header or a size mismatch, is skipped. The built-in `/defaults/dtcs.bin` answers instead, and the device logs a warning. `GET /api/v1/dtc/db` reports the reason (`api.md`).
+- Lookup (`m_dtc_description_get` in `middleware.cpp`, `dtc_db::find`): binary search over records 1..count, comparing the first 5 bytes of each record to the requested code. Codes must be 5 characters, upper case, `[PBCU][0-3][0-9A-F]{3}`. Description bytes outside printable ASCII (0x20 to 0x7E) are returned as `?`, and the text ends at the first NUL. A code that is not in the file gives `"Description not found"`.
+- Built by `sw/firmware/csv_to_bin.py` from `sw/firmware/obd-trouble-codes.csv` (two columns: code, description). Run it from `sw/firmware/` as `python3 csv_to_bin.py [csv] [out]`; the default output is `default_storage/dtcs.bin`. It rejects invalid or duplicate codes and more than 16384 rows, sorts by code, drops non-printable characters, cuts descriptions to 121 characters and writes the header. The built-in file has 3071 records (393216 bytes). To use your own, upload it to the card, for example with `PUT /api/v1/sd_card/file/config/dtcs.bin`.
 - The file is read per request with a lock held for the whole lookup, so a lookup of 30 codes holds the SD mutex for the full time.
 
 ## Fixed folders and the CAN rules file

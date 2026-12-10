@@ -27,6 +27,6 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/.
 target_sources(${COMPONENT_LIB} PRIVATE "test_can_mode.cpp" "test_raw_tx_policy.cpp" "test_raw_flow_control.cpp" "test_keep_awake_http.cpp")
 target_sources(${COMPONENT_LIB} PRIVATE "test_sd_health.cpp")
 target_sources(${COMPONENT_LIB} PRIVATE "test_heap_admission.cpp")
-target_sources(${COMPONENT_LIB} PRIVATE "test_storage_paths.cpp" "test_pid_file_store.cpp")
+target_sources(${COMPONENT_LIB} PRIVATE "test_storage_paths.cpp" "test_pid_file_store.cpp" "test_dtc_db.cpp")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE DEFAULT_STORAGE_DIR="${CMAKE_CURRENT_LIST_DIR}/../../../default_storage")
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../components/obd2/include")

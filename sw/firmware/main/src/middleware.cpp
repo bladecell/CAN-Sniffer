@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "cJSON.h"
+#include "dtc_db.hpp"
 #include "fixed_text.hpp"
 #include "power_settings_json.hpp"
 #include "can_config_limits.hpp"
@@ -872,6 +873,90 @@ MiddlewareJsonResult m_dtc_get(int mode)
     return json_result(root, valid_mode ? 200 : 422);
 }
 
+// One opened DTC description file. The SD lease (when the file is on the card) is held until the file is closed: members
+// are destroyed in reverse order, so the file closes before the lease is released.
+struct DtcDbFile
+{
+    std::optional<SDCard::Operation>         lease;
+    std::unique_ptr<FILE, decltype(&fclose)> file{nullptr, fclose};
+    dtc_db::Header                           header{false, false, 0, nullptr};
+    esp_err_t                                lease_error = ESP_OK;  // acquire_operation() refused (busy, no card)
+    int                                      open_errno  = 0;       // fopen failed
+
+    bool usable() const { return file != nullptr && header.valid; }
+
+    // Opens `path` and checks the header against the file size (fstat: no FAT chain walk). Cost: one 128-byte read.
+    void open(const char* path)
+    {
+        file.reset();
+        lease.reset();
+        header      = {false, false, 0, nullptr};
+        lease_error = ESP_OK;
+        open_errno  = 0;
+        if (storage_paths::usesSdCard(path))
+        {
+            lease.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true));
+            if (!*lease)
+            {
+                lease_error = lease->status();
+                header.reason = lease_error == ESP_ERR_TIMEOUT ? "SD card busy" : "SD card not available";
+                return;
+            }
+        }
+        errno = 0;
+        file.reset(fopen(path, "rb"));
+        if (!file)
+        {
+            open_errno    = errno;
+            header.reason = is_confirmed_missing_errno(open_errno) ? "File not found" : "Failed to open the file";
+            return;
+        }
+        struct stat st = {};
+        uint8_t     head[dtc_db::kRecordSize];
+        if (fstat(fileno(file.get()), &st) != 0 || st.st_size < 0)
+        {
+            header.reason = "Failed to read the file size";
+            return;
+        }
+        const bool   has_head = st.st_size >= static_cast<off_t>(sizeof(head));
+        const size_t got      = has_head ? fread(head, 1, sizeof(head), file.get()) : 0;
+        if (has_head && got != sizeof(head))
+        {
+            header.reason = "Failed to read the file";
+            return;
+        }
+        header = dtc_db::check(head, got, static_cast<uint64_t>(st.st_size));
+    }
+};
+
+// Opens the first usable candidate (the configured path, then /defaults/dtcs.bin). `skipped` is the configured path and
+// why it was passed over (busy, unreadable or invalid; not when it is absent), or nullptr. On failure db describes the last candidate. The paths point into `configured`.
+static void dtc_db_open_active(const FixedText<256>& configured, DtcDbFile& db, const char*& path, const char*& skipped,
+                               const char*& skipped_reason)
+{
+    const char*  candidates[2]   = {nullptr, nullptr};
+    const size_t candidate_count = storage_paths::dtcCandidates(configured.c_str(), candidates);
+    skipped                      = nullptr;
+    skipped_reason               = nullptr;
+    for (size_t i = 0; i < candidate_count; i++)
+    {
+        path = candidates[i];
+        db.open(path);
+        if (db.usable())
+        {
+            return;
+        }
+        // A file that is simply absent (or a card that is not mounted) is the normal "use the built-in copy" case.
+        const bool absent = (db.lease_error != ESP_OK && db.lease_error != ESP_ERR_TIMEOUT) ||
+                            (db.open_errno != 0 && is_confirmed_missing_errno(db.open_errno));
+        if (i + 1 < candidate_count && !absent)
+        {
+            skipped        = path;
+            skipped_reason = db.header.reason;
+        }
+    }
+}
+
 MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t count)
 {
     cJSON* root = cJSON_CreateObject();
@@ -881,71 +966,30 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
         return json_result(nullptr, 500);
     }
 
-    // The configured path (default: the SD override) first, then the built-in /defaults/dtcs.bin. A card that is
-    // absent, busy or without the file is not an error while the flash copy exists.
-    const FixedText<256> configured_path = SUPERVISOR::getInstance().get_dtc_desc_path();
-    const char*          candidates[2]   = {nullptr, nullptr};
-    const size_t         candidate_count = storage_paths::dtcCandidates(configured_path.c_str(), candidates);
-
-    // Retain the SD lease (when the file is on the card) for the whole lookup, including every seek/read of the
-    // shared VFS file. Do not add OBD or settings calls below this point.
-    std::optional<SDCard::Operation> operation;
-    std::unique_ptr<FILE, decltype(&fclose)> file(nullptr, fclose);
-    const char* dtc_desc_db_path = candidates[candidate_count - 1];
-    int         open_errno       = ENOENT;
-    for (size_t i = 0; i < candidate_count && !file; i++)
+    // An override that is missing, busy or invalid falls through to the built-in copy. Do not add OBD or settings calls
+    // while db is open: it may hold the SD lease.
+    const FixedText<256> configured = SUPERVISOR::getInstance().get_dtc_desc_path();
+    DtcDbFile   db;
+    const char* path           = storage_paths::kDefaultDtcs;
+    const char* skipped        = nullptr;
+    const char* skipped_reason = nullptr;
+    dtc_db_open_active(configured, db, path, skipped, skipped_reason);
+    if (skipped != nullptr)
     {
-        dtc_desc_db_path = candidates[i];
-        std::optional<SDCard::Operation> lease;
-        if (storage_paths::usesSdCard(dtc_desc_db_path))
+        ESP_LOGW(TAG, "DTC file %s skipped: %s", skipped, skipped_reason);
+    }
+
+    if (!db.usable())
+    {
+        if (db.lease_error != ESP_OK)
         {
-            lease.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true));
-            if (!*lease)
-            {
-                if (i + 1 == candidate_count)
-                {
-                    cJSON_Delete(root);
-                    return sd_operation_error(lease->status());
-                }
-                continue;
-            }
+            cJSON_Delete(root);
+            return sd_operation_error(db.lease_error);
         }
-        errno = 0;
-        file.reset(fopen(dtc_desc_db_path, "rb"));
-        if (file)
-        {
-            operation = std::move(lease);
-        }
-        else
-        {
-            open_errno = errno;
-        }
-    }
-
-    if (!file)
-    {
-        const bool missing = is_confirmed_missing_errno(open_errno);
-        return dtc_db_io_error(root, missing ? "File " : "Failed to open file ", dtc_desc_db_path, missing ? " not found" : "", missing ? 404 : 500);
-    }
-
-    errno = 0;
-    if (fseek(file.get(), 0, SEEK_END) != 0)
-    {
-        return dtc_db_io_error(root, "Failed to seek file ", dtc_desc_db_path, "", 500);
-    }
-
-    errno                = 0;
-    const long file_size = ftell(file.get());
-    if (file_size < 0)
-    {
-        return dtc_db_io_error(root, "Failed to determine size of file ", dtc_desc_db_path, "", 500);
-    }
-
-    const long total_records = file_size / 128;
-
-    if (total_records <= 0)
-    {
-        return dtc_db_io_error(root, "No records found in ", dtc_desc_db_path, "", 500);
+        const bool     missing = db.open_errno != 0 && is_confirmed_missing_errno(db.open_errno);
+        FixedText<96> suffix;
+        suffix.set(": ").append(db.header.reason != nullptr ? db.header.reason : "not usable");
+        return dtc_db_io_error(root, "DTC file ", path, missing ? " not found" : suffix.c_str(), missing ? 404 : 500);
     }
 
     cJSON* dtcs_array = cJSON_CreateArray();
@@ -956,8 +1000,11 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
         return json_result(nullptr, 500);
     }
 
-    char read_code[6];
-    char desc_buf[128];
+    FILE* const f    = db.file.get();
+    auto        read = [f](uint32_t offset, char* out, size_t len) {
+        return fseek(f, static_cast<long>(offset), SEEK_SET) == 0 && fread(out, 1, len, f) == len && ferror(f) == 0;
+    };
+    char desc_buf[dtc_db::kDescBuf];
 
     for (size_t i = 0; i < count; i++)
     {
@@ -969,83 +1016,80 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
             ESP_LOGE(TAG, "OOM building DTC description item");
             return json_result(nullptr, 500);
         }
-
         cJSON_AddStringToObject(item, "dtc", target_codes[i]);
 
-        long left = 0, right = total_records - 1;
-        bool found = false;
-
-        while (left <= right)
+        const dtc_db::Lookup look = dtc_db::find(read, db.header.count, target_codes[i], desc_buf);
+        if (look == dtc_db::Lookup::ReadError)
         {
-            long mid = left + ((right - left) >> 1);
-
-            errno = 0;
-            if (fseek(file.get(), mid * 128, SEEK_SET) != 0)
-            {
-                cJSON_Delete(item);
-                cJSON_Delete(dtcs_array);
-                return dtc_db_io_error(root, "Failed to seek file ", dtc_desc_db_path, "", 500);
-            }
-
-            errno              = 0;
-            const size_t bytes = fread(read_code, 1, 6, file.get());
-
-            if (bytes != 6 || ferror(file.get()) != 0)
-            {
-                cJSON_Delete(item);
-                cJSON_Delete(dtcs_array);
-                return dtc_db_io_error(root, "Failed to read file ", dtc_desc_db_path, "", 500);
-            }
-
-            read_code[5] = '\0';
-            int cmp      = strcmp(read_code, target_codes[i]);
-
-            if (cmp == 0)
-            {
-                errno                          = 0;
-                const size_t description_bytes = fread(desc_buf, 1, 122, file.get());
-                if (description_bytes != 122 || ferror(file.get()) != 0)
-                {
-                    cJSON_Delete(item);
-                    cJSON_Delete(dtcs_array);
-                    return dtc_db_io_error(root, "Failed to read file ", dtc_desc_db_path, "", 500);
-                }
-                desc_buf[122] = '\0';
-
-                cJSON_AddStringToObject(item, "description", desc_buf);
-                found = true;
-                break;
-            }
-
-            if (cmp < 0)
-            {
-                left = mid + 1;
-            }
-            else
-            {
-                right = mid - 1;
-            }
+            cJSON_Delete(item);
+            cJSON_Delete(dtcs_array);
+            return dtc_db_io_error(root, "Failed to read file ", path, "", 500);
         }
-
-        if (!found)
-        {
-            cJSON_AddStringToObject(item, "description", "Description not found");
-        }
-
+        cJSON_AddStringToObject(item, "description", look == dtc_db::Lookup::Found ? desc_buf : "Description not found");
         cJSON_AddItemToArray(dtcs_array, item);
     }
 
-    FILE* raw_file = file.release();
+    FILE* raw_file = db.file.release();
     errno          = 0;
     if (fclose(raw_file) != 0)
     {
         cJSON_Delete(dtcs_array);
-        return dtc_db_io_error(root, "Failed to close file ", dtc_desc_db_path, "", 500);
+        return dtc_db_io_error(root, "Failed to close file ", path, "", 500);
     }
 
     cJSON_AddStringToObject(root, "status", "success");
     cJSON_AddNumberToObject(root, "dtc_count", count);
     cJSON_AddItemToObject(root, "dtcs", dtcs_array);
+    return json_result(root);
+}
+
+MiddlewareJsonResult m_dtc_db_get(const char* path)
+{
+    const FixedText<256> configured = SUPERVISOR::getInstance().get_dtc_desc_path();
+    DtcDbFile   db;
+    const char* reported       = path;
+    const char* skipped        = nullptr;
+    const char* skipped_reason = nullptr;
+    if (path != nullptr)
+    {
+        db.open(path);
+        if (db.lease_error != ESP_OK)
+        {
+            return sd_operation_error(db.lease_error);
+        }
+    }
+    else
+    {
+        dtc_db_open_active(configured, db, reported, skipped, skipped_reason);
+    }
+    db.file.reset();
+    db.lease.reset();
+
+    cJSON* root = cJSON_CreateObject();
+    if (root == nullptr)
+    {
+        return json_result(nullptr, 500);
+    }
+    cJSON_AddStringToObject(root, "status", "success");
+    cJSON_AddStringToObject(root, "path", reported);
+    cJSON_AddBoolToObject(root, "valid", db.header.valid);
+    cJSON_AddStringToObject(root, "format", db.header.v1 ? "v1" : "unknown");
+    cJSON_AddNumberToObject(root, "count", db.header.count);
+    if (db.header.reason != nullptr)
+    {
+        cJSON_AddStringToObject(root, "reason", db.header.reason);
+    }
+    if (skipped != nullptr)
+    {
+        cJSON* s = cJSON_AddObjectToObject(root, "skipped");
+        if (s == nullptr)
+        {
+            cJSON_Delete(root);
+            return json_result(nullptr, 500);
+        }
+        cJSON_AddStringToObject(s, "path", skipped);
+        cJSON_AddStringToObject(s, "reason", skipped_reason != nullptr ? skipped_reason : "Not usable");
+    }
     return json_result(root);
 }
 

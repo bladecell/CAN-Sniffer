@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "../../../main/include/settings_validation.hpp"
+#include "../../../main/include/dtc_db.hpp"
+#include "../../../main/include/http_parse.hpp"
 #include "../../../main/include/storage_paths.hpp"
 #include "input_limits.hpp"
 #include "pid_core.hpp"
@@ -198,11 +200,17 @@ void test_shipped_dtcs_bin_is_whole_sorted_records(void)
   bool        ok   = false;
   std::string data = slurp("dtcs.bin", ok);
   TEST_ASSERT_TRUE(ok);
-  TEST_ASSERT_TRUE(data.size() >= 128);
-  TEST_ASSERT_EQUAL_UINT32(0, data.size() % 128);
-  for (size_t i = 128; i < data.size(); i += 128)
+  const dtc_db::Header h = dtc_db::check(reinterpret_cast<const uint8_t*>(data.data()), data.size() < 128 ? data.size() : 128, data.size());
+  TEST_ASSERT_TRUE_MESSAGE(h.valid, h.reason);
+  TEST_ASSERT_TRUE(h.count >= 3000);
+  for (size_t i = 256; i < data.size(); i += 128)
   {
     TEST_ASSERT_TRUE(strncmp(data.data() + i - 128, data.data() + i, 5) < 0);  // binary search needs ascending codes
+  }
+  for (size_t i = 128; i < data.size(); i += 128)
+  {
+    TEST_ASSERT_TRUE(http_parse::isValidDtcCode(std::string(data.data() + i, 5).c_str()));
+    TEST_ASSERT_EQUAL_INT(0, data[i + 5]);
   }
 }
 }  // namespace
