@@ -118,10 +118,11 @@
       </SettingRow>
     {/if}
     {#if show(ROW.networks)}
-      <SettingRow title={ROW.networks.title} hint={scanHint} stack error={wifiScanStore.error ?? undefined}>
+      <SettingRow title={ROW.networks.title} hint={scanHint} inline error={wifiScanStore.error ?? undefined}>
         <button type="button" class="btn sm" onclick={() => wifiScanStore.scan()} disabled={wifiScanStore.scanning}>
           <Icon name="reload" size={16} />{wifiScanStore.scanning ? "Scanning" : age?.stale ? "Scan again" : "Scan"}
         </button>
+        {#snippet below()}
         {#if wifiScanStore.networks.length > 0}
           <div class="st-nets" role="radiogroup" aria-label="Networks found">
             {#each wifiScanStore.networks as n (n.ssid)}
@@ -133,6 +134,7 @@
             {/each}
           </div>
         {/if}
+        {/snippet}
       </SettingRow>
     {/if}
     {#if show(ROW.staSsid)}

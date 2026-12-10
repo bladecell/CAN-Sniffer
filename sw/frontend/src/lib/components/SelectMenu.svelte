@@ -186,14 +186,16 @@
     onclick={toggle}
     onkeydown={onTriggerKeydown}
   >
-    {#if selected}
-      <span class="select-menu-value">
-        {#if selected.icon}<Icon name={selected.icon} size={18} />{/if}
-        <span>{selected.label}</span>
-      </span>
-    {:else}
-      <span class="select-menu-placeholder">{placeholder}</span>
-    {/if}
+    <!-- Every label sits in one grid cell, only the current one visible, so the width fits the longest and never jumps. -->
+    <span class="select-menu-sizer">
+      {#each options as option, i (i)}
+        <span class="select-menu-value" class:ghost={i !== selectedIndex} aria-hidden={i !== selectedIndex || undefined}>
+          {#if option.icon}<Icon name={option.icon} size={18} />{/if}
+          <span>{option.label}</span>
+        </span>
+      {/each}
+      <span class="select-menu-placeholder" class:ghost={!!selected} aria-hidden={!!selected || undefined}>{placeholder}</span>
+    </span>
     <Icon name="chevron-down" size={14} />
   </button>
   {/if}
@@ -264,6 +266,19 @@
 
   .select-menu-trigger :global(svg) {
     flex-shrink: 0;
+  }
+
+  .select-menu-sizer {
+    display: grid;
+    min-width: 0;
+  }
+
+  .select-menu-sizer > * {
+    grid-area: 1 / 1;
+  }
+
+  .ghost {
+    visibility: hidden;
   }
 
   .select-menu-value {
