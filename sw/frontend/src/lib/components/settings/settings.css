@@ -253,6 +253,10 @@
 .st-row.stack .st-ctl {
   justify-content: flex-start;
 }
+.st-below {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .st-row.dis {
   opacity: 0.55;
 }

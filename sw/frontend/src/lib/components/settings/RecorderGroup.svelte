@@ -50,7 +50,6 @@
         <SettingRow
           title={ROW.recTrigger.title}
           hint="Automatic starts a trip when the engine runs or the car moves, and stops it 60 s after both stop. Manual trips are never stopped automatically."
-          stack
           disabled={!rec}
         >
           <SegControl

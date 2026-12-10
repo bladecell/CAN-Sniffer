@@ -18,9 +18,11 @@
     boxed?: boolean;
     error?: string;
     children?: Snippet;
+    /** Full-width content under the row, e.g. a result list; the control stays on the right. */
+    below?: Snippet;
   }
 
-  let { title, hint, help, tag, disabled = false, stack = false, inline = false, boxed = false, error, children }: Props = $props();
+  let { title, hint, help, tag, disabled = false, stack = false, inline = false, boxed = false, error, children, below }: Props = $props();
 
   // The subtitle is one line. When it does not fit, it is hidden (still measured) and the title gets the i popup instead.
   let hintEl: HTMLElement | undefined = $state();
@@ -44,4 +46,5 @@
     {#if error}<span class="st-bad" role="alert">{error}</span>{/if}
   </div>
   {#if children}<div class="st-ctl">{@render children()}</div>{/if}
+  {#if below}<div class="st-below">{@render below()}</div>{/if}
 </div>
