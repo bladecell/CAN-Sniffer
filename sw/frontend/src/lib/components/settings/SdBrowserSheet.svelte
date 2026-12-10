@@ -11,7 +11,7 @@
   import { formatBytes } from "$lib/recorderView";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { checkDtcPath, dtcPathOf, isBinEntry } from "$lib/dtcFile";
-  import { checkDashboardsPath, isJsonEntry } from "$lib/dashboardPersistence";
+  import { checkDashboardsFile, checkDashboardsPath, isJsonEntry } from "$lib/dashboardPersistence";
   import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
 
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();
@@ -100,7 +100,12 @@
     return checkDashboardsPath(path) === null ? path : null;
   });
   const dashInUse = $derived(curDashPath !== null && curDashPath === settingsStore.doc?.system.dashboards_path);
-  async function useAsDashboards(path: string) {
+  /** The file is read and checked first, so a wrong .json is never made the layout file. */
+  async function useAsDashboards(path: string, rel: string) {
+    busy = true;
+    const err = await checkDashboardsFile(() => firmwareApi.downloadSdFile(rel));
+    busy = false;
+    if (err) return void alertStore.add(`Not used: ${sdCardStore.explain(err)}`, "error");
     if (await settingsStore.save("system", { dashboards_path: path }, false)) void dashboardDocStore.sync();
   }
   const nameError = $derived.by(() => {
@@ -254,7 +259,7 @@
             <button type="button" class="btn" disabled={busy || dtcInUse || !settingsStore.doc || settingsStore.saving} onclick={() => curDtcPath && settingsStore.save("system", { dtc_desc_path: curDtcPath })}><Icon name="check" size={16} />{dtcInUse ? "DTC file in use" : "Use as DTC file"}</button>
           {/if}
           {#if curDashPath !== null}
-            <button type="button" class="btn" disabled={busy || dashInUse || !settingsStore.doc || settingsStore.saving} onclick={() => curDashPath && useAsDashboards(curDashPath)}><Icon name="check" size={16} />{dashInUse ? "Dashboards file in use" : "Use as dashboards file"}</button>
+            <button type="button" class="btn" disabled={busy || dashInUse || !settingsStore.doc || settingsStore.saving} onclick={() => curDashPath && useAsDashboards(curDashPath, entryPath(parts, cur.name))}><Icon name="check" size={16} />{dashInUse ? "Dashboards file in use" : "Use as dashboards file"}</button>
           {/if}
           <button type="button" class="btn" disabled={busy} onclick={() => downloadOne(cur)}><Icon name="download" size={16} />Download</button>
           <button type="button" class="btn" disabled={busy} onclick={() => (nameDlg = { kind: "copy", value: copyName(cur.name) })}><Icon name="copy" size={16} />Copy</button>

@@ -9,7 +9,7 @@
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, anyShown, parseSdInfo, rowShown, sdView, type RowMeta, type SdInfoWire, type SettingsDoc } from "$lib/settingsModel";
   import { DTC_BUILTIN, dtcDbView, dtcSourceText, parseDtcDb, type DtcDbView } from "$lib/dtcFile";
-  import { DASHBOARDS_DEVICE, dashboardsSourceText } from "$lib/dashboardPersistence";
+  import { DASHBOARDS_DEVICE, SD_DASHBOARDS, dashboardsSourceText, saveToCard } from "$lib/dashboardPersistence";
   import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
   import SdBrowserSheet from "./SdBrowserSheet.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -96,6 +96,18 @@
   async function useDeviceDashboards() {
     if (await settingsStore.save("system", { dashboards_path: DASHBOARDS_DEVICE }, false)) void dashboardDocStore.sync();
   }
+  // Copies the current layout to the card, then points the setting at it. The device copy stays.
+  let savingToCard = $state(false);
+  async function saveDashboardsToCard() {
+    savingToCard = true;
+    try {
+      const err = await saveToCard(dashboardDocStore.current(), (path, blob) => firmwareApi.uploadSdFile(path, blob));
+      if (err) return void alertStore.add(`Not saved: ${sdCardStore.explain(err)}`, "error");
+      if (await settingsStore.save("system", { dashboards_path: SD_DASHBOARDS }, false)) void dashboardDocStore.sync();
+    } finally {
+      savingToCard = false;
+    }
+  }
 
   let browsing = $state(false);
   let confirmFormat = $state(false);
@@ -151,6 +163,9 @@
     {/if}
     {#if show(ROW.dashboardsFile)}
       <SettingRow title={ROW.dashboardsFile.title} hint={dashText} help="Stores your dashboards and their cards. The copy on the device is used unless a .json on the card is chosen in Browse files below.">
+        {#if dashPath === DASHBOARDS_DEVICE}
+          <button type="button" class="btn sm" onclick={saveDashboardsToCard} disabled={view?.kind !== "ok" || sdCardStore.unavailable || savingToCard || settingsStore.saving}>Save to SD card</button>
+        {/if}
         <button type="button" class="btn sm" onclick={useDeviceDashboards} disabled={dashPath === null || dashPath === DASHBOARDS_DEVICE || settingsStore.saving}>Use device</button>
       </SettingRow>
     {/if}

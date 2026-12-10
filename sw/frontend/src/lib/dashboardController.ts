@@ -34,6 +34,8 @@ export function createDashboardController(deps: ControllerDeps) {
   let loading = false;
   let unreadable = false;
   let draft: DashboardsDoc | null = null;
+  /** The draft used a template (reset or first run): Done may then replace an unreadable device copy. */
+  let replaced = false;
   let activeId = committed.dashboards[0].id;
   let save: DashboardView["save"] = { sd: "idle" };
 
@@ -61,6 +63,7 @@ export function createDashboardController(deps: ControllerDeps) {
   function startEdit() {
     if (draft) return;
     draft = committed;
+    replaced = false;
     changed();
   }
 
@@ -79,7 +82,9 @@ export function createDashboardController(deps: ControllerDeps) {
     fresh = false;
     save = { sd: "idle" };
     changed();
-    save = await deps.persistence.save(committed, deps.isLoggedIn());
+    // An unreadable device copy may be a wrong file: only an explicit template choice writes over it.
+    save = await deps.persistence.save(committed, deps.isLoggedIn() && (!unreadable || replaced));
+    if (save.sd === "saved") unreadable = false;
     changed();
   }
 
@@ -119,7 +124,13 @@ export function createDashboardController(deps: ControllerDeps) {
       if (!err && draft) activeId = draft.dashboards[draft.dashboards.length - 1].id;
       return err;
     },
-    resetToTemplate: (template: DashboardTemplate) => inActive((d, did) => ops.resetDashboard(d, did, sectionsFromTemplate(template))),
+    /** The committed document (not the draft), for export. */
+    current: () => committed,
+    resetToTemplate: (template: DashboardTemplate) => {
+      const err = inActive((d, did) => ops.resetDashboard(d, did, sectionsFromTemplate(template)));
+      if (!err) replaced = true;
+      return err;
+    },
     renameDashboard: (id: string, name: string) => apply((d) => ops.renameDashboard(d, id, name)),
     removeDashboard: (id: string) => {
       const err = apply((d) => ops.removeDashboard(d, id));

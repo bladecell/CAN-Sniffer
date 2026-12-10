@@ -7,6 +7,8 @@ import type { SdEntry } from "./sdBrowser";
 export const DASHBOARDS_DEVICE = "/userdata/ui/dashboards.json";
 /** Where the layout lived before it moved to the device. Read once to migrate, never written or deleted. */
 export const LEGACY_SD_PATH = "config/dashboards.json";
+/** Where "Save to SD card" writes the layout (firmware path; the upload takes the card-relative LEGACY_SD_PATH). */
+export const SD_DASHBOARDS = "/sdcard/config/dashboards.json";
 export const LOCAL_KEY = "can-sniffer.dashboards";
 /** The firmware's PUT limit, in UTF-8 bytes. */
 export const MAX_DOC_BYTES = 64 * 1024;
@@ -85,6 +87,38 @@ async function readDoc(request: () => Promise<Response>): Promise<RemoteRead> {
 }
 
 /** `a` unless `b` is strictly newer. */
+/** UTF-8 JSON of the document, or a message when it is over the firmware limit. */
+function docJson(doc: DashboardsDoc): { json: string } | { message: string } {
+  const json = JSON.stringify(doc);
+  const bytes = new TextEncoder().encode(json).length;
+  return bytes > MAX_DOC_BYTES ? { message: `The layout is ${Math.ceil(bytes / 1024)} KB, over the 64 KB limit. Remove some cards or dashboards.` } : { json };
+}
+
+/** Null when the download is a usable dashboards document, else a short reason. */
+export async function checkDashboardsFile(download: () => Promise<Response>): Promise<string | null> {
+  try {
+    const res = await download();
+    if (!res.ok) return `Could not read the file (HTTP ${res.status}).`;
+    const text = await boundedText(res, MAX_DOC_BYTES);
+    if (text === null) return "The file is over the 64 KB limit.";
+    return parseDashboards(text) ? null : "Not a dashboards file.";
+  } catch (e) {
+    return msg(e);
+  }
+}
+
+/** Writes the document to the card file (overwrites). Null on success, else a message. */
+export async function saveToCard(doc: DashboardsDoc, upload: (path: string, blob: Blob) => Promise<Response>): Promise<string | null> {
+  const out = docJson(doc);
+  if ("message" in out) return out.message;
+  try {
+    const res = await upload(LEGACY_SD_PATH, new Blob([out.json], { type: "application/json" }));
+    return res.ok ? null : `Upload failed (HTTP ${res.status}).`;
+  } catch (e) {
+    return msg(e);
+  }
+}
+
 const newer = (a: DashboardsDoc | null, b: DashboardsDoc | null) => (a && (!b || a.updatedAt >= b.updatedAt) ? a : b);
 
 export function createDashboardPersistence({ storage, api, now }: PersistenceDeps) {
@@ -107,11 +141,10 @@ export function createDashboardPersistence({ storage, api, now }: PersistenceDep
 
   /** One PUT; the firmware writes atomically. Returns a failure message, or null. */
   async function writeDevice(doc: DashboardsDoc): Promise<string | null> {
-    const json = JSON.stringify(doc);
-    const bytes = new TextEncoder().encode(json).length;
-    if (bytes > MAX_DOC_BYTES) return `The layout is ${Math.ceil(bytes / 1024)} KB, over the 64 KB limit. Remove some cards or dashboards.`;
+    const out = docJson(doc);
+    if ("message" in out) return out.message;
     try {
-      const res = await api.put(json);
+      const res = await api.put(out.json);
       return res.ok ? null : (PUT_ERRORS[res.status] ?? `Save failed (HTTP ${res.status}).`);
     } catch (e) {
       return msg(e);

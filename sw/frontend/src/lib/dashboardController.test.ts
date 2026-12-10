@@ -44,6 +44,31 @@ describe("controller", () => {
     expect(c.view().loading).toBe(false);
     expect(c.view().active.name).toBe("Driving");
   });
+  test("while the device copy is unreadable, Done keeps edits local unless a template replaced the layout", async () => {
+    const { c, files, store } = setup({ loggedIn: true });
+    files.set(DEVICE, "{not json");
+    await c.sync();
+    c.startEdit(); c.addDashboard("Trip");
+    await c.done();
+    expect(files.get(DEVICE)).toBe("{not json");
+    expect(c.view().save.sd).toBe("skipped");
+    expect(parseDashboards(store.get(LOCAL_KEY))?.dashboards.length).toBe(2);
+    c.startEdit(); c.resetToTemplate(templateById("minimal")); c.cancel();
+    c.startEdit(); c.addDashboard("Other");
+    await c.done();
+    expect(files.get(DEVICE)).toBe("{not json");
+    c.startEdit(); c.resetToTemplate(templateById("minimal"));
+    await c.done();
+    expect(c.view().save.sd).toBe("saved");
+    expect(parseDashboards(files.get(DEVICE))?.dashboards.length).toBe(3);
+  });
+  test("current() is the committed document, not the draft", async () => {
+    const { c } = setup();
+    c.startEdit(); c.addDashboard("Trip");
+    expect(c.current().dashboards.length).toBe(1);
+    await c.done();
+    expect(c.current().dashboards.length).toBe(2);
+  });
   test("a stored layout is not fresh", () => {
     const { c } = setup();
     c.startEdit();
