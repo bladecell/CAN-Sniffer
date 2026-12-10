@@ -14,6 +14,14 @@ const FPS_HISTORY = 60;
 export const ACTIVE_MS = 3000;
 /** An id stays active for a few of its own periods, so a slow signal (one frame every 4 s) does not flip to silent between frames. */
 export const activeLimitMs = (gapMs: number) => Math.max(ACTIVE_MS, 2.5 * gapMs);
+/** The longest gap that still counts as normal quiet: 60 s, so the limit tops out at 150 s. */
+export const QUIET_CAP_MS = 60_000;
+/**
+ * Active or silent at `nowMs`. The limit follows the longest of the id's last few gaps (`quietMs`), not only the last one, so a
+ * sporadic id (two frames 5 s apart, then a minute of quiet) stays active through its usual quiet, and a periodic id forgets an
+ * outage after RECENT frames.
+ */
+export const idActive = (e: { seenMs: number; quietMs: number }, nowMs: number) => nowMs - e.seenMs < activeLimitMs(e.quietMs);
 /** A bit that flipped this recently (ms, client clock) shows as changing now in the bit view. */
 export const FLIP_WINDOW_MS = 1000;
 
@@ -40,6 +48,10 @@ export type IdEntry = {
   seenMs: number;
   /** Client-clock gap (ms) between the last two frames, 0 until a second frame arrives. */
   gapMs: number;
+  /** The last RECENT gaps (ms), newest last. */
+  gaps: number[];
+  /** The longest of `gaps`, capped at QUIET_CAP_MS: what counts as normal quiet for this id. */
+  quietMs: number;
   /** Frames whose data differed from the previous frame of this id. */
   changes: number;
   /** Bit j of byte i is set once it has flipped. */
@@ -124,7 +136,7 @@ export class CanModel {
     const key = idKey(f.id, f.ext);
     let entry = this.ids.get(key);
     if (!entry && this.ids.size < MAX_IDS) {
-      entry = { id: f.id, ext: f.ext, count: 0, window: 0, hz: 0, last: f, recent: [], changed: 0, hidden: false, name: "", parsed: "", seenMs: nowMs, gapMs: 0, changes: 0, everBits: [0, 0, 0, 0, 0, 0, 0, 0], flipMs: new Float64Array(64).fill(-Infinity) };
+      entry = { id: f.id, ext: f.ext, count: 0, window: 0, hz: 0, last: f, recent: [], changed: 0, hidden: false, name: "", parsed: "", seenMs: nowMs, gapMs: 0, gaps: [], quietMs: 0, changes: 0, everBits: [0, 0, 0, 0, 0, 0, 0, 0], flipMs: new Float64Array(64).fill(-Infinity) };
       this.ids.set(key, entry);
     }
     if (!entry) this.untracked++;
@@ -144,7 +156,12 @@ export class CanModel {
       entry.hidden = result.hidden;
       entry.name = result.name || entry.name;
       entry.parsed = result.parsed;
-      if (entry.count > 1) entry.gapMs = nowMs - entry.seenMs;
+      if (entry.count > 1) {
+        entry.gapMs = nowMs - entry.seenMs;
+        entry.gaps.push(Math.min(entry.gapMs, QUIET_CAP_MS));
+        if (entry.gaps.length > RECENT) entry.gaps.shift();
+        entry.quietMs = Math.max(...entry.gaps);
+      }
       entry.seenMs = nowMs;
     }
     this.log.push({ ...f, changed, parsed: result.parsed, hidden: result.hidden });

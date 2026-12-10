@@ -2,7 +2,7 @@
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import type { IdDetail } from "$lib/canBus/canBusStore.svelte";
   import { relTime } from "$lib/canBus/canFormat";
-  import { formatId } from "$lib/canBus/canIds";
+  import { displayId } from "$lib/canBus/canIds";
   import { changedMasks } from "$lib/canBus/canModel";
   import CanByteTile from "./CanByteTile.svelte";
 
@@ -35,7 +35,7 @@
   {:else}
     <div class="id-head">
       <div>
-        <h2>ID <span class="idn">{formatId(detail.id, detail.ext)}</span></h2>
+        <h2>ID <span class="idn">{displayId(detail.id, detail.ext)}</span></h2>
         <p class="muted">{detail.name || (detail.ext ? "Extended id" : "Standard id")} · DLC {detail.dlc}</p>
       </div>
       <button

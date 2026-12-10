@@ -10,6 +10,15 @@ export function formatId(id: number, ext: boolean): string {
   return id.toString(16).toUpperCase().padStart(ext ? 8 : 3, "0");
 }
 
+/** An id as shown in the ID list and ID details: formatId with a 0x prefix. */
+export const displayId = (id: number, ext: boolean): string => `0x${formatId(id, ext)}`;
+
+/** Filter text against an id: spaces, case and a leading 0x are ignored; empty matches every id. */
+export function idMatches(id: number, ext: boolean, text: string): boolean {
+  const needle = text.replace(/\s/g, "").toUpperCase().replace(/^0X/, "");
+  return formatId(id, ext).includes(needle);
+}
+
 /** OBD requests (0x7DF functional, 0x7E0-0x7E7 physical, 18DB33F1 extended functional) and responses. */
 export function isObdId(id: number, ext: boolean): boolean {
   if (ext) return id === 0x18db33f1 || (id & 0xffffff00) === 0x18daf100 || (id & 0xffff00ff) === 0x18da00f1;
@@ -32,7 +41,7 @@ export const isEcuId = (id: number, ext: boolean): boolean => ecuRequestId(id, e
 /** Sub line of an id row: the request an ECU answers, else the name, else the id kind. */
 export function idSub(id: number, ext: boolean, name: string): string {
   const request = ecuRequestId(id, ext);
-  return request !== null ? `request ${formatId(request, ext)}` : name || (ext ? "extended" : "standard");
+  return request !== null ? `request ${displayId(request, ext)}` : name || (ext ? "extended" : "standard");
 }
 
 export function hexBytes(data: ArrayLike<number>): string {
