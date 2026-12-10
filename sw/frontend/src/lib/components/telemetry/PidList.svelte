@@ -6,9 +6,8 @@
   import { safeHexColor } from "$lib/color";
   import { footerActions, groupPids, pidHex, pressRow, removeRows } from "$lib/telemetryView";
   import Icon from "$lib/Icon.svelte";
-  import { slide } from "svelte/transition";
-  import { accordion } from "$lib/components/accordion";
   import { swipeRow } from "./swipeRow";
+  import ListGroup from "$lib/components/list/ListGroup.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
   import SidebarHint from "./SidebarHint.svelte";
   import SidebarPanel from "./SidebarPanel.svelte";
@@ -55,11 +54,11 @@
   const isOpen = (key: string) => toggled[key] ?? startsOpen(key);
 
   // Icons per group, as in the mockup: available is a check, no data a waiting mark, not supported a cross.
-  const groupIcon: Record<string, { name: string; cls: string }> = {
-    available: { name: "circle-check", cls: "t-ok" },
-    nodata: { name: "clock", cls: "t-warn" },
-    unsupported: { name: "circle-minus", cls: "t-muted" },
-    trip: { name: "route", cls: "t-muted" },
+  const groupIcon: Record<string, { name: string; tone: "ok" | "warn" | "muted" }> = {
+    available: { name: "circle-check", tone: "ok" },
+    nodata: { name: "clock", tone: "warn" },
+    unsupported: { name: "circle-minus", tone: "muted" },
+    trip: { name: "route", tone: "muted" },
   };
 
   // With a plot selected, a press ticks the PID onto that plot. With none, a press selects one PID for Edit.
@@ -93,24 +92,7 @@
   }
 </script>
 
-{#snippet head(key: string, title: string, count: number, icon?: { name: string; cls: string })}
-  <button
-    type="button"
-    class="sb-gh"
-    class:sub={!icon}
-    aria-expanded={isOpen(key)}
-    aria-controls="grpl-{key}"
-    onclick={() => (toggled[key] = !isOpen(key))}
-  >
-    <span class="chev"><Icon name="chevron-down" size={18} /></span>
-    {#if icon}<span class="gi {icon.cls}"><Icon name={icon.name} size={18} /></span>{/if}
-    <span>{title}</span>
-    <span class="cnt">{count}</span>
-  </button>
-{/snippet}
-
 {#snippet cards(items: PidRow[])}
-  <ul class="sb-list">
     {#each items as row (row)}
       {@const index = telemetryStore.local_piddef.indexOf(row)}
       {@const hex = pidHex(parseInt(row.pid, 16), row.mode)}
@@ -161,7 +143,6 @@
         {/snippet}
       </ListRow>
     {/each}
-  </ul>
 {/snippet}
 
 <SidebarPanel>
@@ -195,27 +176,26 @@
 
   <div class="pl-groups">
     {#each groups as group (group.key)}
-      <section class="sb-group" aria-labelledby="grp-{group.key}">
-        <h3 id="grp-{group.key}" class="sb-gtop">
-          {@render head(group.key, group.title, group.items.length, groupIcon[group.key])}
-        </h3>
-        {#if isOpen(group.key)}
-          <div class="sb-gl" id="grpl-{group.key}" transition:slide={accordion()}>
-            {#if group.sections}
-              {#each group.sections as section (section.key)}
-                <section class="sb-group">
-                  <h4 style="margin: 0; font-size: inherit;">{@render head(section.key, section.title, section.items.length)}</h4>
-                  {#if isOpen(section.key)}
-                    <div id="grpl-{section.key}" transition:slide={accordion()}>{@render cards(section.items)}</div>
-                  {/if}
-                </section>
-              {/each}
-            {:else}
-              {@render cards(group.items)}
-            {/if}
-          </div>
+      {@const gi = groupIcon[group.key]}
+      <ListGroup
+        title={group.title}
+        icon={gi.name}
+        tone={gi.tone}
+        count={group.items.length}
+        collapsible
+        sections={!!group.sections}
+        bind:open={() => isOpen(group.key), (v) => (toggled[group.key] = v)}
+      >
+        {#if group.sections}
+          {#each group.sections as section (section.key)}
+            <ListGroup sub title={section.title} count={section.items.length} collapsible bind:open={() => isOpen(section.key), (v) => (toggled[section.key] = v)}>
+              {@render cards(section.items)}
+            </ListGroup>
+          {/each}
+        {:else}
+          {@render cards(group.items)}
         {/if}
-      </section>
+      </ListGroup>
     {:else}
       {#if replay}
         <p class="sb-empty"><b>No PIDs</b>This trip has no recorded values.</p>
@@ -248,16 +228,5 @@
     flex-direction: column;
     gap: 8px;
     padding: 0 4px;
-  }
-  /* Top-level group headings stick under the PIDs header on the shared float layer, so cards scroll under them blurred. */
-  /* Group headings scroll with their cards. */
-  .sb-gtop {
-    margin: 0;
-    padding: 0;
-    font-size: inherit;
-  }
-  .sb-group > h3,
-  .sb-group > h4 {
-    display: block;
   }
 </style>
