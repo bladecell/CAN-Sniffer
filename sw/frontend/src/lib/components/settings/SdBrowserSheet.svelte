@@ -10,7 +10,9 @@
   import { entryPath, parseListing, type SdEntry } from "$lib/sdBrowser";
   import { formatBytes } from "$lib/recorderView";
 
-  let { open, start = [], onClose }: { open: boolean; start?: string[]; onClose: () => void } = $props();
+  /** `pick`: choose one file. Only folders and accepted files show, a tap on a file picks it, nothing can be changed. */
+  type Pick = { accept: (e: SdEntry) => boolean; onPick: (path: string) => void };
+  let { open, start = [], title = "Files", pick, onClose }: { open: boolean; start?: string[]; title?: string; pick?: Pick; onClose: () => void } = $props();
 
   let parts = $state<string[]>([]);
   let entries = $state<SdEntry[]>([]);
@@ -65,8 +67,11 @@
     void load();
   }
 
+  const shown = $derived(pick ? entries.filter((e) => e.dir || pick.accept(e)) : entries);
+
   function tap(e: SdEntry) {
-    if (selecting) picked = picked.includes(e.name) ? picked.filter((n) => n !== e.name) : [...picked, e.name];
+    if (pick && !e.dir) pick.onPick(entryPath(parts, e.name));
+    else if (selecting) picked = picked.includes(e.name) ? picked.filter((n) => n !== e.name) : [...picked, e.name];
     else if (e.dir) {
       parts = [...parts, e.name];
       active = null;
@@ -157,13 +162,15 @@
   }
 </script>
 
-<Sheet {open} title="Files" {onClose}>
+<Sheet {open} {title} {onClose}>
   <nav class="sdb-crumbs" aria-label="Folder">
     {#each ["SD card", ...parts] as name, i (i)}
       {#if i > 0}<span class="sdb-sep" aria-hidden="true">/</span>{/if}
       <button type="button" class="sdb-crumb" aria-current={i === parts.length ? "page" : undefined} onclick={() => goTo(i)}>{name}</button>
     {/each}
-    <button type="button" class="chip sdb-sel" aria-pressed={selecting} onclick={toggleSelect}>{selecting ? "Done" : "Select"}</button>
+    {#if !pick}
+      <button type="button" class="chip sdb-sel" aria-pressed={selecting} onclick={toggleSelect}>{selecting ? "Done" : "Select"}</button>
+    {/if}
   </nav>
 
   <div class="sdb">
@@ -183,7 +190,7 @@
               <span class="sdb-nm">Back</span>
             </button>
           {/if}
-          {#each entries as e (e.name)}
+          {#each shown as e (e.name)}
             {@const on = picked.includes(e.name)}
             <button type="button" class="sdb-row" class:on class:act={!selecting && active === e.name} aria-pressed={selecting ? on : undefined} onclick={() => tap(e)}>
               {#if selecting}<span class="sdb-ck"><Icon name="check" size={14} /></span>{/if}
@@ -192,12 +199,12 @@
               {#if !e.dir}<span class="sdb-meta">{formatBytes(e.size)}</span>{:else}<Icon name="chevron-right" size={14} />{/if}
             </button>
           {/each}
-          {#if entries.length === 0}<p class="sdb-none">Empty folder</p>{/if}
+          {#if shown.length === 0}<p class="sdb-none">{entries.length === 0 ? "Empty folder" : "No matching files"}</p>{/if}
         </div>
         {#if truncated}<p class="sdb-none">Only the first {entries.length} entries are shown.</p>{/if}
       {/if}
     </div>
-    {#if cur && !selecting}
+    {#if cur && !selecting && !pick}
       <aside class="sdb-detail" aria-label="Selected item">
         <Icon name={iconFor(cur)} size={28} />
         <h3>{cur.name}</h3>

@@ -46,6 +46,7 @@ Two LittleFS partitions beside `www` (`partitions.csv`, `ota.md`), mounted by th
 
 ## DTC description database
 - Files: the `dtc_desc_path` file (`/sdcard/config/dtcs.bin` by default, `DTC_DESC_DB_PATH`) is tried first, then the built-in `/defaults/dtcs.bin`. A missing or unreadable override falls through to the built-in copy.
+- Settings > Storage: Built-in saves `dtc_desc_path` = `/defaults/dtcs.bin`, which keeps any card file. Browse picks a `.bin` on the card and saves its `/sdcard/…` path. Upload writes `/sdcard/config/dtcs.bin` and selects it. Remove deletes the selected card file and leaves the setting, so the built-in copy answers. Path changes apply after a restart.
 - Format: a flat array of fixed 128-byte records, no header, no index, no checksum, no multi-byte numbers (so no endianness).
 
 | Offset | Size | Content |

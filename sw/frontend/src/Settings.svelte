@@ -72,7 +72,7 @@
       case "recorder":
         return vehicleStore.obd2Status?.auto_poll ? "Auto poll on" : "Auto poll off";
       case "storage":
-        return "Card and PID folder";
+        return "Card and DTC file";
       case "access":
         return auth.view.loggedIn ? "Logged in" : "Log in to change";
       case "device":
@@ -133,7 +133,7 @@
   {:else if id === "device"}
     <DeviceGroup q={q} {doc} />
   {:else if id === "storage"}
-    <StorageGroup q={q} />
+    <StorageGroup q={q} {doc} {canUse} />
   {:else if !canUse}
     <div class="st-none">
       <p>Log in to read and change these settings.</p>
