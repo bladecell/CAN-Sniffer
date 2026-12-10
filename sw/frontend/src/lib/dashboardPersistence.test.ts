@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  boundedText, checkDashboardsPath, createDashboardPersistence, DASHBOARDS_DEVICE, dashboardsSourceText, isJsonEntry, LEGACY_SD_PATH, LOCAL_KEY, MAX_DOC_BYTES,
+  boundedText, checkDashboardsFile, checkDashboardsPath, saveToCard, SD_DASHBOARDS, createDashboardPersistence, DASHBOARDS_DEVICE, dashboardsSourceText, isJsonEntry, LEGACY_SD_PATH, LOCAL_KEY, MAX_DOC_BYTES,
   type DashboardsApi,
 } from "./dashboardPersistence";
 import type { DashboardsDoc } from "./dashboardModel";
@@ -51,6 +51,30 @@ describe("paths", () => {
     expect(checkDashboardsPath("/sdcard/" + "a".repeat(243) + ".json")).not.toBeNull();
     expect(isJsonEntry({ name: "a.JSON", dir: false, size: 1 })).toBe(true);
     expect(isJsonEntry({ name: "a.json", dir: true, size: 0 })).toBe(false);
+  });
+});
+
+describe("card file", () => {
+  test("a card file is checked before it is chosen", async () => {
+    expect(await checkDashboardsFile(async () => new Response(JSON.stringify(docAt(3))))).toBeNull();
+    expect(await checkDashboardsFile(async () => new Response("{bad"))).toBe("Not a dashboards file.");
+    expect(await checkDashboardsFile(async () => new Response('{"pids":[]}'))).toBe("Not a dashboards file.");
+    expect(await checkDashboardsFile(async () => new Response("x".repeat(64 * 1024 + 1)))).toContain("64 KB");
+    expect(await checkDashboardsFile(async () => new Response("", { status: 503 }))).toContain("503");
+    expect(await checkDashboardsFile(async () => { throw new Error("offline"); })).toBe("offline");
+  });
+  test("saving to the card uploads the document to config/dashboards.json", async () => {
+    expect(SD_DASHBOARDS).toBe("/sdcard/config/dashboards.json");
+    const sent: string[] = [];
+    const upload = async (path: string, blob: Blob) => { sent.push(path, await blob.text()); return new Response("{}"); };
+    expect(await saveToCard(docAt(4), upload)).toBeNull();
+    expect(sent[0]).toBe("config/dashboards.json");
+    expect(JSON.parse(sent[1]).updatedAt).toBe(4);
+    expect(await saveToCard(docAt(4), async () => new Response("", { status: 507 }))).toContain("507");
+    expect(await saveToCard(docAt(4), async () => { throw new Error("offline"); })).toBe("offline");
+    const calls: string[] = [];
+    expect(await saveToCard(docAt(4, "ž".repeat(33_000)), async (p) => { calls.push(p); return new Response("{}"); })).toContain("64 KB");
+    expect(calls).toEqual([]);
   });
 });
 
