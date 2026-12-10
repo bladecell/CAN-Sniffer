@@ -30,7 +30,8 @@
 
   async function load() {
     const mine = ++seq;
-    status = "loading";
+    // A shown listing stays up while the next folder loads, so changing folder does not blink.
+    if (status !== "ok") status = "loading";
     try {
       const res = await firmwareApi.sdTree(parts.join("/"), { depth: 0, limit: 512 });
       if (mine !== seq) return;
