@@ -55,8 +55,7 @@ export const ROW = {
   recContinuous: { title: "Keep polling", kw: "recorder continuous polling auto poll bus connected trigger readings" },
   sdStatus: { title: "Card status", kw: "sd card inserted removed mounted eject status" },
   sdUsage: { title: "Card usage", kw: "storage capacity sd used full" },
-  dtcFile: { title: "DTC descriptions file", kw: "dtc fault code description bin path" },
-  sdFolders: { title: "Folders", kw: "folders paths config logs captures trips rules send" },
+  dtcFile: { title: "DTC descriptions file", kw: "dtc fault code description bin path built-in builtin source" },
   sdBrowse: { title: "Browse files", kw: "files folders download delete browse sd card" },
   sdFormat: { title: "Format card", kw: "erase wipe destroy sd card" },
   session: { title: "Session", kw: "log out login" },
@@ -84,7 +83,7 @@ export const GROUP: Record<GroupId, GroupMeta> = {
   can: { id: "can", title: "CAN bus", icon: "engine", kw: "bitrate baud queue obd can filter mask acceptance", rows: [ROW.bitrate, ROW.rxQueue, ROW.txQueue, ROW.hwFilter] },
   sleep: { id: "sleep", title: "Sleep", icon: "moon", kw: "sleep battery voltage idle power drain", rows: [ROW.sleepState, ROW.batteryNow, ROW.keepAwake, ROW.sleepAuto, ROW.stayAwakeV, ROW.lowBatteryV, ROW.sleepNow] },
   recorder: { id: "recorder", title: "Recorder", icon: "route", kw: "recorder trip start polling trigger automatic", rows: [ROW.autoPoll, ROW.recTrigger, ROW.recContinuous] },
-  storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.sdFolders, ROW.dtcFile, ROW.sdBrowse, ROW.sdFormat] },
+  storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.dtcFile, ROW.sdBrowse, ROW.sdFormat] },
   access: { id: "access", title: "Access", icon: "lock", kw: "pin login log out password", rows: [ROW.session, ROW.savedPin, ROW.changePin] },
   device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.uptime, ROW.lastReset, ROW.freeMemory, ROW.debugMode, ROW.restart] },
 };
@@ -168,7 +167,7 @@ export interface HwFilter {
 export interface SettingsDoc {
   wifi: { ssid: string; channel: number; mode: number; sta_ssid: string };
   can: { bitrate: number; rx_queue_size: number; tx_queue_depth: number; hwFilter: HwFilter | null; debug: boolean | null };
-  system: { pid_def_path: string; power: PowerSettings | null };
+  system: { pid_def_path: string; dtc_desc_path: string | null; power: PowerSettings | null };
 }
 
 export interface PowerSettings {
@@ -201,7 +200,7 @@ export function parseSettingsDoc(raw: unknown): SettingsDoc | null {
   return {
     wifi: { ssid, channel, mode, sta_ssid },
     can: { bitrate, rx_queue_size, tx_queue_depth, hwFilter: parseHwFilter(c), debug: typeof c.debug === "boolean" ? c.debug : null },
-    system: { pid_def_path, power: parsePower(s) },
+    system: { pid_def_path, dtc_desc_path: str(s.dtc_desc_path), power: parsePower(s) },
   };
 }
 

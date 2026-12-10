@@ -684,7 +684,3 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.st-fnote {
-  color: var(--ctl-sub);
-  font-weight: 500;
-}
