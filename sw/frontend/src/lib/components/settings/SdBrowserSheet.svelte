@@ -11,6 +11,8 @@
   import { formatBytes } from "$lib/recorderView";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { checkDtcPath, dtcPathOf, isBinEntry } from "$lib/dtcFile";
+  import { checkDashboardsPath, isJsonEntry } from "$lib/dashboardPersistence";
+  import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
 
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();
 
@@ -91,6 +93,16 @@
     return checkDtcPath(path) === null ? path : null;
   });
   const dtcInUse = $derived(curDtcPath !== null && curDtcPath === settingsStore.doc?.system.dtc_desc_path);
+  /** Firmware path when the selected file can be the dashboards file. */
+  const curDashPath = $derived.by(() => {
+    if (!cur || !isJsonEntry(cur)) return null;
+    const path = dtcPathOf(entryPath(parts, cur.name));
+    return checkDashboardsPath(path) === null ? path : null;
+  });
+  const dashInUse = $derived(curDashPath !== null && curDashPath === settingsStore.doc?.system.dashboards_path);
+  async function useAsDashboards(path: string) {
+    if (await settingsStore.save("system", { dashboards_path: path }, false)) void dashboardDocStore.sync();
+  }
   const nameError = $derived.by(() => {
     const v = nameDlg?.value.trim() ?? "";
     if (v === "") return "Enter a name.";
@@ -240,6 +252,9 @@
         <div class="sdb-acts">
           {#if curDtcPath !== null}
             <button type="button" class="btn" disabled={busy || dtcInUse || !settingsStore.doc || settingsStore.saving} onclick={() => curDtcPath && settingsStore.save("system", { dtc_desc_path: curDtcPath })}><Icon name="check" size={16} />{dtcInUse ? "DTC file in use" : "Use as DTC file"}</button>
+          {/if}
+          {#if curDashPath !== null}
+            <button type="button" class="btn" disabled={busy || dashInUse || !settingsStore.doc || settingsStore.saving} onclick={() => curDashPath && useAsDashboards(curDashPath)}><Icon name="check" size={16} />{dashInUse ? "Dashboards file in use" : "Use as dashboards file"}</button>
           {/if}
           <button type="button" class="btn" disabled={busy} onclick={() => downloadOne(cur)}><Icon name="download" size={16} />Download</button>
           <button type="button" class="btn" disabled={busy} onclick={() => (nameDlg = { kind: "copy", value: copyName(cur.name) })}><Icon name="copy" size={16} />Copy</button>

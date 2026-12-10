@@ -7,7 +7,6 @@
   import ViewHeader from "$lib/components/listDetail/ViewHeader.svelte";
   import { auth } from "$lib/auth.svelte";
   import { dashboardDocStore as store } from "$lib/dashboardDocStore.svelte";
-  import { sdCardStore, SD_UNAVAILABLE_TEXT } from "$lib/sdCardStore.svelte";
   import { type Card, sizeLimits } from "$lib/dashboardModel";
   import { TEMPLATES, templateById, templateForName, type TemplateId } from "$lib/dashboardTemplates";
   import type { SectionRef } from "$lib/dashboardGrid";
@@ -65,7 +64,7 @@
     };
   });
 
-  // The layout on the SD card is read once the user is logged in. Before that the local copy is shown.
+  // The layout is read from the device (open GET); the local copy shows until it answers.
   $effect(() => {
     if (auth.canUseGated) untrack(() => void store.sync());
   });
@@ -234,7 +233,7 @@
       {#snippet status()}
         {#if statusLine}<p class="db-status">{statusLine}</p>{/if}
         {#if view.save.sd === "failed"}
-          <p class="db-status db-status-save" role="status">{sdCardStore.unavailable ? SD_UNAVAILABLE_TEXT : `The SD card write failed: ${view.save.message ?? "unknown error"}`}</p>
+          <p class="db-status db-status-save" role="status">{`Saving to the device failed: ${view.save.message ?? "unknown error"}`}</p>
         {/if}
       {/snippet}
 
@@ -285,7 +284,7 @@
   {#if view.loading}
     <section class="db-panel" role="status">
       <h2><span class="db-spin" aria-hidden="true"></span> Loading your dashboard</h2>
-      <p>Reading the layout from the SD card.</p>
+      <p>Reading the layout from the device.</p>
     </section>
   {:else if fresh}
     <section class="db-panel" aria-labelledby="db-start-h">
@@ -350,7 +349,7 @@
 {#snippet unreadable()}
   <section class="db-panel db-warn" role="alert">
     <span class="db-chip">Layout file unreadable</span>
-    <p>The SD card copy of the dashboards could not be read, so this is the copy saved in this browser. Your changes are saved here until the SD card works again.</p>
+    <p>The saved dashboards could not be read, so this is the copy from this browser. Changes stay in this browser until the saved copy can be read.</p>
     <div><button type="button" class="btn" onclick={() => void store.sync()}>Try again</button></div>
   </section>
 {/snippet}

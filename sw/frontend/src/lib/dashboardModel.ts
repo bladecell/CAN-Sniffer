@@ -4,7 +4,8 @@ import { templateById, type DashboardTemplate } from "./dashboardTemplates";
 
 export const CAPS = { dashboards: 8, sectionsPerDashboard: 12, cardsPerSection: 24, cardsTotal: 150 } as const;
 export const COLUMNS = 6;
-export const MAX_DOC_CHARS = 256 * 1024;
+/** Matches the firmware PUT limit (64 KiB of UTF-8 is at most 64 Ki characters). */
+export const MAX_DOC_CHARS = 64 * 1024;
 const NAME_MAX = 40;
 const TITLE_MAX = 60;
 export const OVERVIEW_MAX_ITEMS = 12;

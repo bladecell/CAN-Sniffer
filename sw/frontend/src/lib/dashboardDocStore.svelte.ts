@@ -7,11 +7,10 @@ import { firmwareApi } from "./firmwareApi.svelte";
 // Reactive wrapper around the dashboard controller.
 const persistence = createDashboardPersistence({
   storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) },
-  sd: {
-    download: (path) => firmwareApi.downloadSdFile(path),
-    upload: (path, blob) => firmwareApi.uploadSdFile(path, blob),
-    copy: (source, destination) => firmwareApi.copySdFile(source, destination),
-    remove: (path) => firmwareApi.deleteSdFile(path),
+  api: {
+    get: () => firmwareApi.dashboards(),
+    put: (json) => firmwareApi.putDashboards(json),
+    readLegacy: (path) => firmwareApi.downloadSdFile(path),
   },
   now: () => Date.now(),
 });
@@ -29,7 +28,10 @@ const controller = createDashboardController({
   },
 });
 
-/** Read `view` inside an effect or template; it re-runs on every change. Call `sync()` once the user is logged in. */
+// GET /dashboards is open: read the device copy at once. `sync()` runs again after login to write and migrate.
+void controller.sync();
+
+/** Read `view` inside an effect or template; it re-runs on every change. Call `sync()` once the user is logged in, or when the dashboards file changes. */
 export const dashboardDocStore = {
   ...controller,
   get view() {

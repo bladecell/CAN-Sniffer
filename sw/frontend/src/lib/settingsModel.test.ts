@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   GROUP,
+  ROW,
   GROUP_IDS,
   buildCanPatch,
   buildHwFilterPatch,
@@ -34,7 +35,7 @@ import {
 const doc: SettingsDoc = {
   wifi: { ssid: "CAN-Sniffer", channel: 6, mode: 2, sta_ssid: "" },
   can: { bitrate: 500000, rx_queue_size: 20, tx_queue_depth: 20, hwFilter: null, debug: null },
-  system: { pid_def_path: "/sdcard/pids/pid.json", dtc_desc_path: null, power: null },
+  system: { pid_def_path: "/sdcard/pids/pid.json", dtc_desc_path: null, dashboards_path: null, power: null },
 };
 
 describe("search", () => {
@@ -143,9 +144,14 @@ describe("wire guards", () => {
     expect(parseSettingsDoc(raw)).toEqual({
       wifi: { ssid: "CAN-Sniffer", channel: 6, mode: 2, sta_ssid: "" },
       can: { bitrate: 500000, rx_queue_size: 20, tx_queue_depth: 20, hwFilter: null, debug: true },
-      system: { pid_def_path: "/sdcard/pid.json", dtc_desc_path: null, power: null },
+      system: { pid_def_path: "/sdcard/pid.json", dtc_desc_path: null, dashboards_path: null, power: null },
     });
     expect(parseSettingsDoc({ ...raw, system: { ...raw.system, dtc_desc_path: "/defaults/dtcs.bin" } })?.system.dtc_desc_path).toBe("/defaults/dtcs.bin");
+    expect(parseSettingsDoc({ ...raw, system: { ...raw.system, dashboards_path: "/sdcard/ui/d.json" } })?.system.dashboards_path).toBe("/sdcard/ui/d.json");
+  });
+
+  test("Storage has a Dashboards file row", () => {
+    expect(GROUP.storage.rows).toContain(ROW.dashboardsFile);
   });
 
   test("Storage has no Folders row", () => {

@@ -1,34 +1,58 @@
 import { describe, expect, test } from "bun:test";
-import { boundedText, createDashboardPersistence, DASHBOARDS_PATH, DASHBOARDS_TMP_PATH, LOCAL_KEY, type SdFiles } from "./dashboardPersistence";
-import { MAX_DOC_CHARS, type DashboardsDoc } from "./dashboardModel";
+import {
+  boundedText, checkDashboardsPath, createDashboardPersistence, DASHBOARDS_DEVICE, dashboardsSourceText, isJsonEntry, LEGACY_SD_PATH, LOCAL_KEY, MAX_DOC_BYTES,
+  type DashboardsApi,
+} from "./dashboardPersistence";
+import type { DashboardsDoc } from "./dashboardModel";
 
 const docAt = (updatedAt: number, name = "D"): DashboardsDoc => ({ version: 1, updatedAt, dashboards: [{ id: "d" + updatedAt, name, sections: [] }] });
 
-function setup(opts: { local?: string; sd?: string | number | "throw"; now?: number } = {}) {
+type Remote = string | number | "throw" | undefined;
+
+/** Fake firmware: `device` is the GET /dashboards body (or a status), `legacy` the old SD file. */
+function setup(opts: { local?: string; device?: Remote; legacy?: Remote; putStatus?: number; now?: number } = {}) {
   const store = new Map<string, string>();
   if (opts.local !== undefined) store.set(LOCAL_KEY, opts.local);
-  const files = new Map<string, string>();
-  if (typeof opts.sd === "string" && opts.sd !== "throw") files.set(DASHBOARDS_PATH, opts.sd);
+  let device = opts.device;
+  const legacy = opts.legacy;
   const calls: string[] = [];
-  const sd: SdFiles = {
-    async download(p) {
-      calls.push(`get ${p}`);
-      if (opts.sd === "throw") throw new Error("net");
-      if (typeof opts.sd === "number") return new Response("{}", { status: opts.sd });
-      const t = files.get(p);
-      return t === undefined ? new Response("{}", { status: 404 }) : new Response(t);
+  const reply = (v: Remote) => {
+    if (v === "throw") throw new Error("net");
+    if (typeof v === "number") return new Response("{}", { status: v });
+    return v === undefined ? new Response('{"error":"NOT_FOUND"}', { status: 404 }) : new Response(v);
+  };
+  const api: DashboardsApi = {
+    async get() { calls.push("get"); return reply(device); },
+    async put(json) {
+      calls.push("put");
+      if (opts.putStatus) return new Response("{}", { status: opts.putStatus });
+      device = json;
+      return new Response('{"status":"success"}');
     },
-    async upload(p, blob) { calls.push(`put ${p}`); files.set(p, await blob.text()); return new Response("{}"); },
-    async copy(s, d) { calls.push(`copy ${s} ${d}`); const t = files.get(s); if (t === undefined) return new Response("{}", { status: 404 }); files.set(d, t); return new Response("{}"); },
-    async remove(p) { calls.push(`del ${p}`); files.delete(p); return new Response("{}"); },
+    async readLegacy(path) { calls.push(`legacy ${path}`); return reply(legacy); },
   };
   const p = createDashboardPersistence({
     storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
-    sd,
+    api,
     now: () => opts.now ?? 1000,
   });
-  return { p, store, files, calls };
+  return { p, store, calls, device: () => device };
 }
+
+describe("paths", () => {
+  test("device default, source text, card files", () => {
+    expect(DASHBOARDS_DEVICE).toBe("/userdata/ui/dashboards.json");
+    expect(dashboardsSourceText(DASHBOARDS_DEVICE)).toBe("Device");
+    expect(dashboardsSourceText("/sdcard/ui/d.json")).toBe("/sdcard/ui/d.json");
+    expect(checkDashboardsPath("/sdcard/ui/d.json")).toBeNull();
+    expect(checkDashboardsPath("/sdcard/ui/d.txt")).not.toBeNull();
+    expect(checkDashboardsPath("/tmp/d.json")).not.toBeNull();
+    expect(checkDashboardsPath("/sdcard/../userdata/d.json")).not.toBeNull();
+    expect(checkDashboardsPath("/sdcard/" + "a".repeat(243) + ".json")).not.toBeNull();
+    expect(isJsonEntry({ name: "a.JSON", dir: false, size: 1 })).toBe(true);
+    expect(isJsonEntry({ name: "a.json", dir: true, size: 0 })).toBe(false);
+  });
+});
 
 describe("local copy", () => {
   test("round trip, corrupt and absent give null", () => {
@@ -42,7 +66,7 @@ describe("local copy", () => {
   test("a throwing storage never throws out", () => {
     const p = createDashboardPersistence({
       storage: { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("quota"); } },
-      sd: setup().p as never,
+      api: { get: async () => new Response(""), put: async () => new Response(""), readLegacy: async () => new Response("") },
       now: () => 1,
     });
     expect(p.loadLocal()).toBeNull();
@@ -50,98 +74,136 @@ describe("local copy", () => {
   });
 });
 
-describe("writeSd", () => {
-  test("temp file then atomic copy, then temp removed", async () => {
-    const { p, calls, files } = setup();
-    expect(await p.writeSd(docAt(7))).toBeNull();
-    expect(calls).toEqual([`put ${DASHBOARDS_TMP_PATH}`, `copy ${DASHBOARDS_TMP_PATH} ${DASHBOARDS_PATH}`, `del ${DASHBOARDS_TMP_PATH}`]);
-    expect(JSON.parse(files.get(DASHBOARDS_PATH)!).updatedAt).toBe(7);
-  });
-  test("failed copy reports a message and leaves the old file", async () => {
-    const { p, files } = setup({ sd: JSON.stringify(docAt(1)) });
-    const orig = files.get(DASHBOARDS_PATH);
-    const failing = createDashboardPersistence({
-      storage: { getItem: () => null, setItem: () => {} },
-      sd: { download: async () => new Response(""), upload: async () => new Response("{}"), copy: async () => new Response('{"reason":"SD busy"}', { status: 503 }), remove: async () => new Response("{}") },
-      now: () => 1,
-    });
-    expect(await failing.writeSd(docAt(2))).toContain("503");
-    expect(files.get(DASHBOARDS_PATH)).toBe(orig);
-    void p;
-  });
-  test("a rejected request is a message, not a throw", async () => {
-    const failing = createDashboardPersistence({
-      storage: { getItem: () => null, setItem: () => {} },
-      sd: { download: async () => new Response(""), upload: async () => { throw new Error("offline"); }, copy: async () => new Response(""), remove: async () => new Response("") },
-      now: () => 1,
-    });
-    expect(await failing.writeSd(docAt(2))).toBe("offline");
-  });
-});
-
 describe("save", () => {
   test("logged out: local only", async () => {
     const { p, calls, store } = setup();
-    const r = await p.save(docAt(5), false);
-    expect(r).toEqual({ sd: "skipped" });
+    expect(await p.save(docAt(5), false)).toEqual({ sd: "skipped" });
     expect(calls).toEqual([]);
     expect(store.has(LOCAL_KEY)).toBe(true);
   });
-  test("logged in: local and SD; SD failure keeps the local copy", async () => {
-    const a = setup();
-    expect(await a.p.save(docAt(5), true)).toEqual({ sd: "saved" });
-    const b = createDashboardPersistence({
+  test("logged in: one PUT of the document", async () => {
+    const { p, calls, device } = setup();
+    expect(await p.save(docAt(5), true)).toEqual({ sd: "saved" });
+    expect(calls).toEqual(["put"]);
+    expect(JSON.parse(device() as string).updatedAt).toBe(5);
+  });
+  test("firmware errors come back as messages", async () => {
+    for (const [status, text] of [[409, "full"], [413, "too large"], [503, "SD card"], [500, "500"]] as const) {
+      const r = await setup({ putStatus: status }).p.save(docAt(1), true);
+      expect(r.sd).toBe("failed");
+      expect(r.message?.toLowerCase()).toContain(text.toLowerCase());
+    }
+  });
+  test("a rejected request is a message, not a throw", async () => {
+    const p = createDashboardPersistence({
       storage: { getItem: () => null, setItem: () => {} },
-      sd: { download: async () => new Response(""), upload: async () => new Response("no", { status: 500 }), copy: async () => new Response(""), remove: async () => new Response("") },
+      api: { get: async () => new Response(""), put: async () => { throw new Error("offline"); }, readLegacy: async () => new Response("") },
       now: () => 1,
     });
-    const r = await b.save(docAt(1), true);
+    expect(await p.save(docAt(2), true)).toEqual({ sd: "failed", message: "offline" });
+  });
+  test("over 64 KiB is refused before sending, counted in UTF-8 bytes", async () => {
+    expect(MAX_DOC_BYTES).toBe(64 * 1024);
+    // 33 000 two-byte letters: under 64K characters, over 64 KiB of UTF-8.
+    const big = docAt(5, "ž".repeat(33_000));
+    const json = JSON.stringify(big);
+    expect(new TextEncoder().encode(json).length).toBeGreaterThan(64 * 1024);
+    expect(json.length).toBeLessThan(64 * 1024);
+    const { p, calls, store } = setup();
+    const r = await p.save(big, true);
     expect(r.sd).toBe("failed");
+    expect(r.message).toContain("64 KB");
+    expect(calls).toEqual([]);
+    expect(store.has(LOCAL_KEY)).toBe(true);
   });
 });
 
-describe("sync after login", () => {
-  test("newer SD wins and refreshes the local copy", async () => {
-    const { p, store } = setup({ local: JSON.stringify(docAt(5, "local")), sd: JSON.stringify(docAt(9, "sd")) });
-    const r = await p.sync();
-    expect(r.source).toBe("sd");
-    expect(r.doc.dashboards[0].name).toBe("sd");
+describe("sync", () => {
+  test("before login the device copy is read but nothing is written", async () => {
+    const a = setup({ local: JSON.stringify(docAt(9, "local")), device: JSON.stringify(docAt(5, "dev")) });
+    const r = await a.p.sync(false);
+    expect(r.doc.dashboards[0].name).toBe("local");
+    expect(a.calls).toEqual(["get"]);
+    const b = setup({ local: JSON.stringify(docAt(5, "local")), device: JSON.stringify(docAt(9, "dev")) });
+    expect((await b.p.sync(false)).source).toBe("device");
+    expect(JSON.parse(b.store.get(LOCAL_KEY)!).updatedAt).toBe(9);
+    const c = setup({ local: JSON.stringify(docAt(5)) });
+    expect((await c.p.sync(false)).source).toBe("local");
+    expect(c.calls).toEqual(["get"]);
+  });
+  test("newer device copy wins and refreshes the local copy", async () => {
+    const { p, store, calls } = setup({ local: JSON.stringify(docAt(5, "local")), device: JSON.stringify(docAt(9, "dev")) });
+    const r = await p.sync(true);
+    expect(r.source).toBe("device");
+    expect(r.doc.dashboards[0].name).toBe("dev");
     expect(JSON.parse(store.get(LOCAL_KEY)!).updatedAt).toBe(9);
+    expect(calls).toEqual(["get"]);
   });
-  test("newer local wins and is pushed to the SD card", async () => {
-    const { p, files } = setup({ local: JSON.stringify(docAt(9, "local")), sd: JSON.stringify(docAt(5, "sd")) });
-    const r = await p.sync();
-    expect(r.source).toBe("local");
-    expect(JSON.parse(files.get(DASHBOARDS_PATH)!).dashboards[0].name).toBe("local");
+  test("newer local wins and is PUT when logged in", async () => {
+    const { p, device } = setup({ local: JSON.stringify(docAt(9, "local")), device: JSON.stringify(docAt(5, "dev")) });
+    expect((await p.sync(true)).source).toBe("local");
+    expect(JSON.parse(device() as string).dashboards[0].name).toBe("local");
   });
-  test("equal timestamps keep the SD copy", async () => {
-    const { p } = setup({ local: JSON.stringify(docAt(5, "local")), sd: JSON.stringify(docAt(5, "sd")) });
-    expect((await p.sync()).doc.dashboards[0].name).toBe("sd");
+  test("equal timestamps keep the device copy", async () => {
+    const { p } = setup({ local: JSON.stringify(docAt(5, "local")), device: JSON.stringify(docAt(5, "dev")) });
+    expect((await p.sync(true)).doc.dashboards[0].name).toBe("dev");
   });
-  test("missing SD file: local is pushed; nothing at all gives the default template", async () => {
-    const a = setup({ local: JSON.stringify(docAt(5)) });
-    expect((await a.p.sync()).source).toBe("local");
-    expect(a.files.has(DASHBOARDS_PATH)).toBe(true);
+  test("404 after login migrates the old SD file once; the SD file is only read", async () => {
+    const { p, calls, device, store } = setup({ legacy: JSON.stringify(docAt(7, "sd")) });
+    const r = await p.sync(true);
+    expect(r.doc.dashboards[0].name).toBe("sd");
+    expect(calls).toEqual(["get", `legacy ${LEGACY_SD_PATH}`, "put"]);
+    expect(JSON.parse(device() as string).dashboards[0].name).toBe("sd");
+    expect(JSON.parse(store.get(LOCAL_KEY)!).updatedAt).toBe(7);
+    calls.length = 0;
+    await p.sync(true);
+    expect(calls).toEqual(["get"]);
+  });
+  test("migration keeps a newer local copy over the old SD file", async () => {
+    const { p, device } = setup({ local: JSON.stringify(docAt(9, "local")), legacy: JSON.stringify(docAt(7, "sd")) });
+    expect((await p.sync(true)).doc.dashboards[0].name).toBe("local");
+    expect(JSON.parse(device() as string).dashboards[0].name).toBe("local");
+  });
+  test("404 with no usable SD file seeds from the local copy; nothing at all gives the default, unstored", async () => {
+    for (const legacy of [undefined, "{bad"] as const) {
+      const a = setup({ local: JSON.stringify(docAt(5, "local")), legacy });
+      expect((await a.p.sync(true)).doc.dashboards[0].name).toBe("local");
+      expect(JSON.parse(a.device() as string).updatedAt).toBe(5);
+    }
     const b = setup({ now: 42 });
-    const r = await b.p.sync();
+    const r = await b.p.sync(true);
     expect(r.source).toBe("default");
     expect(r.doc.dashboards[0].name).toBe("Driving");
-    // First launch: the default is a placeholder, never stored, so the next launch is still a first launch.
+    expect(b.device()).toBeUndefined();
     expect(b.store.has(LOCAL_KEY)).toBe(false);
     expect(b.p.initial().source).toBe("default");
   });
-  test("corrupt SD file falls back to local, then default, and is not overwritten", async () => {
-    const a = setup({ local: JSON.stringify(docAt(5, "local")), sd: "{not json" });
-    expect((await a.p.sync()).doc.dashboards[0].name).toBe("local");
-    expect(a.files.get(DASHBOARDS_PATH)).toBe("{not json");
-    const b = setup({ sd: '{"dashboards":[]}' });
-    expect((await b.p.sync()).source).toBe("default");
-  });
-  test("network error, HTTP error and throwing download never reject", async () => {
-    for (const sd of ["throw", 500, 403] as const) {
-      const { p } = setup({ local: JSON.stringify(docAt(5, "local")), sd });
-      const r = await p.sync();
+  test("a failed SD read does not seed the device, so the next sync can still migrate", async () => {
+    for (const legacy of [500, "throw"] as const) {
+      const a = setup({ local: JSON.stringify(docAt(5, "local")), legacy });
+      const r = await a.p.sync(true);
       expect(r.doc.dashboards[0].name).toBe("local");
+      expect(r.source).toBe("local");
+      expect(a.device()).toBeUndefined();
+    }
+  });
+  test("a failed migration write is reported as local, not device", async () => {
+    const r = await setup({ legacy: JSON.stringify(docAt(7, "sd")), putStatus: 503 }).p.sync(true);
+    expect(r.doc.dashboards[0].name).toBe("sd");
+    expect(r.source).toBe("local");
+  });
+  test("404 before login does not read the SD card or write", async () => {
+    const { p, calls } = setup({ local: JSON.stringify(docAt(5)), legacy: JSON.stringify(docAt(7)) });
+    await p.sync(false);
+    expect(calls).toEqual(["get"]);
+  });
+  test("an unreadable device copy is flagged and never overwritten", async () => {
+    for (const device of ["{not json", '{"dashboards":[]}', 500, 401, "throw"] as const) {
+      const a = setup({ local: JSON.stringify(docAt(5, "local")), device });
+      const r = await a.p.sync(true);
+      expect(r.doc.dashboards[0].name).toBe("local");
+      expect(r.unreadable).toBe(true);
+      expect(a.calls).toEqual(["get"]);
     }
   });
 });
@@ -159,32 +221,33 @@ describe("download size guard", () => {
     let pulls = 0;
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
-      pull(c) { pulls++; c.enqueue(new Uint8Array(64 * 1024).fill(0x20)); },
+      pull(c) { pulls++; c.enqueue(new Uint8Array(16 * 1024).fill(0x20)); },
       cancel() { cancelled = true; },
     });
     return { res: new Response(body), pulls: () => pulls, cancelled: () => cancelled };
   }
   test("boundedText stops reading and cancels past the limit", async () => {
     const e = endless();
-    expect(e.res.headers.get("content-length")).toBeNull();
     expect(await boundedText(e.res, 100 * 1024)).toBeNull();
     expect(e.cancelled()).toBe(true);
-    expect(e.pulls()).toBeLessThan(8);
+    expect(e.pulls()).toBeLessThan(10);
   });
   test("boundedText returns a body under the limit, multi-byte characters intact", async () => {
     expect(await boundedText(new Response("žluťoučký kůň"), 1024)).toBe("žluťoučký kůň");
     expect(await boundedText(new Response(null), 1024)).toBe("");
   });
-  test("oversized chunked dashboard download is rejected, local copy kept", async () => {
+  test("oversized device reply is cancelled and flagged, local copy kept", async () => {
     const e = endless();
     const store = new Map([[LOCAL_KEY, JSON.stringify(docAt(5, "local"))]]);
     const p = createDashboardPersistence({
       storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
-      sd: { download: async () => e.res, upload: async () => new Response("{}"), copy: async () => new Response("{}"), remove: async () => new Response("{}") },
+      api: { get: async () => e.res, put: async () => new Response("{}"), readLegacy: async () => new Response("", { status: 404 }) },
       now: () => 1000,
     });
-    expect((await p.sync()).doc.dashboards[0].name).toBe("local");
+    const r = await p.sync(true);
+    expect(r.doc.dashboards[0].name).toBe("local");
+    expect(r.unreadable).toBe(true);
     expect(e.cancelled()).toBe(true);
-    expect(e.pulls()).toBeLessThan((MAX_DOC_CHARS * 3) / (64 * 1024) + 8);
+    expect(e.pulls()).toBeLessThan(64 / 16 + 3);
   });
 });

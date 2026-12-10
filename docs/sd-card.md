@@ -41,7 +41,7 @@ No card, or a card that is unreadable, never stops the boot: the SD step succeed
 ## Flash storage: /defaults and /userdata
 Two LittleFS partitions beside `www` (`partitions.csv`, `ota.md`), mounted by the `FLASH_FILESYSTEM` startup step and never unmounted (retained, `decisions.md` 2026-12-04).
 - `/defaults` (`defaults`, 1 MB, read-only): built by CMake from `sw/firmware/default_storage/` (`dtcs.bin`, `pid_def.json`, `obd2_standard.json` placeholder) and rewritten by every full flash. Not writable at runtime.
-- `/userdata` (`userdata`, 1 MB, read-write): PID JSON files, made by save-as (`api.md`, `POST /pid_def/save`) or by `PUT /pid_files/userdata/<name>`; at most 32, read and delete through `/pid_files/…` (the active file cannot be deleted). Formatted on its first mount (an erased partition); the build never flashes it, so normal flashes keep it. A failed mount disables only that feature.
+- `/userdata` (`userdata`, 1 MB, read-write): PID JSON files, made by save-as (`api.md`, `POST /pid_def/save`) or by `PUT /pid_files/userdata/<name>`; at most 32, read and delete through `/pid_files/…` (the active file cannot be deleted). Also `/userdata/ui/dashboards.json`, the dashboards layout document (`GET`/`PUT /dashboards`, at most 64 KiB, at least 8 KiB of flash kept free); `/userdata/ui` is a subfolder, so the flat PID file listing never shows it. Formatted on its first mount (an erased partition); the build never flashes it, so normal flashes keep it. A failed mount disables only that feature.
 - A failed `/defaults` mount leaves the core PIDs and no DTC text from flash; the rest runs.
 
 ## DTC description database
@@ -76,7 +76,7 @@ Code record (records 1..count):
 - The file is read per request with a lock held for the whole lookup, so a lookup of 30 codes holds the SD mutex for the full time.
 
 ## Fixed folders and the CAN rules file
-The folders are fixed, not settings: `/config` (PID file, DTC bin, dashboards), `/config/send`, `/config/rules`, `/logs/trips`, `/logs/captures`. The frontend names them in `src/lib/sdPaths.ts`. Only the DTC file path (`dtc_desc_path`) is a setting. The folders are created on first write, so Browse treats a missing one as empty.
+The folders are fixed, not settings: `/config` (PID file, DTC bin, the optional dashboards override `/config/dashboards.json`), `/config/send`, `/config/rules`, `/logs/trips`, `/logs/captures`. The frontend names them in `src/lib/sdPaths.ts`. Only the DTC file path (`dtc_desc_path`) and the dashboards file (`dashboards_path`: the flash default or an `/sdcard/` `.json` file; `GET /dashboards` falls back to flash when the card or file is missing) are settings. An older `/config/dashboards.json` is copied to flash by the frontend, not the firmware. The folders are created on first write, so Browse treats a missing one as empty.
 
 `/config/rules/rules.json` holds the CAN page rules in the export format (`canRulesIo.ts`). The page writes it with the generic SD file routes after every change and reads it when the CAN page opens; it wins over the browser's localStorage copy, which is only a cache. When the file is missing, the browser's rules are copied to the card. The firmware never opens it.
 
