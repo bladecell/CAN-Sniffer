@@ -321,6 +321,7 @@ inline Http httpFor(Err e)
     case Err::FlashFail: return {500, "OTA_FLASH_FAILED", "Flash write failed"};
     case Err::Unavailable: return {503, "OTA_UNAVAILABLE", "Update not available"};
     case Err::NotFound: return {404, "NOT_FOUND", "Not found"};
+    case Err::BadContentType: return {415, "BAD_CONTENT_TYPE", "Content-Type must be application/octet-stream"};
     case Err::Disconnect:
     case Err::None:
     default: return {0, nullptr, nullptr};
@@ -383,25 +384,16 @@ inline size_t statusJson(const Progress& pr, bool pendingVerify, const char* web
 {
   if (out == nullptr || cap == 0) { return 0; }
   const Target t = pr.target.load();
-  const Err    e = pr.error.load();
-  char         tgt[16];
-  char         err[40];
-  char         ver[40];
-  snprintf(tgt, sizeof(tgt), t == Target::None ? "null" : (t == Target::Firmware ? "\"firmware\"" : "\"www\""));
-  if (codeOf(e) != nullptr) { snprintf(err, sizeof(err), "\"%s\"", codeOf(e)); } else { snprintf(err, sizeof(err), "null"); }
-  if (webVersion != nullptr && versionOk(webVersion) && strlen(webVersion) <= kWebVersionLen)
-  {
-    snprintf(ver, sizeof(ver), "\"%s\"", webVersion);
-  }
-  else
-  {
-    snprintf(ver, sizeof(ver), "null");
-  }
+  const char*  code = codeOf(pr.error.load());
+  const bool   showVersion = webVersion != nullptr && versionOk(webVersion) && strlen(webVersion) <= kWebVersionLen;
+  const char*  tgt = t == Target::None ? "null" : (t == Target::Firmware ? "\"firmware\"" : "\"www\"");
   const int n = snprintf(out, cap,
-                         "{\"state\":\"%s\",\"target\":%s,\"bytes\":%u,\"total\":%u,\"error\":%s,\"pending_verify\":%s,"
-                         "\"web_version\":%s}",
+                         "{\"state\":\"%s\",\"target\":%s,\"bytes\":%u,\"total\":%u,\"error\":%s%s%s,\"pending_verify\":%s,"
+                         "\"web_version\":%s%s%s}",
                          stateName(pr.state.load()), tgt, static_cast<unsigned>(pr.bytes.load()),
-                         static_cast<unsigned>(pr.total.load()), err, pendingVerify ? "true" : "false", ver);
+                         static_cast<unsigned>(pr.total.load()), code != nullptr ? "\"" : "", code != nullptr ? code : "null",
+                         code != nullptr ? "\"" : "", pendingVerify ? "true" : "false", showVersion ? "\"" : "",
+                         showVersion ? webVersion : "null", showVersion ? "\"" : "");
   if (n < 0 || static_cast<size_t>(n) >= cap)
   {
     out[0] = '\0';
