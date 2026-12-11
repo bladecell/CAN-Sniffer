@@ -5,6 +5,8 @@ export const RELEASE_URL = "https://api.github.com/repos/bladecell/CAN-Sniffer/r
 /** Release assets are named `can-sniffer-<target>-<version>.bin` (tag `v<version>`). */
 export const RELEASE_TARGETS = ["firmware", "web"] as const;
 export type ReleaseTarget = (typeof RELEASE_TARGETS)[number];
+/** `can-sniffer-fw-1.2.0.bin` or `can-sniffer-web-1.2.0.bin`. */
+export const assetName = (target: ReleaseTarget, version: string) => `can-sniffer-${target === "firmware" ? "fw" : "web"}-${version}.bin`;
 const NOTES_MAX = 1200;
 
 export interface ReleaseAsset {
@@ -60,7 +62,7 @@ export function parseLatestRelease(json: unknown): LatestRelease {
   const assets: LatestRelease["assets"] = {};
   const list = Array.isArray(r.assets) ? r.assets : [];
   for (const target of RELEASE_TARGETS) {
-    const name = `can-sniffer-${target === "firmware" ? "fw" : "web"}-${version}.bin`;
+    const name = assetName(target, version);
     const hit = list.find((a): a is { name: string; browser_download_url: string } => typeof a === "object" && a !== null && (a as { name?: unknown }).name === name && typeof (a as { browser_download_url?: unknown }).browser_download_url === "string");
     if (hit) assets[target] = { name, url: hit.browser_download_url };
   }

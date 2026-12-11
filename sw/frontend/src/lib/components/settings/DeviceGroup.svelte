@@ -29,10 +29,12 @@
   let fileInput: HTMLInputElement | undefined = $state();
   let pending = $state<{ target: OtaTarget; file: File } | null>(null);
   const otaPhase = $derived(otaUpdate.phase);
-  const otaBusy = $derived(otaPhase.kind === "uploading" || otaPhase.kind === "verifying" || otaPhase.kind === "rebooting");
+  const otaBusy = $derived(otaPhase.kind !== "idle" && otaPhase.kind !== "error");
   const otaError = $derived(otaPhase.kind === "error" ? otaPhase.message : undefined);
-  const otaPercent = $derived(otaPhase.kind === "uploading" && otaPhase.total > 0 ? Math.floor((otaPhase.sent * 100) / otaPhase.total) : 0);
+  const otaMoving = $derived(otaPhase.kind === "downloading" || otaPhase.kind === "uploading");
+  const otaPercent = $derived(otaPhase.kind === "downloading" || otaPhase.kind === "uploading" ? (otaPhase.total > 0 ? Math.floor((otaPhase.sent * 100) / otaPhase.total) : 0) : 0);
   const otaLine = $derived.by(() => {
+    if (otaPhase.kind === "downloading") return `Downloading ${otaPhase.name}${otaPhase.total > 0 ? `, ${otaPercent}%` : ""}`;
     if (otaPhase.kind === "uploading") return `Uploading ${otaPhase.name}, ${otaPercent}%`;
     if (otaPhase.kind === "verifying") return `Checking ${otaPhase.name}`;
     if (otaPhase.kind === "rebooting") return otaPhase.target === "www" ? "Restarting. The page reloads when it is back." : "Restarting. The page reconnects when the device is back.";
@@ -68,12 +70,22 @@
     return cmp === "older" || cmp === "unknown" ? "available" : "current";
   };
   const releaseLabel = { firmware: "Firmware", web: "Web interface" } satisfies Record<ReleaseTarget, string>;
+  let installPending = $state<{ target: ReleaseTarget; version: string } | null>(null);
+  const installTitle = $derived(installPending ? `Install ${releaseLabel[installPending.target].toLowerCase()} ${installPending.version}?` : "");
+  const installMessage = $derived(
+    installPending ? `Downloads it from GitHub, then replaces the ${releaseLabel[installPending.target].toLowerCase()}. ${installPending.target === "web" ? "The page reloads when it is done." : "The device restarts when it is done."}` : undefined,
+  );
 
   function chosen(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
     if (file) pending = { target: pickTarget, file };
+  }
+  function confirmInstall() {
+    const next = installPending;
+    installPending = null;
+    if (next) void otaUpdate.installRelease(next.target, next.version);
   }
   function confirmUpdate() {
     const next = pending;
@@ -110,8 +122,8 @@
     {#if show(ROW.update)}
       {#snippet progress()}
         {#if otaLine}
-          {#if otaPhase.kind === "uploading"}
-            <div class="st-meter" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow={otaPercent}>
+          {#if otaMoving}
+            <div class="st-meter" role="progressbar" aria-label={otaPhase.kind === "downloading" ? "Download" : "Upload"} aria-valuemin="0" aria-valuemax="100" aria-valuenow={otaPercent}>
               <i style="width: {otaPercent}%"></i>
             </div>
           {/if}
@@ -141,6 +153,9 @@
                 <span class="chip c-ok"><Icon name="check" size={14} />Up to date</span>
               {/if}
               {#if asset}
+                {#if releaseStatus(target) === "available"}
+                  <button type="button" class="btn sm pri" onclick={() => (installPending = { target, version: release?.version ?? "" })} disabled={otaBusy}>Install</button>
+                {/if}
                 <a class="btn sm" href={asset.url} rel="noopener">Download</a>
               {:else}
                 <span class="st-hint">Not in this release</span>
@@ -201,6 +216,15 @@
   confirmLabel="Restart"
   onConfirm={restart}
   onCancel={() => (confirmRestart = false)}
+/>
+
+<Dialog
+  open={installPending !== null}
+  title={installTitle}
+  message={installMessage}
+  confirmLabel="Install"
+  onConfirm={confirmInstall}
+  onCancel={() => (installPending = null)}
 />
 
 <Dialog
