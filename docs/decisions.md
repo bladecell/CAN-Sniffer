@@ -455,3 +455,9 @@ Decided by the user on the board (D8, D9); cards 0275-0278.
 - **Sleep:** a new non-expiring `kHoldOta` supervisor hold blocks inactivity sleep, manual sleep and the button stop while an update or a self-test runs (`power.md`).
 - **Rollback:** `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`. After an update the new image is pending-verify; `main.cpp` marks it valid once the supervisor left start-up without ERROR, the web server and the CAN driver are ACTIVE, and rolls back after 90 s or on ERROR. A reset before that also rolls back (bootloader). Existing devices need one full flash for the new bootloader and partition table.
 
+
+## 2026-12-11: Updates relayed by the browser from GitHub releases (D-OTA-REL, OTA-R1)
+Decided by the user on the board.
+- **Choice:** the browser fetches the release list from `api.github.com` for `bladecell/CAN-Sniffer` (public), downloads the assets and uploads them to the existing `/api/v1/ota` routes. No device-side TLS, no new device code.
+- **Contract:** tag `vX.Y.Z`, assets `can-sniffer-fw-X.Y.Z.bin`, `can-sniffer-web-X.Y.Z.bin`, `SHA256SUMS` (`ota.md`, Releases).
+- **Pipeline:** the local script `tools/release.sh`, no CI workflow. It never tags, pushes or publishes; the user runs the printed `gh release create` each time.
