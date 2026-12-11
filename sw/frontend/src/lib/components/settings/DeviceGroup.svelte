@@ -130,19 +130,19 @@
 {#snippet versionRow(target: ReleaseTarget, title: string, hint: string)}
   {@const rel = feed?.[target]}
   {@const state = rowState(installedVersion(target), rel, checked[target])}
-  <SettingRow inline boxed {title} {hint} error={errorRow === target ? releaseError : undefined}>
-    <div class="st-ctl">
-      {#if state === "current"}<span class="chip c-ok"><Icon name="check" size={14} />Up to date</span>{/if}
-      {#if state === "update"}<span class="chip c-warn"><Icon name="download" size={14} />Update available</span>{/if}
-      {#if state === "unavailable"}<span class="chip">Not available</span>{/if}
-      {#if state === "update" && rel}
-        <button type="button" class="btn pri" onclick={() => (installPending = rel)} disabled={otaBusy}>Update</button>
-      {:else}
-        <button type="button" class="btn" onclick={() => checkRelease(target)} disabled={checking !== null || otaBusy}>
-          <Icon name="reload" size={16} />{checking === target ? "Checking" : "Check for updates"}
-        </button>
-      {/if}
-    </div>
+  {#snippet badge()}
+    {#if state === "current"}<span class="chip c-ok"><Icon name="check" size={14} />Up to date</span>{/if}
+    {#if state === "update"}<span class="chip c-warn"><Icon name="download" size={14} />Update available</span>{/if}
+    {#if state === "unavailable"}<span class="chip">Not available</span>{/if}
+  {/snippet}
+  <SettingRow inline boxed {title} {hint} {badge} error={errorRow === target ? releaseError : undefined}>
+    {#if state === "update" && rel}
+      <button type="button" class="btn pri" onclick={() => (installPending = rel)} disabled={otaBusy}>Update</button>
+    {:else}
+      <button type="button" class="btn" onclick={() => checkRelease(target)} disabled={checking !== null || otaBusy}>
+        <Icon name="reload" size={16} />{checking === target ? "Checking" : "Check for updates"}
+      </button>
+    {/if}
   </SettingRow>
 {/snippet}
 

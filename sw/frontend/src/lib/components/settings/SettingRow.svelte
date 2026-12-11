@@ -9,6 +9,8 @@
     help?: string;
     /** Small pill next to the title, e.g. "HW v2". */
     tag?: string;
+    /** Status pill next to the title, e.g. Up to date. */
+    badge?: Snippet;
     disabled?: boolean;
     /** Control goes under the text (text fields, segmented controls). */
     stack?: boolean;
@@ -22,7 +24,7 @@
     below?: Snippet;
   }
 
-  let { title, hint, help, tag, disabled = false, stack = false, inline = false, boxed = false, error, children, below }: Props = $props();
+  let { title, hint, help, tag, badge, disabled = false, stack = false, inline = false, boxed = false, error, children, below }: Props = $props();
 
   // The subtitle is one line. When it does not fit, it is hidden (still measured) and the title gets the i popup instead.
   let hintEl: HTMLElement | undefined = $state();
@@ -41,7 +43,7 @@
 
 <div class="st-row" class:stack class:dis={disabled} class:inl={inline} class:boxed aria-disabled={disabled || undefined}>
   <div class="st-text">
-    <span class="st-lab">{title}{#if tag}<span class="tag">{tag}</span>{/if}{#if help}<SidebarHint inline text={help} label="About {title}" />{:else if hint && over}<SidebarHint inline text={hint} label="About {title}" />{/if}</span>
+    <span class="st-lab">{title}{#if tag}<span class="tag">{tag}</span>{/if}{#if badge}{@render badge()}{/if}{#if help}<SidebarHint inline text={help} label="About {title}" />{:else if hint && over}<SidebarHint inline text={hint} label="About {title}" />{/if}</span>
     {#if hint}<span class="st-hint" class:over bind:this={hintEl}>{hint}</span>{/if}
     {#if error}<span class="st-bad" role="alert">{error}</span>{/if}
   </div>
