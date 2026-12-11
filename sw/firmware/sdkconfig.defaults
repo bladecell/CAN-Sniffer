@@ -50,3 +50,5 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 
 # Hostile JSON (REST bodies, SD files) must not recurse deep enough to overflow a task stack; PID JSON is 2 levels
 CONFIG_CJSON_NESTING_LIMIT=32
+# OTA-4: a new image boots pending-verify and rolls back unless the self-test marks it valid (docs/ota.md). Needs a full flash once (bootloader).
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

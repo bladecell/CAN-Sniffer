@@ -49,6 +49,10 @@
 #include "json_budget.hpp"
 #include "middleware.hpp"
 #include "obd2_patch.hpp"
+#include "ota.hpp"
+#include "utilities.h"
+#include "ota_policy.hpp"
+#include "recorder.hpp"
 #include "dashboards_store.hpp"
 #include "pid_file_store.hpp"
 #include "obd2.hpp"
@@ -188,7 +192,10 @@ static bool pass_content_type(httpd_req_t* req, const RouteDef* route)
     {
         return true;
     }
-    const bool upload = route != nullptr && strcmp(route->uri, "/api/v1/sd_card/file/*") == 0;
+    bool upload = false;
+#define OCTET_MATCH(u, m) upload = upload || (route != nullptr && strcmp(route->uri, u) == 0);
+    OCTET_ROUTES(OCTET_MATCH)
+#undef OCTET_MATCH
     char       ct[host_guard::kContentTypeMax];
     bool       present = false;
     const bool fits    = read_header(req, "Content-Type", ct, sizeof(ct), &present);
@@ -2470,6 +2477,67 @@ static esp_err_t register_routes()
     return ESP_OK;
 }
 
+// OTA wiring (docs/ota.md). The component knows none of this: the app injects it through ota::Config.
+// The route table already ran the Host/Origin guard, the octet-stream Content-Type rule and the session gate before the
+// handler (POST routes are gated, GET /ota/status is open like /system), so authorize has nothing left to check.
+static bool ota_authorize(httpd_req_t*, void*)
+{
+    return true;
+}
+
+static bool ota_may_start(void*, const char** why)
+{
+    const char* reason = ota_policy::refusal(Recorder::getInstance().getState(), SUPERVISOR::getInstance().get_state());
+    if (reason != nullptr)
+    {
+        *why = reason;
+        return false;
+    }
+    return true;
+}
+
+// The hold keeps the device awake for the whole update (OTA-6). A failed update releases it; after a good one the device
+// restarts, and the hold dies with it.
+static void ota_on_begin(void*, ota::Target)
+{
+    SUPERVISOR::getInstance().set_sleep_hold(supervisor::kHoldOta, true);
+}
+
+static void ota_on_end(void*, ota::Target, bool ok)
+{
+    if (!ok)
+    {
+        SUPERVISOR::getInstance().set_sleep_hold(supervisor::kHoldOta, false);
+    }
+}
+
+static ota::Verdict ota_verify(void*, const ota::ImageInfo& info, const char** why)
+{
+    return ota_policy::verdict(info, why);
+}
+
+static void ota_reboot(void*)
+{
+    SUPERVISOR::getInstance().restart_system();
+}
+
+static void start_ota()
+{
+    ota::Config config;
+    config.authorize = ota_authorize;
+    config.mayStart  = ota_may_start;
+    config.onBegin   = ota_on_begin;
+    config.onEnd     = ota_on_end;
+    config.verify    = ota_verify;
+    config.reboot    = ota_reboot;
+    config.fwApi     = API_VERSION;
+    const esp_err_t err = ota::init(config);
+    if (err != ESP_OK)
+    {
+        ESP_LOGW(TAG, "OTA unavailable: %s; the rest of the web server runs without it", esp_err_to_name(err));
+    }
+}
+
 }  // namespace
 
 void ws_send_sd_state(const sd_health::State& state)
@@ -2609,6 +2677,7 @@ esp_err_t setup_web_server()
         return ESP_FAIL;
     }
 
+    start_ota();
     return ESP_OK;
 }
 
@@ -2657,8 +2726,9 @@ esp_err_t stop_web_server()
     const esp_err_t err = AsyncWebServer::getInstance().stop();
     if (err != ESP_OK)
     {
-        return err;
+        return err;  // a worker still in an update keeps everything, including OTA, alive
     }
+    (void)ota::deinit();  // no handler runs any more
 
     if (stop_access_control() != ESP_OK)
     {

@@ -30,14 +30,17 @@ A reusable ESP-IDF component, namespace `ota`. It depends on ESP-IDF only (`app_
 - `deinit()` returns `ESP_ERR_INVALID_STATE` while an update runs; otherwise the component holds nothing but its configuration (no task, ISR or open handle between updates), so init/deinit cycles leak nothing.
 
 ## Update flow
-1. Check that it's safe: no trip recording, supply voltage above TODO V, sleep blocked (OTA-6).
-2. Receive the image: web upload (v1.2) or HTTPS download through the modem (v2).
-3. Write it to the inactive slot with `esp_ota_*` and verify it: project name, chip, version, signature (OTA-5).
-4. Set the boot partition and reboot.
-5. The new image boots in pending-verify state. It runs the self-test, then calls `esp_ota_mark_app_valid_cancel_rollback()`. If the self-test fails or the device resets first, the bootloader rolls back (OTA-4). Needs `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`.
+1. `POST /api/v1/ota/firmware` (gated, raw image). Safe to start (OTA-6): `ota_policy::refusal` allows it only when no trip is recording or stopping and the supervisor is NOT_CONNECTED or RUNNING; otherwise 409 `OTA_REFUSED`. The voltage check is postponed (`decisions.md`). Admission takes the OTA sleep hold (`power.md`).
+2. The first 288 bytes are checked before anything is erased: image and app descriptor magic, project name, chip id, then `ota_policy::verdict` (downgrade). Then `esp_ota_begin` erases only the announced size of the inactive slot, and the body is written in sequence with `esp_ota_write`.
+3. `esp_ota_end` verifies the image, `esp_ota_set_boot_partition` selects it, the reply `202` goes out and, about 1 s later, the supervisor restarts the device (`ota_reboot` task). Any failure before that aborts the write and leaves the running image and the boot partition untouched (OTA-8); the client gets the error JSON (`api.md`) and `GET /ota/status` keeps `state:"error"` and the `error` code until the next attempt.
+4. The new image boots in pending-verify state (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`) and runs the self-test below. If it fails, or the device resets before it passes, the bootloader returns to the previous image (OTA-4).
+HTTPS download through the modem (OTA-2, v2) is not part of this work; `components/ota` takes the same image through its core when that arrives.
 
 ## Self-test
-TODO: what has to pass before the image is marked valid (e.g. supervisor init done, web server up, CAN driver started).
+`runOtaSelfTest()` in `main.cpp` runs only when `ota::pendingVerify()` is true (after an update; a normal serial flash is not pending). It holds the device awake and polls every 500 ms (`ota_policy::selfTest`, host-tested):
+- Pass: supervisor state NOT_CONNECTED or RUNNING (start-up finished, no car needed), component WEBSERVER ACTIVE and component CAN ACTIVE. Then `ota::markValid()` (`esp_ota_mark_app_valid_cancel_rollback`).
+- Fail: supervisor state ERROR, or no pass within 90 s. Then `ota::rollback()` (`esp_ota_mark_app_invalid_rollback_and_reboot`). If that cannot run (no earlier image), the image is kept and marked valid, and the error is logged.
+SD card, Wi-Fi station link and the OBD2 bus are not part of the test: a missing card or an unplugged car must not undo an update.
 
 ## Frontend versioning
-TODO (D9).
+TODO (OTA-C4).

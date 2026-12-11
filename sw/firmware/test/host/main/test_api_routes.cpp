@@ -139,7 +139,7 @@ void test_routes_fit_the_http_handler_table_with_headroom(void)
 
 void test_route_count_matches_docs(void)
 {
-  TEST_ASSERT_EQUAL_UINT32(64, kCount);  // docs/api.md: GET / plus 63 under /api/v1
+  TEST_ASSERT_EQUAL_UINT32(67, kCount);  // docs/api.md: GET / plus 66 under /api/v1
 }
 // The access-control decision (docs/decisions.md 2026-10-18), spelled out. A route is gated if and only if it is listed;
 // adding a route forces a decision here.
@@ -168,6 +168,7 @@ const GatedRoute kGated[] = {
     {"GET", "/api/v1/pid_files/*"}, {"PUT", "/api/v1/pid_files/*"}, {"DELETE", "/api/v1/pid_files/*"},
     {"GET", "/api/v1/dtc/db"},  // DTC-BIN.1: probes any file path, like the SD listings
     {"PUT", "/api/v1/dashboards"},  // DASH-FLASH.1: GET stays open like the other dashboard reads
+    {"POST", "/api/v1/ota/firmware"}, {"POST", "/api/v1/ota/www"},  // OTA-C3/C4: GET /ota/status stays open like /system
 };
 constexpr size_t kGatedCount = sizeof(kGated) / sizeof(kGated[0]);
 
@@ -246,10 +247,34 @@ void test_open_routes_stay_open(void)
     TEST_ASSERT_TRUE_MESSAGE(found, o[1]);
   }
 }
+
+// OTA uploads carry raw bytes: the Content-Type guard accepts application/octet-stream on exactly these routes.
+void test_octet_routes_are_gated_posts_or_puts_in_the_table(void)
+{
+  size_t n = 0;
+#define OCTET_CHECK(u, m)                                                                            \
+  {                                                                                                         \
+    bool found = false;                                                                                     \
+    for (size_t i = 0; i < kCount; i++)                                                                     \
+    {                                                                                                       \
+      if (strcmp(kRoutes[i].uri, u) == 0 && strcmp(kRoutes[i].method, #m) == 0)                      \
+      {                                                                                                     \
+        found = true;                                                                                       \
+        TEST_ASSERT_TRUE_MESSAGE(kRoutes[i].gated, u);                                                    \
+      }                                                                                                     \
+    }                                                                                                       \
+    TEST_ASSERT_TRUE_MESSAGE(found, u);                                                                   \
+    ++n;                                                                                                    \
+  }
+  OCTET_ROUTES(OCTET_CHECK)
+#undef OCTET_CHECK
+  TEST_ASSERT_EQUAL_UINT32(3, n);  // SD upload plus the two OTA uploads
+}
 }  // namespace
 
 extern "C" void run_api_routes_tests(void)
 {
+  RUN_TEST(test_octet_routes_are_gated_posts_or_puts_in_the_table);
   RUN_TEST(test_gated_set_is_exactly_the_decision);
   RUN_TEST(test_routes_fit_the_http_handler_table_with_headroom);
   RUN_TEST(test_obd_request_routes_are_listed_and_exist);

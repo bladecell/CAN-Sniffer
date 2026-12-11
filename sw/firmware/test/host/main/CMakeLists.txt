@@ -32,3 +32,4 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE DEFAULT_STORAGE_DIR="${CMAKE
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../components/obd2/include")
 target_sources(${COMPONENT_LIB} PRIVATE "test_ota_core.cpp")
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../components/ota/include")
+target_sources(${COMPONENT_LIB} PRIVATE "test_ota_policy.cpp")

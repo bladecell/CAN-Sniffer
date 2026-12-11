@@ -58,6 +58,7 @@ void run_recorder_core_tests(void);
 void run_recorder_http_tests(void);
 void run_trip_trigger_tests(void);
 void run_ota_core_tests(void);
+void run_ota_policy_tests(void);
 
 /* The linux IDF port starts FreeRTOS and calls app_main(); exit with the failure count. */
 void app_main(void)
@@ -120,5 +121,6 @@ void app_main(void)
     run_keep_awake_http_tests();
     run_heap_admission_tests();
     run_ota_core_tests();
+    run_ota_policy_tests();
     exit(UNITY_END() == 0 ? 0 : 1);
 }

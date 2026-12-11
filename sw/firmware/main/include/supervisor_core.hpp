@@ -16,9 +16,10 @@ constexpr uint32_t kInactiveTicks = 60;
 constexpr float kAlternatorVoltage = static_cast<float>(power_settings::Config{}.stay_awake_voltage_mv) / 1000.0f;
 constexpr float kLongSleepVoltage = static_cast<float>(power_settings::Config{}.low_battery_voltage_mv) / 1000.0f;
 // Sleep holds: volatile reasons not to take the automatic inactivity sleep (never persisted, cleared when the device sleeps).
-// Each lasts at most kHoldTimeoutMs from the moment it was set; a low battery does not override them (decision 2026-10-30).
+// Each lasts at most kHoldTimeoutMs from the moment it was set (except kHoldOta, which the update itself releases); a low battery does not override them (decision 2026-10-30).
 constexpr uint8_t  kHoldUser = 1u << 0;  // POST /system/keep_awake
 constexpr uint8_t  kHoldWs   = 1u << 1;  // at least one WebSocket client is connected
+constexpr uint8_t  kHoldOta  = 1u << 2;  // a firmware or web update is running: never expires, refuses manual sleep and button stop
 constexpr uint32_t kHoldTimeoutMs = 30u * 60u * 1000u;
 enum class State { UNINITIALIZED, STARTING, NOT_CONNECTED, RUNNING, STOPPING, SLEEPING, ERROR };
 enum class StopAck { NONE, PENDING, SLEEP_READY, RECOVERY };
@@ -109,7 +110,7 @@ public:
   // from a copy taken under the lock each iteration, so a change is seen at the next step and never half-applied.
   // ESP_ERR_INVALID_ARG: power_settings::check refuses it (the old policy stays). ESP_ERR_INVALID_STATE: before init.
   esp_err_t setPolicy(const power_settings::Config& policy);
-  // `bit` is exactly kHoldUser or kHoldWs (anything else is ignored). Setting the user hold again renews its timeout. The
+  // `bit` is exactly kHoldUser, kHoldWs or kHoldOta (anything else is ignored). Setting the user hold again renews its timeout. The
   // WebSocket hold arms at most once per wake period (cleared only when the core reaches SLEEPING): it is requested by
   // unauthenticated clients, so reconnecting must not re-arm it after expiry or after the last client closed.
   void setHold(uint8_t bit, bool on);
@@ -133,7 +134,7 @@ private:
   void watchdog(bool want);
   void feed();
   void invalidateSleepReservation();
-  static int holdIndex(uint8_t bit) { return bit == kHoldUser ? 0 : (bit == kHoldWs ? 1 : -1); }
+  static int holdIndex(uint8_t bit) { return bit == kHoldUser ? 0 : (bit == kHoldWs ? 1 : (bit == kHoldOta ? 2 : -1)); }
   uint32_t holdNowMs() const { return ops_.nowMs != nullptr ? ops_.nowMs(ops_.context) : 0; }
   bool holdActiveLocked(int index, uint32_t now) const;
   bool anyHold() const;
@@ -149,7 +150,7 @@ private:
   uint32_t inactiveTicks_ = 0;
   mutable uint8_t holdMask_ = 0;  // under ops_.lock; an expired bit is cleared when expiry is first seen
   bool wsHoldArmedThisWake_ = false;  // under ops_.lock; the WebSocket hold arms once per wake period
-  uint32_t holdSinceMs_[2] = {};  // under ops_.lock
+  uint32_t holdSinceMs_[3] = {};  // under ops_.lock
   uint32_t errorTicks_ = 0;
   uint32_t stableTicks_ = 0;  // consecutive steps in NOT_CONNECTED/RUNNING; the counter clears once at kStableTicks
   uint8_t stopAttempts_ = 0;

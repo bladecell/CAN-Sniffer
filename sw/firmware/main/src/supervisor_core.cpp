@@ -150,7 +150,7 @@ bool Core::holdActiveLocked(int index, uint32_t now) const
     {
         return false;
     }
-    if (static_cast<uint32_t>(now - holdSinceMs_[index]) < kHoldTimeoutMs)
+    if (index == 2 || static_cast<uint32_t>(now - holdSinceMs_[index]) < kHoldTimeoutMs)  // index 2 is kHoldOta: no expiry
     {
         return true;
     }
@@ -201,7 +201,7 @@ bool Core::anyHold() const
 {
     const uint32_t now = holdNowMs();
     ops_.lock(ops_.context);
-    const bool active = holdActiveLocked(0, now) || holdActiveLocked(1, now);
+    const bool active = holdActiveLocked(0, now) || holdActiveLocked(1, now) || holdActiveLocked(2, now);
     ops_.unlock(ops_.context);
     return active;
 }
@@ -220,6 +220,7 @@ uint32_t Core::reserveSleepRequest()
     const State s     = state();
     uint32_t    token = 0;
     if ((s == State::RUNNING || s == State::NOT_CONNECTED) && stopAck_.load() != StopAck::PENDING &&
+        (holdMask_ & kHoldOta) == 0 &&
         sleepReservation_ == 0 && nextSleepReservation_ < UINT32_MAX)
     {
         // Do not wrap/reuse a token in this boot: late completions must never alias a new request.
@@ -382,6 +383,13 @@ bool Core::requestStop()
     if (s == State::UNINITIALIZED || s == State::ERROR || s == State::SLEEPING)
     {
         return false;
+    }
+    ops_.lock(ops_.context);
+    const bool updating = (holdMask_ & kHoldOta) != 0;
+    ops_.unlock(ops_.context);
+    if (updating)
+    {
+        return false;  // a firmware update is writing flash: the button must not cut it off
     }
     StopAck expected = stopAck_.load();
     while (expected != StopAck::PENDING)

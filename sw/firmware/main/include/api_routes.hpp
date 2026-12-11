@@ -16,7 +16,7 @@
 // slot, and so does the WebSocket route /ws. When the table is full httpd_register_uri_handler fails and routes are lost
 // (2026-10-30: the 49th handler disabled the whole web server). test_api_routes.cpp keeps the routes plus kExtraUriHandlers
 // under this limit with kUriHandlerHeadroom to spare; raise the limit here when it fails. Cost: one httpd_uri_t (about 32 B) per slot.
-constexpr unsigned kMaxUriHandlers   = 74;  // 64 routes + /ws at most (was 64 up to 48 routes; 48 before that: full at 47 + /ws)
+constexpr unsigned kMaxUriHandlers   = 80;  // 67 routes + /ws at most (was 74 up to 64 routes, 64 up to 48 routes; 48 before that: full at 47 + /ws)
 constexpr unsigned kExtraUriHandlers = 1;  // /ws, registered outside the table
 constexpr unsigned kUriHandlerHeadroom = 8;
 
@@ -79,6 +79,9 @@ constexpr unsigned kUriHandlerHeadroom = 8;
   X("/api/v1/sd_card/file/*",       PUT,    put_file_upload_handler,         1)                \
   X("/api/v1/sd_card/file/*",       DELETE, d_file_delete_handler,           1)                \
   X("/api/v1/sd_card/file/*",       GET,    g_sd_card_file_read_handler,     1)                \
+  X("/api/v1/ota/status",           GET,    ota::handleStatus,               0)                \
+  X("/api/v1/ota/firmware",         POST,   ota::handleFirmware,             1)                \
+  X("/api/v1/ota/www",              POST,   ota::handleWww,                  1)                \
   X("/api/v1/auth",                 GET,    g_auth_index_handler,            0)                \
   X("/api/v1/auth/claim",           POST,   p_auth_claim_handler,            0)                \
   X("/api/v1/auth/login",           POST,   p_auth_login_handler,            0)                \
@@ -86,6 +89,15 @@ constexpr unsigned kUriHandlerHeadroom = 8;
   X("/api/v1/auth/pin",             PUT,    put_auth_pin_handler,            1)                \
   X("/api/v1/settings",             GET,    g_settings_index_handler,        1)                \
   X("/api/v1/settings",             PATCH,  patch_settings_index_handler,    1)
+// clang-format on
+
+// Routes whose body is raw bytes: the Content-Type guard wants application/octet-stream here and application/json everywhere
+// else. X(uri, METHOD) must name a gated route of API_ROUTES (test_api_routes.cpp).
+// clang-format off
+#define OCTET_ROUTES(X)                      \
+  X("/api/v1/sd_card/file/*", PUT)           \
+  X("/api/v1/ota/firmware",   POST)          \
+  X("/api/v1/ota/www",        POST)
 // clang-format on
 
 // Routes that put an OBD request on the bus or arm the DTC/VIN collectors. They answer 409 RAW_MODE outside Monitor mode
