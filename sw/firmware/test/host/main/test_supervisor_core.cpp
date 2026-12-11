@@ -1934,6 +1934,46 @@ void test_holds_are_independent_bits()
   TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
 }
 
+void test_the_ota_hold_never_expires_and_blocks_the_inactivity_sleep()
+{
+  Fake f;
+  f.boot();
+  f.clockMs = 1000;
+  f.core.setHold(kHoldOta, true);
+  f.clockMs = 1000 + 5 * kHoldTimeoutMs;  // far past the 30 minute expiry of the other holds
+  f.idle(300);
+  TEST_ASSERT_TRUE(f.core.holdActive(kHoldOta));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::NOT_CONNECTED), static_cast<int>(f.core.state()));
+  f.core.setHold(kHoldOta, false);
+  TEST_ASSERT_FALSE(f.core.holdActive(kHoldOta));
+  f.idle(60);
+  f.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+}
+
+void test_the_ota_hold_also_refuses_a_manual_sleep_and_the_button_stop()
+{
+  Fake f;
+  f.boot();
+  f.core.setHold(kHoldOta, true);
+  TEST_ASSERT_EQUAL_UINT32(0, f.core.reserveSleepRequest());
+  TEST_ASSERT_FALSE(f.core.requestStop());
+  f.core.setHold(kHoldOta, false);
+  TEST_ASSERT_TRUE(f.core.reserveSleepRequest() != 0);
+}
+
+void test_the_ota_hold_is_independent_of_the_user_and_ws_holds()
+{
+  Fake f;
+  f.boot();
+  f.core.setHold(kHoldOta, true);
+  f.core.setHold(kHoldUser, true);
+  f.core.setHold(kHoldUser, false);
+  TEST_ASSERT_TRUE(f.core.holdActive(kHoldOta));
+  f.core.setHold(kHoldOta, false);
+  TEST_ASSERT_FALSE(f.core.holdActive(kHoldUser));
+}
+
 void test_a_low_battery_does_not_override_a_hold()
 {
   Fake f;
@@ -2088,6 +2128,9 @@ extern "C" void run_supervisor_core_tests()
   RUN_TEST(test_setpolicy_before_init_is_refused);
   RUN_TEST(test_a_hold_prevents_the_inactivity_sleep_and_releasing_it_restarts_the_count);
   RUN_TEST(test_holds_are_independent_bits);
+  RUN_TEST(test_the_ota_hold_never_expires_and_blocks_the_inactivity_sleep);
+  RUN_TEST(test_the_ota_hold_also_refuses_a_manual_sleep_and_the_button_stop);
+  RUN_TEST(test_the_ota_hold_is_independent_of_the_user_and_ws_holds);
   RUN_TEST(test_a_low_battery_does_not_override_a_hold);
   RUN_TEST(test_a_hold_expires_after_thirty_minutes_and_sleep_then_works_normally);
   RUN_TEST(test_hold_expiry_is_clock_wrap_safe);

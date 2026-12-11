@@ -8,6 +8,9 @@
 #include "error_policy.hpp"
 #include "esp_sleep.h"
 #include "led_status.hpp"
+#include "esp_timer.h"
+#include "ota.hpp"
+#include "ota_policy.hpp"
 #include "production_components.hpp"
 #include "supervisor.hpp"
 #include "utilities.h"
@@ -66,6 +69,41 @@ static const char* resetReasonName(esp_reset_reason_t r)
     }
 }
 
+// A freshly updated image runs pending-verify until this passes (docs/ota.md). The device stays awake meanwhile; a pass keeps
+// the image, a fail or a reset before it returns to the previous one.
+static void runOtaSelfTest()
+{
+    if (!ota::pendingVerify())
+    {
+        return;
+    }
+    auto&         supervisor = SUPERVISOR::getInstance();
+    const int64_t start      = esp_timer_get_time() / 1000;
+    supervisor.set_sleep_hold(supervisor::kHoldOta, true);
+    for (;;)
+    {
+        const ota_policy::Snapshot snapshot{supervisor.get_state(),
+                                            supervisor.get_lifecycle_status(supervisor::Id::WEBSERVER).phase,
+                                            supervisor.get_lifecycle_status(supervisor::Id::CAN).phase};
+        const auto verdict = ota_policy::selfTest(snapshot, static_cast<uint32_t>(esp_timer_get_time() / 1000 - start));
+        if (verdict == ota_policy::SelfTest::Pass)
+        {
+            ESP_LOGI(TAG, "OTA self-test passed: image marked valid (%s)", esp_err_to_name(ota::markValid()));
+            break;
+        }
+        if (verdict == ota_policy::SelfTest::Fail)
+        {
+            ESP_LOGE(TAG, "OTA self-test failed: rolling back to the previous image");
+            const esp_err_t error = ota::rollback();  // returns only when it could not
+            ESP_LOGE(TAG, "Rollback not possible: %s; keeping this image", esp_err_to_name(error));
+            (void)ota::markValid();
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    supervisor.set_sleep_hold(supervisor::kHoldOta, false);
+}
+
 // ----- app_main --------------------------------------------------------------
 extern "C" void app_main(void)
 {
@@ -104,6 +142,8 @@ extern "C" void app_main(void)
             vTaskDelay(portMAX_DELAY);
         }
     }
+
+    runOtaSelfTest();
 
     while (SUPERVISOR::getInstance().get_state() != SUPERVISOR::State::RUNNING)
     {
