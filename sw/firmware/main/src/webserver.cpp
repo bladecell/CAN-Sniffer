@@ -2527,6 +2527,11 @@ static void ota_reboot(void*)
 
 static void start_ota()
 {
+#if defined(CONFIG_SNIFFER_AUTH_DEV_BYPASS)
+    // Every gated route is open in this build: nobody may write flash through it.
+    ESP_LOGW(TAG, "OTA disabled: auth dev bypass build");
+    return;
+#endif
     ota::Config config;
     config.authorize = ota_authorize;
     config.mayStart  = ota_may_start;

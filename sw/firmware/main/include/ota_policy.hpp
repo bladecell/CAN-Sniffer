@@ -31,7 +31,8 @@ constexpr int kUnordered = 2;
 
 namespace detail
 {
-// "v1.2.3-4-gabc" -> 1, 2, 3. Missing minor or patch count as 0. False when there is no leading number.
+// "v1.2.3-4-gabc" -> 1, 2, 3. Missing patch counts as 0. Only a dotted release number counts (at least MAJOR.MINOR), and each
+// number must end at '.', '-', '+' or the end of the text: a git short hash such as "192d51d" or "1e5a3c9" is not a version.
 inline bool parse(const char* s, uint32_t out[3])
 {
   if (s == nullptr) { return false; }
@@ -39,10 +40,7 @@ inline bool parse(const char* s, uint32_t out[3])
   out[0] = out[1] = out[2] = 0;
   for (int part = 0; part < 3; ++part)
   {
-    if (*s < '0' || *s > '9')
-    {
-      return false;  // no number where one is required ("dev", "1.", "1.x")
-    }
+    if (*s < '0' || *s > '9') { return false; }
     uint64_t v = 0;
     while (*s >= '0' && *s <= '9')
     {
@@ -51,8 +49,14 @@ inline bool parse(const char* s, uint32_t out[3])
       ++s;
     }
     out[part] = static_cast<uint32_t>(v);
-    if (*s != '.') { return true; }
-    ++s;
+    if (*s == '.')
+    {
+      if (part == 2) { return true; }  // a fourth component is ignored
+      ++s;
+      continue;
+    }
+    if (*s != '-' && *s != '+' && *s != '\0') { return false; }
+    return part >= 1;  // "1234567" has no dot: not a version
   }
   return true;
 }
@@ -83,13 +87,14 @@ inline ota::Verdict verdict(const ota::ImageInfo& info, const char** why)
 }
 
 // Post-update self-test (docs/ota.md): the new image is kept only when the supervisor got past start-up without an error,
-// the web server is up and the CAN driver started. An image that reaches this point is marked valid; one that does not reaches
+// the web server is up, the CAN driver started and the ota component running. An image that reaches this point is marked valid; one that does not reaches
 // the deadline (or the ERROR state) and is rolled back.
 struct Snapshot
 {
   supervisor::State device;
   supervisor::Phase web;
   supervisor::Phase can;
+  bool              otaUp;  // ota::running(): an image whose updater did not start would have no way to take the next update
 };
 enum class SelfTest : uint8_t { Wait, Pass, Fail };
 constexpr uint32_t kSelfTestTimeoutMs = 90000;
@@ -98,7 +103,7 @@ inline SelfTest selfTest(const Snapshot& s, uint32_t elapsedMs)
 {
   if (s.device == supervisor::State::ERROR) { return SelfTest::Fail; }
   if ((s.device == supervisor::State::NOT_CONNECTED || s.device == supervisor::State::RUNNING) &&
-      s.web == supervisor::Phase::ACTIVE && s.can == supervisor::Phase::ACTIVE)
+      s.web == supervisor::Phase::ACTIVE && s.can == supervisor::Phase::ACTIVE && s.otaUp)
   {
     return SelfTest::Pass;
   }

@@ -27,7 +27,9 @@ constexpr size_t kBufferMax = 32768;
 
 struct Instance
 {
-  Config                 cfg;
+  Config                 cfgBuf[2];  // init writes the idle one, then publishes it: a handler never sees a half-written Config
+  std::atomic<int>       cfgIdx{0};
+  const Config&          cfg() const { return cfgBuf[cfgIdx.load()]; }
   std::atomic<bool>      up{false};
   Gate                   gate;
   Progress               progress;
@@ -68,7 +70,7 @@ Active scanWww(Instance& i)
 {
   uint8_t   scratch[1024];
   SlotReader r{&i, slotRead, {i.www[0] != nullptr ? i.www[0]->size : 0, i.www[1] != nullptr ? i.www[1]->size : 0}};
-  WebPolicy  pol{i.project, i.cfg.fwApi};
+  WebPolicy  pol{i.project, i.cfg().fwApi};
   return scanSlots(r, pol, scratch, sizeof(scratch));
 }
 
@@ -77,7 +79,7 @@ bool wwwConfigured(const Instance& i) { return i.www[0] != nullptr && i.www[1] !
 void findWww(Instance& i)
 {
   i.www[0] = i.www[1] = nullptr;
-  const char* prefix = i.cfg.wwwPartitionPrefix;
+  const char* prefix = i.cfg().wwwPartitionPrefix;
   if (prefix == nullptr || prefix[0] == '\0') { return; }
   for (int s = 0; s < 2; ++s)
   {
@@ -113,8 +115,8 @@ int64_t opNow(void*) { return esp_timer_get_time() / 1000; }
 Verdict opVerify(void* c, const ImageInfo& info, const char** why)
 {
   Instance* i = static_cast<Run*>(c)->inst;
-  if (i->cfg.verify == nullptr) { return Verdict::Ok; }
-  return i->cfg.verify(i->cfg.ctx, info, why);
+  if (i->cfg().verify == nullptr) { return Verdict::Ok; }
+  return i->cfg().verify(i->cfg().ctx, info, why);
 }
 
 int opFwBegin(void* c, size_t size)
@@ -253,23 +255,43 @@ esp_err_t sendJson(httpd_req_t* req, int status, const char* body, size_t n)
   return httpd_resp_send(req, body, static_cast<ssize_t>(n));
 }
 
+// Restart once the reply has gone out. A trip that started during the upload is not cut: wait (at most 30 min) while the app
+// says an update would not be allowed now, so the recorder finishes first. The new image is already the boot image.
+void restartWhenSafe()
+{
+  const Config& c = inst().cfg();
+  vTaskDelay(pdMS_TO_TICKS(c.rebootDelayMs));
+  for (int waited = 0; waited < 1800 && c.mayStart != nullptr; ++waited)
+  {
+    const char* why = nullptr;
+    if (c.mayStart(c.ctx, &why)) { break; }
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+  if (c.reboot != nullptr) { c.reboot(c.ctx); } else { esp_restart(); }
+}
+
 void rebootTask(void*)
 {
-  Instance& i = inst();
-  vTaskDelay(pdMS_TO_TICKS(i.cfg.rebootDelayMs));
-  if (i.cfg.reboot != nullptr) { i.cfg.reboot(i.cfg.ctx); } else { esp_restart(); }
+  restartWhenSafe();
   vTaskDelete(nullptr);
 }
 
 esp_err_t handleUpload(httpd_req_t* req, Target target)
 {
   Instance& i = inst();
-  if (i.cfg.authorize == nullptr || !i.cfg.authorize(req, i.cfg.ctx)) { return ESP_OK; }  // it answered
+  if (!i.up.load()) { return sendError(req, Err::Unavailable); }  // before init: no Config to read yet
+  if (i.cfg().authorize == nullptr || !i.cfg().authorize(req, i.cfg().ctx)) { return ESP_OK; }  // it answered
   if (!i.gate.tryEnter()) { return sendError(req, Err::Busy); }
+  // A successful update keeps the gate for good: until the restart no second upload can erase the slot just committed, and the
+  // Rebooting progress stays latched.
   struct Leave
   {
     Gate& g;
-    ~Leave() { g.leave(); }
+    bool  keep = false;
+    ~Leave()
+    {
+      if (!keep) { g.leave(); }
+    }
   } leave{i.gate};
 
   if (!i.up.load()) { return sendError(req, Err::Unavailable); }
@@ -286,17 +308,17 @@ esp_err_t handleUpload(httpd_req_t* req, Target target)
   if (req->content_len > 0xFFFFFFFFu) { return sendError(req, Err::TooLarge); }
 
   Policy pol{};
-  pol.idleMs         = i.cfg.idleTimeoutMs;
-  pol.totalMs        = i.cfg.totalTimeoutMs;
+  pol.idleMs         = i.cfg().idleTimeoutMs;
+  pol.totalMs        = i.cfg().totalTimeoutMs;
   pol.project        = i.project;
   pol.chipId         = i.chipId;
   pol.runningVersion = i.running;
-  pol.fwApi          = i.cfg.fwApi;
+  pol.fwApi          = i.cfg().fwApi;
   if (target == Target::Firmware)
   {
     const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
     if (next == nullptr) { return sendError(req, Err::Unavailable); }
-    pol.maxFirmware = i.cfg.maxImage != 0 ? std::min<size_t>(i.cfg.maxImage, next->size) : next->size;
+    pol.maxFirmware = i.cfg().maxImage != 0 ? std::min<size_t>(i.cfg().maxImage, next->size) : next->size;
   }
   else
   {
@@ -304,12 +326,12 @@ esp_err_t handleUpload(httpd_req_t* req, Target target)
   }
 
   const char* why = nullptr;
-  if (i.cfg.mayStart != nullptr && !i.cfg.mayStart(i.cfg.ctx, &why)) { return sendError(req, Err::Refused, why); }
+  if (i.cfg().mayStart != nullptr && !i.cfg().mayStart(i.cfg().ctx, &why)) { return sendError(req, Err::Refused, why); }
 
-  uint8_t* buf = static_cast<uint8_t*>(heap_caps_malloc(i.cfg.bufferSize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  uint8_t* buf = static_cast<uint8_t*>(heap_caps_malloc(i.cfg().bufferSize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   if (buf == nullptr) { return sendError(req, Err::Unavailable); }
 
-  if (i.cfg.onBegin != nullptr) { i.cfg.onBegin(i.cfg.ctx, target); }
+  if (i.cfg().onBegin != nullptr) { i.cfg().onBegin(i.cfg().ctx, target); }
   ESP_LOGI(TAG, "%s update, %u bytes", target == Target::Firmware ? "firmware" : "web", static_cast<unsigned>(req->content_len));
 
   Run run{&i, req};
@@ -321,9 +343,9 @@ esp_err_t handleUpload(httpd_req_t* req, Target target)
   ops.fwBegin = opFwBegin; ops.fwWrite = opFwWrite; ops.fwEnd = opFwEnd; ops.fwAbort = opFwAbort;
   ops.wwwBegin = opWwwBegin; ops.wwwWrite = opWwwWrite; ops.wwwCommit = opWwwCommit; ops.wwwAbort = opWwwAbort;
 
-  const Result res = receive(target, static_cast<uint32_t>(req->content_len), pol, ops, buf, i.cfg.bufferSize, i.progress);
+  const Result res = receive(target, static_cast<uint32_t>(req->content_len), pol, ops, buf, i.cfg().bufferSize, i.progress);
   heap_caps_free(buf);
-  if (i.cfg.onEnd != nullptr) { i.cfg.onEnd(i.cfg.ctx, target, res.err == Err::None); }
+  if (i.cfg().onEnd != nullptr) { i.cfg().onEnd(i.cfg().ctx, target, res.err == Err::None); }
 
   if (res.err != Err::None)
   {
@@ -331,18 +353,23 @@ esp_err_t handleUpload(httpd_req_t* req, Target target)
     return sendError(req, res.err, res.why);
   }
 
-  if (xTaskCreate(rebootTask, "ota_reboot", 3072, nullptr, 5, nullptr) != pdPASS)
-  {
-    ESP_LOGE(TAG, "no task for the restart; the new image runs after the next reset");
-  }
+  leave.keep = true;
+  const bool haveTask = xTaskCreate(rebootTask, "ota_reboot", 3072, nullptr, 5, nullptr) == pdPASS;
   static const char ok[] = "{\"status\":\"success\",\"state\":\"rebooting\"}";
-  return sendJson(req, 202, ok, sizeof(ok) - 1);
+  const esp_err_t sent = sendJson(req, 202, ok, sizeof(ok) - 1);
+  if (!haveTask)
+  {
+    ESP_LOGE(TAG, "no task for the restart; restarting from the handler");
+    restartWhenSafe();  // the sleep hold must not outlive a failed restart
+  }
+  return sent;
 }
 
 esp_err_t statusHandler(httpd_req_t* req)
 {
   Instance& i = inst();
-  if (i.cfg.authorize == nullptr || !i.cfg.authorize(req, i.cfg.ctx)) { return ESP_OK; }
+  if (!i.up.load()) { return sendError(req, Err::Unavailable); }
+  if (i.cfg().authorize == nullptr || !i.cfg().authorize(req, i.cfg().ctx)) { return ESP_OK; }
   const Status st = status();
   char         body[200];
   const size_t n = statusJson(i.progress, st.pendingVerify, st.webValid ? st.webVersion : nullptr, body, sizeof(body));
@@ -372,7 +399,9 @@ esp_err_t init(const Config& config)
   } leave{i.gate};
   if (i.up.load()) { return ESP_ERR_INVALID_STATE; }
 
-  i.cfg = config;
+  const int idle = 1 - i.cfgIdx.load();
+  i.cfgBuf[idle] = config;
+  i.cfgIdx.store(idle);  // handlers read it only after seeing up == true, set at the end
   const esp_app_desc_t* desc = esp_app_get_description();
   if (desc == nullptr) { return ESP_FAIL; }
   const char* project = config.projectName != nullptr ? config.projectName : desc->project_name;
@@ -453,7 +482,7 @@ esp_err_t registerRoutes(httpd_handle_t server)
 {
   Instance& i = inst();
   if (server == nullptr || !i.up.load()) { return ESP_ERR_INVALID_STATE; }
-  const char* prefix = i.cfg.routePrefix != nullptr ? i.cfg.routePrefix : "/api/v1/ota";
+  const char* prefix = i.cfg().routePrefix != nullptr ? i.cfg().routePrefix : "/api/v1/ota";
   const char* names[3]    = {"/firmware", "/www", "/status"};
   httpd_method_t methods[3] = {HTTP_POST, HTTP_POST, HTTP_GET};
   esp_err_t (*fns[3])(httpd_req_t*) = {routeFirmware, routeWww, routeStatus};
