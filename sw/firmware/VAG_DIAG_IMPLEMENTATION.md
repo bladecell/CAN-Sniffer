@@ -50,11 +50,11 @@ Channel setup (7B): [dest][0xC0][RX_ID][V|RXPref][TX_ID][V|TXPref][app=0x01]
   response opcode 0xD0 positive, 0xD6..0xD8 negative
   "Pref" byte = prefix in high nibble + validity flag (0x1 = invalid)
 Channel params (6B): [op][BS][T1][T2][T3][T4]
-  0xA0 request (ECU->tester), 0xA1 response, 0xA3 test/keep-alive (1B), 0xA4 break, 0xA8 disconnect (1B)
+  0xA0 request (tester->module on the tester TX id, e.g. 0x740), 0xA1 response (module). TO VERIFY on bench (card 225: jazdw example `740: A0 0F 8A FF 32 FF` -> `300: A1 ...`), 0xA3 test/keep-alive (1B), 0xA4 break, 0xA8 disconnect (1B)
   timing byte: units<<6 | scale   (units: 0=0.1ms, 1=1ms, 2=10ms, 3=100ms)
 Data (2..8B): [op][seq][payload...]
   op 0x0 waiting-for-ACK + more, 0x1 waiting-for-ACK + last, 0x2/0x3 no-ACK variants
-  op 0xB ACK ready-for-next, 0x9 ACK not-ready   (seq nibble in byte 1, wraps 0xF)
+  op 0xB ACK ready-for-next, 0x9 ACK not-ready   (seq is the LOW nibble of byte 0, op the high nibble; wraps 0xF; an ACK carries the NEXT expected seq. TO VERIFY, card 225)
 Broadcast (7B): [dest][0x23/0x24][kwp data...][resp-req 0x00/0x55/0xAA]
 ```
 
