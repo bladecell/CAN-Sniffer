@@ -6,6 +6,9 @@
 #   can-sniffer-fw-X.Y.Z.bin   app image for POST /api/v1/ota/firmware
 #   can-sniffer-web-X.Y.Z.bin  web bundle for POST /api/v1/ota/www
 #   SHA256SUMS
+# Mirror step (docs/ota.md Releases): tools/release.sh mirror vX.Y.Z [--from DIR] [--work DIR] [--remote URL]
+#   Commits the assets of release-out/vX.Y.Z to orphan branch release-mirror in a scratch clone and prints the push command.
+#   It never pushes. A version directory that already exists on the branch is never overwritten.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,7 +17,57 @@ UTIL="$FW/main/include/utilities.h"
 REPO="bladecell/CAN-Sniffer"
 PROJECT="CAN-Sniffer"
 
+MIRROR_BRANCH="release-mirror"
+
 die() { echo "release: $*" >&2; exit 1; }
+
+# --- mirror subcommand: prepare the release-mirror commit, print the push ---
+if [ "${1:-}" = "mirror" ]; then
+  shift
+  [ $# -ge 1 ] || die "usage: tools/release.sh mirror vX.Y.Z [--from DIR] [--work DIR] [--remote URL]"
+  mtag="$1"; shift
+  [[ "$mtag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "mirror needs a tag vX.Y.Z, got '$mtag'"
+  mver="${mtag#v}"
+  from="$ROOT/release-out/$mtag"; work=""; remote=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --from) [ $# -ge 2 ] || die "--from needs a directory"; from="$2"; shift 2 ;;
+      --work) [ $# -ge 2 ] || die "--work needs a directory"; work="$2"; shift 2 ;;
+      --remote) [ $# -ge 2 ] || die "--remote needs a URL"; remote="$2"; shift 2 ;;
+      *) die "unknown argument '$1'" ;;
+    esac
+  done
+  assets=("can-sniffer-fw-$mver.bin" "can-sniffer-web-$mver.bin" SHA256SUMS)
+  for a in "${assets[@]}"; do [ -f "$from/$a" ] || die "$from/$a is missing (run tools/release.sh $mver first)"; done
+  ( cd "$from" && sha256sum -c --quiet SHA256SUMS ) || die "SHA256SUMS does not match the files in $from"
+  [ -n "$remote" ] || remote="$(git -C "$ROOT" remote get-url origin)" || die "no origin remote (use --remote URL)"
+  if [ -z "$work" ]; then work="$(mktemp -d "${TMPDIR:-/tmp}/can-sniffer-mirror.XXXXXX")"; fi
+  [ ! -e "$work" ] || [ -z "$(ls -A "$work")" ] || die "$work exists and is not empty"
+  rc=0; git ls-remote --exit-code --heads "$remote" "$MIRROR_BRANCH" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" = 0 ]; then
+    git clone -q --single-branch --branch "$MIRROR_BRANCH" "$remote" "$work"
+  elif [ "$rc" = 2 ]; then
+    mkdir -p "$work"
+    git init -q -b "$MIRROR_BRANCH" "$work"
+    git -C "$work" remote add origin "$remote"
+  else
+    die "cannot reach $remote"
+  fi
+  [ ! -e "$work/$mtag" ] || die "$mtag already exists on $MIRROR_BRANCH: version directories are immutable"
+  mkdir "$work/$mtag"
+  for a in "${assets[@]}"; do cp "$from/$a" "$work/$mtag/$a"; done
+  git -C "$work" add "$mtag"
+  git -C "$work" commit -q -m "$mtag" || die "commit failed (set git user.name and user.email)"
+  cat <<MSG
+
+Mirror commit for $mtag prepared in $work (branch $MIRROR_BRANCH). Nothing was pushed. To publish:
+
+  git -C $work push origin $MIRROR_BRANCH
+
+Assets then load from https://raw.githubusercontent.com/$REPO/$MIRROR_BRANCH/$mtag/<asset> (cached up to 5 minutes).
+MSG
+  exit 0
+fi
 
 [ $# -ge 1 ] || die "usage: tools/release.sh X.Y.Z [--out DIR]"
 ver="$1"; shift
@@ -83,4 +136,8 @@ Nothing was tagged, pushed or published. To publish (pushes tag $tag if it is no
   git push origin $tag
   gh release create $tag --repo $REPO --title "$tag" --generate-notes \\
     "$out/can-sniffer-fw-$ver.bin" "$out/can-sniffer-web-$ver.bin" "$out/SHA256SUMS"
+
+Then mirror the same assets for in-browser install (prints its own push command):
+
+  tools/release.sh mirror $tag --from "$out"
 MSG
