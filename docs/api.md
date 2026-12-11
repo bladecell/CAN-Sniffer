@@ -83,13 +83,16 @@ SETTINGS remains the first compatibility entry even though NVS/settings now boot
 
 | Method | Path | Request | Response | Errors | Frontend caller |
 |---|---|---|---|---|---|
-| GET | `/` | – | gzipped HTML from `/www/index.html.gz` (`Content-Encoding: gzip`, `text/html`) | 404 if the file is missing | browser |
+| GET | `/` | – | the gzipped web bundle payload from the active `www_0`/`www_1` slot (`Content-Encoding: gzip`, `text/html`); see OTA | 404 if no slot holds a valid bundle | browser |
 | POST | **gated** `/api/v1/wifi/scan` | no body or query | `202` `{state:"scanning",scan_id}`; starts one asynchronous scan | 400 body/query, 503 busy/down/quarantined, 429 cooldown (`Retry-After: 10`), 500 allocation failure | – (backend-first approval) |
 | GET | **gated** `/api/v1/wifi/scan` | no body or query | `{state:"idle"\|"scanning"\|"complete",scan_id,age_ms,truncated,networks:[{ssid,ssid_hex,rssi,auth_mode,channel}]}` | 400 body/query, 503 unavailable/busy/scan timeout or failure, 500 allocation failure | – (backend-first approval) |
 | GET | `/api/v1/system` | – | `{api_version, keep_awake, app_version, uptime_s, restart_reason, mac, state, battery_voltage, sd_card_detected, component_status:[{name,status}], heap_free, heap_min_free, heap_internal_free, heap_internal_min, tasks:[{name,stack_free}]}`. `heap_free` and `heap_min_free` are bytes (all heaps, PSRAM included); `heap_internal_free` and `heap_internal_min` are bytes of internal RAM only (current free, lowest free since boot); `stack_free` is the smallest unused stack ever seen for that task, in bytes (several tasks can share a name). `battery_voltage` is 0 when the ADC could not be read. `sd_card_unavailable` is the same flag as `unavailable` in `GET /sd_card/info`. `state` is the supervisor enum: 0 UNINITIALIZED, 1 STARTING, 2 NOT_CONNECTED, 3 RUNNING, 4 STOPPING, 5 SLEEPING, 6 ERROR. `component_status.status` is an `esp_err_to_name` string, `ESP_FAIL` for steps that never ran | – (never waits on the SD lease; `sd_card_detected` is the card-detect pin) | `requestSystem` |
 | POST | **gated** `/api/v1/system/reboot` | – | `202`, `{"status":"success"}`; the device restarts after 500 ms | 500 | – |
 | POST | **gated** `/api/v1/system/sleep` | no body or query (even a bare `?` is rejected); no Transfer-Encoding | `202`, `{"status":"success"}`; requests the normal ordered light-sleep cycle, not permanent off | 400 `BAD_REQUEST` invalid shape, 503 `BUSY` outstanding request or supervisor unavailable (`Retry-After: 1`); normal auth errors | Settings > Sleep (Sleep now) |
 | POST | **gated** `/api/v1/system/keep_awake` | B (max 64 bytes) `{"enabled":true\|false}`, a JSON boolean and the only key | `200`, `{"keep_awake":bool}`. Volatile hold on the automatic inactivity sleep: not saved, off after boot, ends after 30 minutes or when the device sleeps; setting `true` again renews the 30 minutes. A low battery does not override it. | 422 `BAD_JSON` body | Settings > Sleep (Keep awake) |
+| GET | `/api/v1/ota/status` | – | `{state:"idle"\|"receiving"\|"verifying"\|"rebooting"\|"error", target:null\|"firmware"\|"www", bytes, total, error:null\|"<CODE>", pending_verify:bool, web_version:null\|"<text>"}`; see OTA | – | – |
+| POST | **gated** `/api/v1/ota/firmware` | B raw firmware image (`application/octet-stream`), `Content-Length` required, no `Transfer-Encoding`, at most the size of the inactive app slot | `202`, `{"status":"success","state":"rebooting"}` once the image is written and verified and the boot partition is set; the device restarts about 1 s later. See OTA | 400 no `Content-Length`, 401/403 auth, 408 stalled (15 s without data) or over 5 min in total, 409 `OTA_BUSY` (an update is running), 409 `OTA_REFUSED` (`reason` says why, for example a recording is running), 413 `TOO_LARGE`, 415 `BAD_CONTENT_TYPE`, 422 `OTA_BAD_IMAGE`, `OTA_WRONG_PROJECT`, `OTA_WRONG_CHIP`, `OTA_DOWNGRADE`, `OTA_REJECTED`, 500 `OTA_FLASH_FAILED`, 503 `OTA_UNAVAILABLE`. A dropped connection gets no reply | – |
+| POST | **gated** `/api/v1/ota/www` | B raw web bundle (`application/octet-stream`): 64-byte header plus gzip payload, `Content-Length` required (see OTA) | `202`, `{"status":"success","state":"rebooting"}` once the bundle is written, its CRC32 matches and its sequence number is committed; the device restarts about 1 s later and serves the new bundle | as for firmware, plus 404 `NOT_FOUND` (this build has no web slots), 422 `OTA_BAD_CRC`, `OTA_INCOMPATIBLE` (the bundle needs a newer firmware API) | – |
 | POST | **gated** `/api/v1/sd_card/copy` | B `{"source","destination"}`, both file paths relative to the SD card root like `<path>` of `/sd_card/file` (`/config/pid_def.json` or `config/pid_def.json`), at most 255 characters, no trailing `/`, no `.` or `..` components. An existing destination is replaced atomically: the copy goes to `<destination>.tmp` and is renamed over it, so a failed copy or a full card leaves the old destination intact (an existing `<destination>.tmp` or `.bak` is overwritten) | `{"status":"success"}` | 400 bad body, bad path, directory path, or source and destination the same file, 404 source missing, 503 SD busy or not mounted, 500 | `SdBrowserSheet.svelte` `saveName` (copy, rename) |
 | GET | `/api/v1/can_bus` | – | `{state, bitrate, rs_mode, debug_mode, initialized, bus_connected, node_status:{twai_error_state, tx_error_count, rx_error_count}}`. `state`: `not_initialized`, `bus_off`, `not_connected`, `connected`. `rs_mode`: `high_speed`, `slope_control`. `twai_error_state`: `error_active`, `error_warning`, `error_passive`, `bus_off` | 500 | `getCanStatus` |
 | GET | `/api/v1/obd2` | – | `{auto_poll, polling, pid_initialized, pid_def_count, pid_data_count, poll_task_utilization, pid_def_path, dtc_desc_path, supported_pids:{count, groups:[7 x uint32 bitmap]}}`. `poll_task_utilization` is 0.0–1.0. `auto_poll` is the user intent (RAM only, false after boot or sleep wake). `polling` is derived: `auto_poll` and CAN connected and the poll queue holds recurring entries | 500 | `getCanStatus` |
@@ -151,6 +154,37 @@ Settings fields: `wifi`: `ssid, password, sta_ssid, sta_password, channel, max_c
 The handler publishes the stop request only after the SDK response send succeeds; failure cancels its reservation. It never waits for shutdown, starts a delayed task or promises a grace interval. SDK send success does not prove client receipt, completed teardown or physical sleep. Automatic sleep or ERROR can supersede an admitted request; ERROR retains precedence. Reservations do not prevent unrelated shutdown. Stale completions cannot trigger a later cycle; generation tokens never repeat within a boot, and exhaustion refuses admission until reboot.
 
 Manual sleep ignores `system.sleep_enabled` and battery stay-awake voltage. Provider barriers and ERROR recovery remain unchanged. Normal timer wake remains 10 seconds (60 below the configured low threshold); a live CAN probe resumes the normal startup path. After a successful wake, a new POST may request another cycle. There is no force-off, deep-sleep option, or completion-poll endpoint. The Settings Sleep tab has a Sleep now button (with confirm).
+
+### OTA
+Source: `components/ota` (`docs/ota.md`). Both update routes need a session (gated), take the raw bytes as the request body, and answer only when the whole body has been written and checked. One update runs at a time: a second one gets 409 `OTA_BUSY`. While one runs the device does not sleep. Use a long client timeout (the 5 min total limit applies) and keep the connection open; the reply arrives at the end.
+
+State: `GET /ota/status` is open and cheap, so the frontend polls it (about once a second) from a second request while the upload runs.
+- `state`: `idle` (nothing since boot), `receiving` (body arriving and being written), `verifying` (body complete, image or CRC being checked), `rebooting` (accepted, restart pending; latched until the restart), `error` (the last attempt failed; stays until the next attempt starts).
+- `target`: `firmware` or `www` while an attempt is active or its result is held, otherwise `null`.
+- `bytes` and `total`: body bytes written so far, and the `Content-Length` of the attempt (0 when idle).
+- `error`: the failure code of the last attempt (the `code` of the error body), `null` otherwise.
+- `pending_verify`: true while the running firmware booted from an update and has not yet been marked valid. Rolls back on reset if it stays true (`docs/ota.md`).
+- `web_version`: the version text of the bundle being served, `null` when no valid bundle exists or the build has no web slots. The firmware version is `app_version` in `GET /system`.
+
+Firmware image checks (from the first 288 bytes, before anything is erased): image magic, app descriptor magic, `project_name` equal to the running project, chip id equal to the running chip, then the optional app `verify` callback (downgrade policy lives there). The ESP-IDF image check (`esp_ota_end`: checksum and hash) runs at the end. On any failure the running firmware and the boot partition are untouched.
+
+Web bundle: a 64-byte header followed by the gzip payload, little-endian.
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `43 57 57 42` (bytes `C W W B`) |
+| 4 | 2 | format version, 1 |
+| 6 | 2 | reserved, 0 |
+| 8 | 4 | payload length |
+| 12 | 4 | CRC32 (IEEE 802.3, as zlib) of the payload |
+| 16 | 24 | project name, NUL padded; must equal the firmware project |
+| 40 | 16 | web version text, NUL padded, characters `A-Za-z0-9._+-` |
+| 56 | 2 | required firmware API level; the bundle is refused when the running firmware's level is lower |
+| 58 | 2 | reserved, 0 |
+| 60 | 4 | sequence number: written by the device last (the file carries `FF FF FF FF`), higher is newer |
+
+`Content-Length` must be exactly 64 + payload length. `tools/make_web_bundle.py` builds the bundle from `sw/frontend/dist/index.html.gz`.
+
+Error `code`s (every one is a normal error body): `OTA_BUSY` (409), `OTA_REFUSED` (409, `reason` from the app), `OTA_BAD_IMAGE` (422: short or bad header, wrong format, length mismatch, failed image check), `OTA_WRONG_PROJECT`, `OTA_WRONG_CHIP`, `OTA_DOWNGRADE`, `OTA_REJECTED` (422, the app `verify` callback said no; `reason` from it), `OTA_BAD_CRC` (422, www only), `OTA_INCOMPATIBLE` (422, www only), `OTA_FLASH_FAILED` (500), `OTA_UNAVAILABLE` (503, no update partition or component not running). Stall and total timeout are 408 `REQUEST_TIMEOUT`.
 
 ### Wi-Fi scan lifecycle
 - Both routes use the normal Host/Origin, Bearer-session and global rate-limit checks, followed by component-level admission. POST consumes the global cooldown only when a task is admitted; unsuccessful admission does not extend it. At most one scan runs, with a 10 s minimum interval between starts. `scan_id` identifies the latest admitted attempt, not a per-client job. POST admission does not guarantee success; poll GET about once a second.
