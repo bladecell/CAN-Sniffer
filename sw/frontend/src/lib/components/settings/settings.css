@@ -688,3 +688,19 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Latest release: one line per target (version, status, Download), then the notes as plain text. */
+.st-rel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+.st-notes {
+  margin: 8px 0 0;
+  max-height: 12em;
+  overflow: auto;
+  white-space: pre-line;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
