@@ -10,7 +10,7 @@ describe("otaErrorText", () => {
 
   test("bad image names the file kind being sent", () => {
     expect(otaErrorText(new ApiError("HTTP 422", "OTA_BAD_IMAGE"), "firmware")).toBe("Not a valid firmware file.");
-    expect(otaErrorText(new ApiError("HTTP 422", "OTA_BAD_IMAGE"), "www")).toBe("Not a valid web interface file.");
+    expect(otaErrorText(new ApiError("HTTP 422", "OTA_BAD_IMAGE"), "www")).toBe("Not a valid app file.");
   });
 
   test("known codes map to short text, unknown codes keep the device message", () => {

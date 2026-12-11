@@ -62,6 +62,15 @@ export function targetStatus(installed: string | null | undefined, release: Targ
   return cmp === "older" || cmp === "unknown" ? "available" : "current";
 }
 
+/** What a Device row shows: nothing before its check, "update" when there is a newer file to install, "unavailable" when the release has no file for it. */
+export type RowState = "unchecked" | "current" | "update" | "unavailable";
+export function rowState(installed: string | null | undefined, release: TargetRelease | undefined, checked: boolean): RowState {
+  if (!checked) return "unchecked";
+  if (!release) return "unavailable";
+  if (targetStatus(installed, release) === "current") return "current";
+  return release.asset ? "update" : "unavailable";
+}
+
 const bad = (): never => {
   throw new ReleaseError("Unexpected reply from GitHub.", "BAD_REPLY");
 };
