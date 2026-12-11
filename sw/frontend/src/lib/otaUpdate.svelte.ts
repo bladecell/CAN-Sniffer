@@ -2,11 +2,14 @@ import { alertStore } from "./alertStore.svelte";
 import { parseJsonResponse } from "./api";
 import { firmwareApi } from "./firmwareApi.svelte";
 import { otaErrorText } from "./otaMessages";
+import { assetName, type ReleaseTarget } from "./releaseCheck";
+import { fetchRelease, installErrorText } from "./releaseInstall";
 import { vehicleStore } from "./vehicleStore.svelte";
 import type { OtaStatus, OtaTarget, SystemStatus } from "./types";
 
 export type OtaPhase =
   | { kind: "idle" }
+  | { kind: "downloading"; target: OtaTarget; name: string; sent: number; total: number }
   | { kind: "uploading"; target: OtaTarget; name: string; sent: number; total: number }
   | { kind: "verifying"; target: OtaTarget; name: string }
   | { kind: "rebooting"; target: OtaTarget }
@@ -60,9 +63,29 @@ async function waitForRestart(target: OtaTarget): Promise<void> {
   phase = { kind: "error", target, message: "The device did not come back. Reload the page to check." };
 }
 
+/** One click from the release mirror: download and check, then the same upload and restart as a picked file. */
+async function installRelease(release: ReleaseTarget, version: string): Promise<void> {
+  if (phase.kind !== "idle" && phase.kind !== "error") return;
+  const target: OtaTarget = release === "web" ? "www" : "firmware";
+  const name = assetName(release, version);
+  phase = { kind: "downloading", target, name, sent: 0, total: 0 };
+  let blob: Blob;
+  try {
+    blob = await fetchRelease(release, version, (sent, total) => {
+      if (phase.kind === "downloading") phase = { ...phase, sent, total };
+    });
+  } catch (e) {
+    phase = { kind: "error", target, message: installErrorText(e) };
+    return;
+  }
+  phase = { kind: "idle" };
+  await start(target, new File([blob], name, { type: "application/octet-stream" }));
+}
+
 export const otaUpdate = {
   get phase() {
     return phase;
   },
   start,
+  installRelease,
 };
