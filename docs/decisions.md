@@ -461,3 +461,9 @@ Decided by the user on the board.
 - **Choice:** the browser fetches the release list from `api.github.com` for `bladecell/CAN-Sniffer` (public), downloads the assets and uploads them to the existing `/api/v1/ota` routes. No device-side TLS, no new device code.
 - **Contract:** tag `vX.Y.Z`, assets `can-sniffer-fw-X.Y.Z.bin`, `can-sniffer-web-X.Y.Z.bin`, `SHA256SUMS` (`ota.md`, Releases).
 - **Pipeline:** the local script `tools/release.sh`, no CI workflow. It never tags, pushes or publishes; the user runs the printed `gh release create` each time.
+
+## 2026-12-11: Release mirror for in-browser install (card 0286, OTA-R5/R6)
+Decided by the user on the board.
+- **Why:** GitHub release asset downloads redirect to `release-assets.githubusercontent.com`, which sends no `Access-Control-Allow-Origin`; a page cannot read the bytes (probed by the frontend lane). The release check on `api.github.com` is readable.
+- **Choice:** the release script also publishes the same assets to a CORS-readable host; the browser fetches them there, checks SHA256 where `crypto.subtle` exists, and uploads them through the existing OTA routes. The device does no TLS.
+- **Mirror host (OTA-R5):** orphan branch `release-mirror` served by `raw.githubusercontent.com` (sends `access-control-allow-origin: *`, `cache-control: max-age=300`). `tools/release.sh mirror vX.Y.Z` prepares the commit and prints the push; it never pushes. See `docs/ota.md` Releases.
