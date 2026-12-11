@@ -32,14 +32,14 @@ A reusable ESP-IDF component, namespace `ota`. It depends on ESP-IDF only (`app_
 
 ## Update flow
 1. `POST /api/v1/ota/firmware` (gated, raw image). Safe to start (OTA-6): `ota_policy::refusal` allows it only when no trip is recording or stopping and the supervisor is NOT_CONNECTED or RUNNING; otherwise 409 `OTA_REFUSED`. The voltage check is postponed (`decisions.md`). Admission takes the OTA sleep hold (`power.md`).
-2. The first 288 bytes are checked before anything is erased: image and app descriptor magic, project name, chip id, then `ota_policy::verdict` (downgrade). Then `esp_ota_begin` erases only the announced size of the inactive slot, and the body is written in sequence with `esp_ota_write`.
+2. The first 288 bytes are checked before anything is erased: image and app descriptor magic, project name, chip id, then `ota_policy::verdict` (downgrade: only dotted release versions are ordered, see below). Then `esp_ota_begin` erases only the announced size of the inactive slot, and the body is written in sequence with `esp_ota_write`.
 3. `esp_ota_end` verifies the image, `esp_ota_set_boot_partition` selects it, the reply `202` goes out and, about 1 s later, the supervisor restarts the device (`ota_reboot` task). Any failure before that aborts the write and leaves the running image and the boot partition untouched (OTA-8); the client gets the error JSON (`api.md`) and `GET /ota/status` keeps `state:"error"` and the `error` code until the next attempt.
 4. The new image boots in pending-verify state (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`) and runs the self-test below. If it fails, or the device resets before it passes, the bootloader returns to the previous image (OTA-4).
 HTTPS download through the modem (OTA-2, v2) is not part of this work; `components/ota` takes the same image through its core when that arrives.
 
 ## Self-test
 `runOtaSelfTest()` in `main.cpp` runs only when `ota::pendingVerify()` is true (after an update; a normal serial flash is not pending). It holds the device awake and polls every 500 ms (`ota_policy::selfTest`, host-tested):
-- Pass: supervisor state NOT_CONNECTED or RUNNING (start-up finished, no car needed), component WEBSERVER ACTIVE and component CAN ACTIVE. Then `ota::markValid()` (`esp_ota_mark_app_valid_cancel_rollback`).
+- Pass: supervisor state NOT_CONNECTED or RUNNING (start-up finished, no car needed), component WEBSERVER ACTIVE, component CAN ACTIVE and `ota::running()` (an image whose updater did not start cannot take the next update). Then `ota::markValid()` (`esp_ota_mark_app_valid_cancel_rollback`).
 - Fail: supervisor state ERROR, or no pass within 90 s. Then `ota::rollback()` (`esp_ota_mark_app_invalid_rollback_and_reboot`). If that cannot run (no earlier image), the image is kept and marked valid, and the error is logged.
 SD card, Wi-Fi station link and the OBD2 bus are not part of the test: a missing card or an unplugged car must not undo an update.
 
@@ -52,3 +52,9 @@ The UI is not a file system. `tools/make_web_bundle.py` wraps `sw/frontend/dist/
 - **Serving cost:** `index_handler` reads the slot in 1 KB chunks (`esp_partition_read`), so it needs no mapping window and no heap. A second web update while a page is still being read would erase the slot being read; the browser sees a truncated page and reloads.
 - **Optional:** the component runs without the web part when `OTA_WWW_PARTITION_PREFIX` is empty (a project with only a firmware slot): `POST /ota/www` answers 404, `web_version` is null.
 - **Flashing:** `idf.py flash` writes `build/www_0.bin` (sequence 1) and `build/www_1.bin` (one erased sector) next to the app. Sequence 1 on `www_0` and an erased `www_1` always give the freshly built UI, whatever earlier web updates left behind.
+
+## Behaviour worth knowing
+- **Downgrade rule:** `ota_policy::compareVersions` orders `MAJOR.MINOR[.PATCH]` (leading `v` and a `-`/`+` suffix are ignored) and only when each number ends at `.`, `-`, `+` or the end of the text. A git short hash (`192d51d`), an undotted number or `dev` is not a version and is never refused as a downgrade. The app descriptor version of an untagged build is such a hash, so a real downgrade check needs tagged versions (`git describe` giving `v1.2.4-...`) in `PROJECT_VER`; that is not set up yet.
+- **After a good update** the single-flight gate stays taken and the status stays `rebooting` until the restart: a second `POST` gets 409 `OTA_BUSY` and cannot erase the slot that was just committed. The restart runs from the `ota_reboot` task; if that task cannot be created it runs from the handler after the reply, so the sleep hold never outlives a failed restart. The restart waits (at most 30 min) while `mayStart` says no, so a trip that started during the upload is finished first; the new image is already the boot image.
+- **Before init** (web server not up yet) every OTA route answers 503 `OTA_UNAVAILABLE`.
+- **Dev bypass builds** (`CONFIG_SNIFFER_AUTH_DEV_BYPASS`, `sdkconfig.dev`): the component is not started, so all three routes answer 503. Every gated route is open in those builds and nobody may write flash through them.

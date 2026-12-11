@@ -84,7 +84,8 @@ static void runOtaSelfTest()
     {
         const ota_policy::Snapshot snapshot{supervisor.get_state(),
                                             supervisor.get_lifecycle_status(supervisor::Id::WEBSERVER).phase,
-                                            supervisor.get_lifecycle_status(supervisor::Id::CAN).phase};
+                                            supervisor.get_lifecycle_status(supervisor::Id::CAN).phase,
+                                            ota::running()};
         const auto verdict = ota_policy::selfTest(snapshot, static_cast<uint32_t>(esp_timer_get_time() / 1000 - start));
         if (verdict == ota_policy::SelfTest::Pass)
         {
