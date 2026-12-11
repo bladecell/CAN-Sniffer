@@ -1,4 +1,4 @@
-import { assetName, type ReleaseTarget } from "./releaseCheck";
+import { assetName, type TargetRelease } from "./releaseCheck";
 
 /** Release mirror branch: the release script copies each version's files here. Files are immutable per version. */
 export const MIRROR_URL = "https://raw.githubusercontent.com/bladecell/CAN-Sniffer/release-mirror";
@@ -6,7 +6,8 @@ export const SUMS_NAME = "SHA256SUMS";
 /** ota_0 and ota_1 are 2 MB each (partitions.csv). A bigger download cannot be an image. */
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
-export const mirrorUrl = (version: string, name: string) => `${MIRROR_URL}/v${version}/${name}`;
+/** `tag` is the release tag, e.g. `fw-v1.2.4`: each target has its own folder. */
+export const mirrorUrl = (tag: string, name: string) => `${MIRROR_URL}/${tag}/${name}`;
 
 export type InstallErrorCode = "MISSING" | "OFFLINE" | "HTTP" | "TOO_LARGE" | "NO_ENTRY" | "CHECKSUM";
 export class InstallError extends Error {
@@ -90,17 +91,16 @@ async function readBody(response: Response, onProgress: (sent: number, total: nu
  * never uploads it. Without SubtleCrypto the file is returned unchecked; the device checks the image itself.
  */
 export async function fetchRelease(
-  target: ReleaseTarget,
-  version: string,
+  release: Pick<TargetRelease, "target" | "tag" | "version">,
   onProgress: (sent: number, total: number) => void,
   deps: MirrorDeps = {},
 ): Promise<Blob> {
   const fetchFn = deps.fetch ?? ((url: string) => fetch(url));
-  const name = assetName(target, version);
-  const sums = await getFile(mirrorUrl(version, SUMS_NAME), fetchFn);
+  const name = assetName(release.target, release.version);
+  const sums = await getFile(mirrorUrl(release.tag, SUMS_NAME), fetchFn);
   const expected = parseSha256Sums(await sums.text(), name);
   if (expected === null) throw new InstallError("The mirror's SHA256SUMS does not list this file.", "NO_ENTRY");
-  const blob = await readBody(await getFile(mirrorUrl(version, name), fetchFn), onProgress);
+  const blob = await readBody(await getFile(mirrorUrl(release.tag, name), fetchFn), onProgress);
   const subtle = deps.subtle === undefined ? (globalThis.crypto?.subtle ?? null) : deps.subtle;
   const digest = await sha256Hex(blob, subtle);
   if (digest !== null && digest !== expected) throw new InstallError("The download does not match SHA256SUMS. Nothing was installed.", "CHECKSUM");

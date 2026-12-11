@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fetchRelease, installErrorText, InstallError, MAX_IMAGE_BYTES, mirrorUrl, parseSha256Sums, sha256Hex } from "./releaseInstall";
 
+const FW = { target: "firmware" as const, tag: "fw-v1.2.0", version: "1.2.0" };
+const WEB = { target: "web" as const, tag: "web-v1.2.0", version: "1.2.0" };
 const fw = new TextEncoder().encode("firmware-image");
 const fwSha = new Bun.CryptoHasher("sha256").update(fw).digest("hex");
 const sums = `${"0".repeat(64)}  can-sniffer-web-1.2.0.bin\n${fwSha}  can-sniffer-fw-1.2.0.bin\n`;
@@ -17,8 +19,9 @@ const mirror = (opts: { sums?: string | number; file?: Uint8Array | number; head
   };
 
 describe("mirrorUrl and parseSha256Sums", () => {
-  test("builds the immutable per-version path on the release-mirror branch", () => {
-    expect(mirrorUrl("1.2.0", "SHA256SUMS")).toBe("https://raw.githubusercontent.com/bladecell/CAN-Sniffer/release-mirror/v1.2.0/SHA256SUMS");
+  test("builds the immutable per-tag path on the release-mirror branch", () => {
+    expect(mirrorUrl("fw-v1.2.4", "can-sniffer-fw-1.2.4.bin")).toBe("https://raw.githubusercontent.com/bladecell/CAN-Sniffer/release-mirror/fw-v1.2.4/can-sniffer-fw-1.2.4.bin");
+    expect(mirrorUrl("web-v1.0.1", "SHA256SUMS")).toBe("https://raw.githubusercontent.com/bladecell/CAN-Sniffer/release-mirror/web-v1.0.1/SHA256SUMS");
   });
 
   test("finds the digest for the named file, lowercase, in text or binary mode", () => {
@@ -46,44 +49,54 @@ describe("sha256Hex", () => {
 describe("fetchRelease", () => {
   test("returns the file with download progress when the digest matches", async () => {
     const progress: number[][] = [];
-    const blob = await fetchRelease("firmware", "1.2.0", (sent, total) => progress.push([sent, total]), { fetch: mirror({ headers: { "Content-Length": String(fw.byteLength) } }) });
+    const blob = await fetchRelease(FW, (sent, total) => progress.push([sent, total]), { fetch: mirror({ headers: { "Content-Length": String(fw.byteLength) } }) });
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(fw);
     expect(progress.at(-1)).toEqual([fw.byteLength, fw.byteLength]);
   });
 
+  test("reads SHA256SUMS and the file from the target's own tag folder", async () => {
+    const urls: string[] = [];
+    const base = mirror();
+    await fetchRelease(WEB, () => {}, { fetch: async (url) => (urls.push(url), base(url)), subtle: null });
+    expect(urls).toEqual([
+      "https://raw.githubusercontent.com/bladecell/CAN-Sniffer/release-mirror/web-v1.2.0/SHA256SUMS",
+      "https://raw.githubusercontent.com/bladecell/CAN-Sniffer/release-mirror/web-v1.2.0/can-sniffer-web-1.2.0.bin",
+    ]);
+  });
+
   test("a digest mismatch throws CHECKSUM, so nothing is returned to upload", async () => {
-    const error = await fetchRelease("web", "1.2.0", () => {}, { fetch: mirror({ file: new TextEncoder().encode("tampered") }) }).catch((e: unknown) => e);
+    const error = await fetchRelease(WEB, () => {}, { fetch: mirror({ file: new TextEncoder().encode("tampered") }) }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(InstallError);
     expect(error).toMatchObject({ code: "CHECKSUM" });
   });
 
   test("without SubtleCrypto the file is returned unchecked", async () => {
-    const blob = await fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror(), subtle: null });
+    const blob = await fetchRelease(FW, () => {}, { fetch: mirror(), subtle: null });
     expect(blob.size).toBe(fw.byteLength);
   });
 
   test("a release not mirrored yet (404) falls back with MISSING", async () => {
-    await expect(fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror({ sums: 404 }) })).rejects.toMatchObject({ code: "MISSING" });
-    await expect(fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror({ file: 404 }) })).rejects.toMatchObject({ code: "MISSING" });
+    await expect(fetchRelease(FW, () => {}, { fetch: mirror({ sums: 404 }) })).rejects.toMatchObject({ code: "MISSING" });
+    await expect(fetchRelease(FW, () => {}, { fetch: mirror({ file: 404 }) })).rejects.toMatchObject({ code: "MISSING" });
   });
 
   test("no connection is OFFLINE", async () => {
-    await expect(fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror({ throws: true }) })).rejects.toMatchObject({ code: "OFFLINE", message: "No internet from this browser." });
+    await expect(fetchRelease(FW, () => {}, { fetch: mirror({ throws: true }) })).rejects.toMatchObject({ code: "OFFLINE", message: "No internet from this browser." });
   });
 
   test("SHA256SUMS without this file is NO_ENTRY and nothing is downloaded", async () => {
-    await expect(fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror({ sums: "" }) })).rejects.toMatchObject({ code: "NO_ENTRY" });
+    await expect(fetchRelease(FW, () => {}, { fetch: mirror({ sums: "" }) })).rejects.toMatchObject({ code: "NO_ENTRY" });
   });
 
   test("a declared size over the cap is refused before reading", async () => {
     await expect(
-      fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror({ headers: { "Content-Length": String(MAX_IMAGE_BYTES + 1) } }) }),
+      fetchRelease(FW, () => {}, { fetch: mirror({ headers: { "Content-Length": String(MAX_IMAGE_BYTES + 1) } }) }),
     ).rejects.toMatchObject({ code: "TOO_LARGE" });
   });
 
   test("a body that grows past the cap is cut off with TOO_LARGE", async () => {
     const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
-    await expect(fetchRelease("firmware", "1.2.0", () => {}, { fetch: mirror({ file: big }) })).rejects.toMatchObject({ code: "TOO_LARGE" });
+    await expect(fetchRelease(FW, () => {}, { fetch: mirror({ file: big }) })).rejects.toMatchObject({ code: "TOO_LARGE" });
   });
 });
 
