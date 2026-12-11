@@ -17,3 +17,4 @@ plan/
 __pycache__/
 sw/firmware/sdkconfig.dev
 sw/firmware/build-dev/
+release-out/
