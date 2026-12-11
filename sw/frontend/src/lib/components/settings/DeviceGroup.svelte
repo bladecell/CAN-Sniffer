@@ -8,6 +8,7 @@
   import { otaUpdate } from "$lib/otaUpdate.svelte";
   import type { OtaTarget } from "$lib/types";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
+  import { compareVersion, fetchLatestRelease, RELEASE_TARGETS, type LatestRelease, type ReleaseTarget } from "$lib/releaseCheck";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, formatUptime, anyShown, rowShown, type RowMeta, type SettingsDoc } from "$lib/settingsModel";
@@ -42,6 +43,31 @@
   const pendingMessage = $derived(
     pending ? `${pending.file.name} replaces the ${kindLabel(pending.target)}. ${pending.target === "www" ? "The page reloads when it is done." : "The device restarts when it is done."}` : undefined,
   );
+
+  // The browser reads the public release feed; the device never contacts GitHub.
+  let release = $state<LatestRelease | null>(null);
+  let releaseError = $state("");
+  let checking = $state(false);
+  async function checkRelease() {
+    checking = true;
+    releaseError = "";
+    try {
+      release = await fetchLatestRelease();
+    } catch (e) {
+      release = null;
+      releaseError = errorText(e);
+    } finally {
+      checking = false;
+    }
+  }
+  const installedVersion = (target: ReleaseTarget) => (target === "firmware" ? sys.app_version : __WEB_VERSION__);
+  /** Not a version (git hash) counts as an update: the installed build cannot be compared. */
+  const releaseStatus = (target: ReleaseTarget) => {
+    if (!release) return null;
+    const cmp = compareVersion(installedVersion(target), release.version);
+    return cmp === "older" || cmp === "unknown" ? "available" : "current";
+  };
+  const releaseLabel = { firmware: "Firmware", web: "Web interface" } satisfies Record<ReleaseTarget, string>;
 
   function chosen(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
@@ -102,6 +128,35 @@
           </button>
         </div>
         <input bind:this={fileInput} type="file" accept=".bin" hidden onchange={chosen} />
+      </SettingRow>
+      {#snippet releaseDetails()}
+        {#if release}
+          {#each RELEASE_TARGETS as target (target)}
+            {@const asset = release.assets[target]}
+            <div class="st-rel">
+              <span class="st-val">{releaseLabel[target]} {installedVersion(target) || "Unknown"}</span>
+              {#if releaseStatus(target) === "available"}
+                <span class="chip c-warn"><Icon name="download" size={14} />Update available</span>
+              {:else if releaseStatus(target) === "current"}
+                <span class="chip c-ok"><Icon name="check" size={14} />Up to date</span>
+              {/if}
+              {#if asset}
+                <a class="btn sm" href={asset.url} rel="noopener">Download</a>
+              {:else}
+                <span class="st-hint">Not in this release</span>
+              {/if}
+            </div>
+          {/each}
+          {#if release.notes}<p class="st-notes">{release.notes}</p>{/if}
+          <a class="st-hint" href={release.pageUrl} rel="noopener">Release page</a>
+        {/if}
+      {/snippet}
+      <SettingRow title="Latest release" hint={release ? `v${release.version}` : undefined} error={releaseError} below={release ? releaseDetails : undefined}>
+        <div class="st-ctl">
+          <button type="button" class="btn" onclick={checkRelease} disabled={checking || otaBusy}>
+            <Icon name="reload" size={16} />{checking ? "Checking" : "Check for updates"}
+          </button>
+        </div>
       </SettingRow>
     {/if}
   </div>
