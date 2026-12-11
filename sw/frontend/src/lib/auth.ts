@@ -541,6 +541,12 @@ export function createAuth(deps: AuthDeps) {
     return failure(res, await codeOf(res));
   }
 
+  /** The Authorization value for a request sent outside gatedFetch (XHR uploads). Null without a live session. */
+  function authHeader(): string | null {
+    const token = liveToken();
+    return token ? `Bearer ${token}` : null;
+  }
+
   async function logout(): Promise<void> {
     const token = liveToken();
     if (token) {
@@ -561,6 +567,7 @@ export function createAuth(deps: AuthDeps) {
     refresh,
     resume,
     gatedFetch,
+    authHeader,
     ensureLogin,
     closeDialog,
     login,

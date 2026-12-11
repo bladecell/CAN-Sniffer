@@ -418,3 +418,15 @@ export interface RecorderTrips {
   count: number;
   truncated: boolean;
 }
+
+/** `GET /api/v1/ota/status`. `target` is the update the state belongs to; `error` is the code of the last failed attempt. */
+export type OtaTarget = "firmware" | "www";
+export interface OtaStatus {
+  state: "idle" | "receiving" | "verifying" | "rebooting" | "error";
+  target: OtaTarget | null;
+  bytes: number;
+  total: number;
+  error: string | null;
+  pending_verify: boolean;
+  web_version: string | null;
+}
