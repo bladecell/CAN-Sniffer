@@ -52,3 +52,5 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_CJSON_NESTING_LIMIT=32
 # OTA-4: a new image boots pending-verify and rolls back unless the self-test marks it valid (docs/ota.md). Needs a full flash once (bootloader).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# OTA-11: the two web bundle slots are www_0 and www_1 (partitions.csv); empty would disable the web update.
+CONFIG_OTA_WWW_PARTITION_PREFIX="www"

@@ -700,12 +700,13 @@ static esp_err_t set_sd_file_response_headers(httpd_req_t* req, const char* cont
 // 2. ROUTE HANDLERS
 // ============================================================================
 
+// Serves the gzipped UI from the active web bundle slot (ota component). 404 when no slot holds a valid bundle.
 esp_err_t index_handler(httpd_req_t* req, void* arg)
 {
-    FILE* f = fopen("/www/index.html.gz", "rb");
-    if (f == nullptr)
+    ota::WwwView view{};
+    if (!ota::wwwOpen(&view))
     {
-        ESP_LOGE("Web", "Failed to open /www/index.html.gz");
+        ESP_LOGE("Web", "No valid web bundle in www_0/www_1");
 
         return httpd_resp_send_404(req);
     }
@@ -713,18 +714,21 @@ esp_err_t index_handler(httpd_req_t* req, void* arg)
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
 
     char   chunk[1024];
-    size_t chunksize = 0;
+    size_t offset = 0;
 
-    while ((chunksize = fread(chunk, 1, sizeof(chunk), f)) > 0)
+    while (offset < view.length)
     {
-        if (httpd_resp_send_chunk(req, chunk, chunksize) != ESP_OK)
+        const size_t n = MIN(sizeof(chunk), static_cast<size_t>(view.length) - offset);
+        if (ota::wwwRead(view, offset, chunk, n) != ESP_OK)
         {
-            (void)fclose(f);
             return ESP_FAIL;
         }
+        if (httpd_resp_send_chunk(req, chunk, n) != ESP_OK)
+        {
+            return ESP_FAIL;
+        }
+        offset += n;
     }
-
-    (void)fclose(f);
 
     return httpd_resp_send_chunk(req, nullptr, 0);
 }

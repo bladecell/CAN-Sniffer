@@ -98,7 +98,7 @@ Additional NORMAL registrations join the dependency-ordered boot/live-bus wake p
 
 Setup/cleanup configuration and subscriptions now live in application wiring rather than SUPERVISOR setup/stop methods. The OBD callback uses `notify_disconnected()` without core access; settings section loaders use `recover_corrupt_settings()` only for the existing corrupt-partition branch. The latter retains the same RTC magic/count, three-attempt limit, factory-reset call, restart and failure return. No raw RTC state or broad friend access is exposed. CAN probe/battery/sleep policy and existing SD polling remain in supervisor platform integration; this is not a generic power-policy rewrite.
 
-Not deinitialized before sleep, and have no `deinit()`: Settings (NVS), power management and the `www`, `/defaults` and `/userdata` LittleFS mounts (see `decisions.md`, 2026-10-18 deinit exceptions). `battery_deinit()` runs around the light sleep (step 2 of the sleep cycle), not in STOPPING, because the SLEEPING state reads the voltage on every pass, including the dead-bus passes that skip STOPPING.
+Not deinitialized before sleep, and have no `deinit()`: Settings (NVS), power management and the `/defaults` and `/userdata` LittleFS mounts (see `decisions.md`, 2026-10-18 deinit exceptions). `battery_deinit()` runs around the light sleep (step 2 of the sleep cycle), not in STOPPING, because the SLEEPING state reads the voltage on every pass, including the dead-bus passes that skip STOPPING.
 
 ### Where it differs from a battery-safe design
 - ERROR state: fixed by P2.9e, see States.

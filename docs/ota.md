@@ -12,12 +12,13 @@ Requirements: OTA-1, 4, 5, 6, 8, 10, 11, UI-OTA-*. D9 = C (web bundle in two slo
 | phy_init | data | phy | 0x11000 | 4K | |
 | ota_0 | app | ota_0 | 0x20000 | 2M | |
 | ota_1 | app | ota_1 | 0x220000 | 2M | |
-| www | data | spiffs | 0x420000 | 1M | Frontend, LittleFS, flashed with the app image build. Whether OTA also updates it is D9 |
 | coredump | data | coredump | 0x520000 | 256K | ELF format; a dump is about 50 KB |
 | defaults | data | spiffs | 0x560000 | 1M | Read-only LittleFS image from `default_storage/` (DTC bin, default PID JSON). Built by CMake, flashed with the app, rewritten by every full flash. Whether OTA updates it is D9, like `www` |
 | userdata | data | spiffs | 0x660000 | 1M | Writable LittleFS (saved PID JSON copies). Formatted on its first mount; no image, so a normal flash keeps it |
+| www_0 | data | 0x40 | 0x760000 | 1M | Web bundle slot (raw, see below). Flashed with sequence 1 by every full flash |
+| www_1 | data | 0x40 | 0x860000 | 1M | Web bundle slot. A full flash writes one erased sector to it, so a bundle from an earlier web update cannot outrank the fresh one |
 
-0x760000 to 0x1000000 is unallocated. Changing the table moves partitions: reflash everything. `nvs` keeps its offset. A normal `idf.py flash` rewrites `www` and `defaults` and leaves `userdata` and `nvs` alone. A device flashed with an earlier table needs one full reflash (the table moved: `defaults` and `userdata` are new). Erasing the flash also erases `userdata` and NVS, so the saved PID files and the stored `pid_def_path` go.
+0x420000 to 0x520000 (the old single `www` LittleFS, replaced by the two slots) and 0x960000 to 0x1000000 are unallocated. Changing the table moves partitions: reflash everything. `nvs` keeps its offset. A normal `idf.py flash` rewrites `www_0`, `www_1` and `defaults` and leaves `userdata` and `nvs` alone. A device flashed with an earlier table needs one full reflash (bootloader with rollback enabled, and the table changed: `www` is gone, `www_0` and `www_1` are new). Erasing the flash also erases `userdata` and NVS, so the saved PID files and the stored `pid_def_path` go.
 
 ## Component `components/ota` (OTA-10)
 A reusable ESP-IDF component, namespace `ota`. It depends on ESP-IDF only (`app_update`, `esp_partition`, `esp_http_server`, `esp_timer`), never on `main/`, the supervisor, auth, settings or the recorder. Another project with only a Wi-Fi component and an HTTP server can use it for firmware OTA alone.
@@ -42,5 +43,12 @@ HTTPS download through the modem (OTA-2, v2) is not part of this work; `componen
 - Fail: supervisor state ERROR, or no pass within 90 s. Then `ota::rollback()` (`esp_ota_mark_app_invalid_rollback_and_reboot`). If that cannot run (no earlier image), the image is kept and marked valid, and the error is logged.
 SD card, Wi-Fi station link and the OBD2 bus are not part of the test: a missing card or an unplugged car must not undo an update.
 
-## Frontend versioning
-TODO (OTA-C4).
+## Web bundle (D9 = C, OTA-7, OTA-11)
+The UI is not a file system. `tools/make_web_bundle.py` wraps `sw/frontend/dist/index.html.gz` into a bundle: a 64-byte header (layout in `api.md`, OTA) and the gzip payload. It lives in one of two slots, `www_0` and `www_1`.
+- **Serving:** the active slot is the valid one with the highest sequence number (equal numbers: slot 0). Valid means: header parses, sequence committed (not `0xFFFFFFFF`), project name equals the firmware's, the bundle's firmware API level is not above the running firmware's, the payload fits the slot, and the payload CRC32 matches. The check runs when the web server starts and again after a web update. A newer slot that fails any check never hides a valid older one.
+- **Update:** `POST /ota/www` checks the header before erasing (magic, format, project, API level, `Content-Length` = 64 + payload length, size), erases the inactive slot, writes header and payload with the sequence word still erased, compares the CRC32 of the received payload, then writes the sequence word (active sequence + 1) as the last flash write and re-reads the whole slot to confirm it validates. Until that last write the old slot keeps serving, so power loss at any point leaves the old UI (a slot without a sequence is a torn slot and is ignored). A failed update leaves the slot torn: `error` in `GET /ota/status`, old UI still served.
+- **Matching firmware (OTA-7):** the bundle names the firmware API level it needs (`API_VERSION` in `utilities.h`, read by the build). A firmware that is older than that refuses the bundle (422 `OTA_INCOMPATIBLE`) and, after a firmware rollback, ignores an already stored bundle that needs more than it offers and serves the older slot. A newer firmware keeps serving an older bundle whose level it still honours (the REST API is additive within a level, `api.md`, Versioning). The UI shows both versions: firmware `app_version` from `GET /system`, web `web_version` from `GET /ota/status`.
+- **Sequence:** 32 bits, one per web update; at `0xFFFFFFFE` the device refuses further web updates (`OTA_FLASH_FAILED`) until a full flash resets the counter.
+- **Serving cost:** `index_handler` reads the slot in 1 KB chunks (`esp_partition_read`), so it needs no mapping window and no heap. A second web update while a page is still being read would erase the slot being read; the browser sees a truncated page and reloads.
+- **Optional:** the component runs without the web part when `OTA_WWW_PARTITION_PREFIX` is empty (a project with only a firmware slot): `POST /ota/www` answers 404, `web_version` is null.
+- **Flashing:** `idf.py flash` writes `build/www_0.bin` (sequence 1) and `build/www_1.bin` (one erased sector) next to the app. Sequence 1 on `www_0` and an erased `www_1` always give the freshly built UI, whatever earlier web updates left behind.

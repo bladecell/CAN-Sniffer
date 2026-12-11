@@ -160,16 +160,10 @@ static esp_err_t mountLittlefs(const char* base, const char* label, bool readOnl
     return err;
 }
 
-// Like /www these mounts are retained across sleep (decisions.md, deinit exceptions): no deinit.
+// These mounts are retained across sleep (decisions.md, deinit exceptions): no deinit. The UI is not a file system any more:
+// it is a raw web bundle in www_0/www_1, read by the ota component (docs/ota.md).
 esp_err_t setupFlashFilesystem(void*)
 {
-    esp_err_t err = mountLittlefs("/www", "www", true);
-    if (err != ESP_OK)
-    {
-        ESP_LOGE("FS", "Failed to mount WWW partition. Did you flash it?");
-        return err;
-    }
-
     // A failed mount disables that feature only: no default PID file / DTC descriptions, no saved user PID files.
     if (mountLittlefs(storage_paths::kDefaults, "defaults", true) != ESP_OK)
     {
