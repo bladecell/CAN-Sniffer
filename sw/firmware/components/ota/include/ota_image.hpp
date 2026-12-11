@@ -32,6 +32,7 @@ enum class Err : uint8_t
   FlashFail,      // erase, write or commit failed
   Unavailable,    // no update partition, bad buffer, component not running
   NotFound,       // this build has no web slots
+  BadContentType, // not application/octet-stream
 };
 
 // ---------------------------------------------------------------- CRC32 (IEEE 802.3, as zlib and the ROM crc32_le)

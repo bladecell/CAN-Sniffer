@@ -813,7 +813,7 @@ static void test_every_error_maps_to_a_status_and_code(void)
 {
   const Err all[] = {Err::Busy, Err::Refused, Err::BadLength, Err::TooLarge, Err::BadImage, Err::WrongProject, Err::WrongChip,
                      Err::Downgrade, Err::Rejected, Err::BadCrc, Err::Incompatible, Err::Stall, Err::Timeout,
-                     Err::FlashFail, Err::Unavailable, Err::NotFound};
+                     Err::FlashFail, Err::Unavailable, Err::NotFound, Err::BadContentType};
   for (Err e : all)
   {
     Http h = httpFor(e);
@@ -828,6 +828,8 @@ static void test_every_error_maps_to_a_status_and_code(void)
   TEST_ASSERT_EQUAL_STRING("OTA_WRONG_CHIP", httpFor(Err::WrongChip).code);
   TEST_ASSERT_EQUAL(408, httpFor(Err::Stall).status);
   TEST_ASSERT_EQUAL_STRING("REQUEST_TIMEOUT", httpFor(Err::Timeout).code);
+  TEST_ASSERT_EQUAL(415, httpFor(Err::BadContentType).status);
+  TEST_ASSERT_EQUAL_STRING("BAD_CONTENT_TYPE", httpFor(Err::BadContentType).code);
   TEST_ASSERT_EQUAL(0, httpFor(Err::Disconnect).status);  // nobody to answer
 }
 

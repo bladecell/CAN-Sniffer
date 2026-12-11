@@ -1,0 +1,31 @@
+menu "OTA update"
+
+    config OTA_BUFFER_SIZE
+        int "Receive buffer size (bytes)"
+        default 4096
+        range 512 32768
+        help
+            One buffer, allocated per update and freed at its end. It must hold the 288-byte image head.
+
+    config OTA_IDLE_TIMEOUT_S
+        int "Abort an update when no data arrives for (seconds)"
+        default 15
+        range 5 120
+
+    config OTA_TOTAL_TIMEOUT_S
+        int "Abort an update that takes longer than (seconds)"
+        default 300
+        range 30 3600
+
+    config OTA_REBOOT_DELAY_MS
+        int "Delay between the accepted reply and the restart (ms)"
+        default 1000
+        range 200 10000
+
+    config OTA_WWW_PARTITION_PREFIX
+        string "Web bundle partition label prefix (empty: web update disabled)"
+        default ""
+        help
+            The two slots are "<prefix>_0" and "<prefix>_1" (data partitions). Leave empty for a firmware-only update.
+
+endmenu
