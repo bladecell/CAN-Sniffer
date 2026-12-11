@@ -8,7 +8,7 @@
   import { otaUpdate } from "$lib/otaUpdate.svelte";
   import type { OtaTarget } from "$lib/types";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
-  import { fetchReleases, RELEASE_TARGETS, targetStatus, type ReleaseFeed, type ReleaseTarget, type TargetRelease } from "$lib/releaseCheck";
+  import { fetchReleases, rowState, type ReleaseFeed, type ReleaseTarget, type TargetRelease } from "$lib/releaseCheck";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, formatUptime, anyShown, rowShown, type RowMeta, type SettingsDoc } from "$lib/settingsModel";
@@ -40,30 +40,37 @@
     if (otaPhase.kind === "rebooting") return otaPhase.target === "www" ? "Restarting. The page reloads when it is back." : "Restarting. The page reconnects when the device is back.";
     return "";
   });
-  const kindLabel = (target: OtaTarget) => (target === "www" ? "web interface" : "firmware");
+  const otaTarget = $derived(otaPhase.kind === "idle" ? null : otaPhase.target);
+  const kindLabel = (target: OtaTarget) => (target === "www" ? "app" : "firmware");
   const pendingTitle = $derived(pending ? `Install ${kindLabel(pending.target)}?` : "");
   const pendingMessage = $derived(
     pending ? `${pending.file.name} replaces the ${kindLabel(pending.target)}. ${pending.target === "www" ? "The page reloads when it is done." : "The device restarts when it is done."}` : undefined,
   );
 
   // The browser reads the public release list; the device never contacts GitHub.
+  // Each row shows its own status after its own check; one list request serves both rows.
   let feed = $state<ReleaseFeed | null>(null);
+  let checked = $state<Record<ReleaseTarget, boolean>>({ firmware: false, web: false });
+  let checking = $state<ReleaseTarget | null>(null);
   let releaseError = $state("");
-  let checking = $state(false);
-  async function checkRelease() {
-    checking = true;
+  let errorRow = $state<ReleaseTarget | null>(null);
+  async function checkRelease(target: ReleaseTarget) {
+    checking = target;
     releaseError = "";
+    errorRow = null;
+    checked[target] = false;
     try {
       feed = await fetchReleases();
+      checked[target] = true;
     } catch (e) {
-      feed = null;
       releaseError = errorText(e);
+      errorRow = target;
     } finally {
-      checking = false;
+      checking = null;
     }
   }
   const installedVersion = (target: ReleaseTarget) => (target === "firmware" ? sys.app_version : __WEB_VERSION__);
-  const releaseLabel = { firmware: "Firmware", web: "Web interface" } satisfies Record<ReleaseTarget, string>;
+  const releaseLabel = { firmware: "Firmware", web: "App" } satisfies Record<ReleaseTarget, string>;
   let installPending = $state<TargetRelease | null>(null);
   const installTitle = $derived(installPending ? `Install ${releaseLabel[installPending.target].toLowerCase()} ${installPending.version}?` : "");
   const installMessage = $derived(
@@ -101,78 +108,65 @@
   }
 </script>
 
-{#if anyShown(q, GROUP.device, [ROW.firmware, ROW.webUi, ROW.update])}
+{#snippet progress()}
+  {#if otaLine}
+    {#if otaMoving}
+      <div class="st-meter" role="progressbar" aria-label={otaPhase.kind === "downloading" ? "Download" : "Upload"} aria-valuemin="0" aria-valuemax="100" aria-valuenow={otaPercent}>
+        <i style="width: {otaPercent}%"></i>
+      </div>
+    {/if}
+    <p class="st-hint" aria-live="polite">{otaLine}</p>
+  {/if}
+{/snippet}
+
+{#snippet uploadRow(target: OtaTarget, title: string)}
+  <SettingRow inline boxed {title} error={otaTarget === target ? otaError : undefined} below={otaTarget === target && otaLine ? progress : undefined}>
+    <button type="button" class="btn" onclick={() => { pickTarget = target; fileInput?.click(); }} disabled={otaBusy}>
+      <Icon name="upload" size={16} />Choose file
+    </button>
+  </SettingRow>
+{/snippet}
+
+{#snippet versionRow(target: ReleaseTarget, title: string, hint: string)}
+  {@const rel = feed?.[target]}
+  {@const state = rowState(installedVersion(target), rel, checked[target])}
+  <SettingRow inline boxed {title} {hint} error={errorRow === target ? releaseError : undefined}>
+    <div class="st-ctl">
+      {#if state === "current"}<span class="chip c-ok"><Icon name="check" size={14} />Up to date</span>{/if}
+      {#if state === "update"}<span class="chip c-warn"><Icon name="download" size={14} />Update available</span>{/if}
+      {#if state === "unavailable"}<span class="chip">Not available</span>{/if}
+      {#if state === "update" && rel}
+        <button type="button" class="btn pri" onclick={() => (installPending = rel)} disabled={otaBusy}>Update</button>
+      {:else}
+        <button type="button" class="btn" onclick={() => checkRelease(target)} disabled={checking !== null || otaBusy}>
+          <Icon name="reload" size={16} />{checking === target ? "Checking" : "Check for updates"}
+        </button>
+      {/if}
+    </div>
+  </SettingRow>
+{/snippet}
+
+{#if anyShown(q, GROUP.device, [ROW.firmware, ROW.webUi])}
 <div class="st-sec">
   <h2>Firmware</h2>
   <div class="st-list">
     {#if show(ROW.firmware)}
-      <SettingRow title={ROW.firmware.title} hint={loaded ? `API version ${sys.api_version}` : "Reading the device"} inline>
-        <span class="st-val">{loaded && sys.app_version ? sys.app_version : "Unknown"}</span>
-      </SettingRow>
+      {@render versionRow("firmware", ROW.firmware.title, loaded ? `${sys.app_version || "Unknown"} · API ${sys.api_version}` : "Reading the device")}
     {/if}
     {#if show(ROW.webUi)}
-      <SettingRow title={ROW.webUi.title} inline><span class="st-val">{__WEB_VERSION__}</span></SettingRow>
+      {@render versionRow("web", ROW.webUi.title, __WEB_VERSION__ || "Unknown")}
     {/if}
-    {#if show(ROW.update)}
-      {#snippet progress()}
-        {#if otaLine}
-          {#if otaMoving}
-            <div class="st-meter" role="progressbar" aria-label={otaPhase.kind === "downloading" ? "Download" : "Upload"} aria-valuemin="0" aria-valuemax="100" aria-valuenow={otaPercent}>
-              <i style="width: {otaPercent}%"></i>
-            </div>
-          {/if}
-          <p class="st-hint" aria-live="polite">{otaLine}</p>
-        {/if}
-      {/snippet}
-      <SettingRow title={ROW.update.title} stack error={otaError} below={progress}>
-        <div class="st-ctl">
-          <button type="button" class="btn" onclick={() => { pickTarget = "firmware"; fileInput?.click(); }} disabled={otaBusy}>
-            <Icon name="upload" size={16} />Firmware
-          </button>
-          <button type="button" class="btn" onclick={() => { pickTarget = "www"; fileInput?.click(); }} disabled={otaBusy}>
-            <Icon name="upload" size={16} />Web interface
-          </button>
-        </div>
-        <input bind:this={fileInput} type="file" accept=".bin" hidden onchange={chosen} />
-      </SettingRow>
-      {#snippet releaseDetails()}
-        {#each RELEASE_TARGETS as target (target)}
-          {@const rel = feed?.[target]}
-          {#if rel}
-            <div class="st-rel">
-              <span class="st-val">{releaseLabel[target]} {installedVersion(target) || "Unknown"}</span>
-              {#if targetStatus(installedVersion(target), rel) === "available"}
-                <span class="chip c-warn"><Icon name="download" size={14} />Update {rel.version}</span>
-                {#if rel.asset}
-                  <button type="button" class="btn sm pri" onclick={() => (installPending = rel)} disabled={otaBusy}>Install</button>
-                {/if}
-              {:else}
-                <span class="chip c-ok"><Icon name="check" size={14} />Up to date</span>
-              {/if}
-              {#if rel.asset}
-                <a class="btn sm" href={rel.asset.url} rel="noopener">Download</a>
-              {:else}
-                <span class="st-hint">No file in this release</span>
-              {/if}
-            </div>
-            {#if rel.notes}<p class="st-notes">{rel.notes}</p>{/if}
-            <a class="st-hint" href={rel.pageUrl} rel="noopener">{releaseLabel[target]} release page</a>
-          {:else}
-            <div class="st-rel">
-              <span class="st-val">{releaseLabel[target]} {installedVersion(target) || "Unknown"}</span>
-              <span class="st-hint">No release yet</span>
-            </div>
-          {/if}
-        {/each}
-      {/snippet}
-      <SettingRow title="Latest release" error={releaseError} below={feed ? releaseDetails : undefined}>
-        <div class="st-ctl">
-          <button type="button" class="btn" onclick={checkRelease} disabled={checking || otaBusy}>
-            <Icon name="reload" size={16} />{checking ? "Checking" : "Check for updates"}
-          </button>
-        </div>
-      </SettingRow>
-    {/if}
+  </div>
+</div>
+{/if}
+
+{#if show(ROW.update)}
+<div class="st-sec">
+  <h2>Update</h2>
+  <div class="st-list">
+    {@render uploadRow("firmware", "Upload firmware")}
+    {@render uploadRow("www", "Upload app")}
+    <input bind:this={fileInput} type="file" accept=".bin" hidden onchange={chosen} />
   </div>
 </div>
 {/if}

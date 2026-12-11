@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compareVersion, fetchReleases, parseReleases, parseVersion, RELEASES_URL, ReleaseError, releaseHttpError, targetStatus, type TargetRelease } from "./releaseCheck";
+import { compareVersion, fetchReleases, parseReleases, parseVersion, RELEASES_URL, ReleaseError, releaseHttpError, rowState, targetStatus, type TargetRelease } from "./releaseCheck";
 
 const asset = (name: string) => ({ name, browser_download_url: `https://github.com/x/${name}` });
 /** A GitHub release object with the target's own file attached. */
@@ -167,5 +167,21 @@ describe("fetchReleases", () => {
     }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ReleaseError);
     expect(error).toMatchObject({ code: "OFFLINE", message: "No internet from this browser." });
+  });
+});
+
+describe("rowState", () => {
+  const latest = parseReleases([rel("fw-v1.2.4")]).firmware as TargetRelease;
+  const noFile = parseReleases([{ ...rel("fw-v1.2.4"), assets: [] }]).firmware as TargetRelease;
+
+  test("no pill before the row's own check", () => {
+    expect(rowState("1.2.3", latest, false)).toBe("unchecked");
+  });
+
+  test("current, update, or unavailable after the check", () => {
+    expect(rowState("1.2.4", latest, true)).toBe("current");
+    expect(rowState("1.2.3", latest, true)).toBe("update");
+    expect(rowState("1.2.3", noFile, true)).toBe("unavailable");
+    expect(rowState("1.2.3", undefined, true)).toBe("unavailable");
   });
 });

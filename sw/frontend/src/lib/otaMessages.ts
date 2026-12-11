@@ -13,13 +13,13 @@ const messages: Record<string, string> = {
   OTA_UNAVAILABLE: "Updates are not available right now.",
   REQUEST_TIMEOUT: "The upload stalled. Try again.",
   TOO_LARGE: "The file is too large for this device.",
-  NOT_FOUND: "This build has no web interface slots.",
+  NOT_FOUND: "This build has no app slots.",
   UNAUTHORIZED: "Session ended. Log in and try again.",
 };
 
 export function otaErrorText(error: unknown, target: OtaTarget): string {
   if (error instanceof ApiError) {
-    if (error.code === "OTA_BAD_IMAGE") return target === "www" ? "Not a valid web interface file." : "Not a valid firmware file.";
+    if (error.code === "OTA_BAD_IMAGE") return target === "www" ? "Not a valid app file." : "Not a valid firmware file.";
     if (error.code && messages[error.code]) return messages[error.code];
     return error.message;
   }
