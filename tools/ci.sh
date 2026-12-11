@@ -93,4 +93,7 @@ step "clang-tidy"
 # --- Host tests ---
 run_host_tests
 
+step "web bundle tool tests"
+python3 -I "$ROOT/tools/test_make_web_bundle.py"
+
 step "CI green"

@@ -5,6 +5,8 @@
   import { alertStore } from "$lib/alertStore.svelte";
   import { parseJsonResponse } from "$lib/api";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
+  import { otaUpdate } from "$lib/otaUpdate.svelte";
+  import type { OtaTarget } from "$lib/types";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
@@ -22,6 +24,37 @@
   const sys = $derived(vehicleStore.system);
   const loaded = $derived(sys.api_version > 0);
 
+  let pickTarget: OtaTarget = "firmware";
+  let fileInput: HTMLInputElement | undefined = $state();
+  let pending = $state<{ target: OtaTarget; file: File } | null>(null);
+  const otaPhase = $derived(otaUpdate.phase);
+  const otaBusy = $derived(otaPhase.kind === "uploading" || otaPhase.kind === "verifying" || otaPhase.kind === "rebooting");
+  const otaError = $derived(otaPhase.kind === "error" ? otaPhase.message : undefined);
+  const otaPercent = $derived(otaPhase.kind === "uploading" && otaPhase.total > 0 ? Math.floor((otaPhase.sent * 100) / otaPhase.total) : 0);
+  const otaLine = $derived.by(() => {
+    if (otaPhase.kind === "uploading") return `Uploading ${otaPhase.name}, ${otaPercent}%`;
+    if (otaPhase.kind === "verifying") return `Checking ${otaPhase.name}`;
+    if (otaPhase.kind === "rebooting") return otaPhase.target === "www" ? "Restarting. The page reloads when it is back." : "Restarting. The page reconnects when the device is back.";
+    return "";
+  });
+  const kindLabel = (target: OtaTarget) => (target === "www" ? "web interface" : "firmware");
+  const pendingTitle = $derived(pending ? `Install ${kindLabel(pending.target)}?` : "");
+  const pendingMessage = $derived(
+    pending ? `${pending.file.name} replaces the ${kindLabel(pending.target)}. ${pending.target === "www" ? "The page reloads when it is done." : "The device restarts when it is done."}` : undefined,
+  );
+
+  function chosen(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) pending = { target: pickTarget, file };
+  }
+  function confirmUpdate() {
+    const next = pending;
+    pending = null;
+    if (next) void otaUpdate.start(next.target, next.file);
+  }
+
   let confirmRestart = $state(false);
   let restarting = $state(false);
   async function restart() {
@@ -36,7 +69,7 @@
   }
 </script>
 
-{#if anyShown(q, GROUP.device, [ROW.firmware, ROW.webUi])}
+{#if anyShown(q, GROUP.device, [ROW.firmware, ROW.webUi, ROW.update])}
 <div class="st-sec">
   <h2>Firmware</h2>
   <div class="st-list">
@@ -47,6 +80,29 @@
     {/if}
     {#if show(ROW.webUi)}
       <SettingRow title={ROW.webUi.title} inline><span class="st-val">{__WEB_VERSION__}</span></SettingRow>
+    {/if}
+    {#if show(ROW.update)}
+      {#snippet progress()}
+        {#if otaLine}
+          {#if otaPhase.kind === "uploading"}
+            <div class="st-meter" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow={otaPercent}>
+              <i style="width: {otaPercent}%"></i>
+            </div>
+          {/if}
+          <p class="st-hint" aria-live="polite">{otaLine}</p>
+        {/if}
+      {/snippet}
+      <SettingRow title={ROW.update.title} stack error={otaError} below={progress}>
+        <div class="st-ctl">
+          <button type="button" class="btn" onclick={() => { pickTarget = "firmware"; fileInput?.click(); }} disabled={otaBusy}>
+            <Icon name="upload" size={16} />Firmware
+          </button>
+          <button type="button" class="btn" onclick={() => { pickTarget = "www"; fileInput?.click(); }} disabled={otaBusy}>
+            <Icon name="upload" size={16} />Web interface
+          </button>
+        </div>
+        <input bind:this={fileInput} type="file" accept=".bin" hidden onchange={chosen} />
+      </SettingRow>
     {/if}
   </div>
 </div>
@@ -74,7 +130,7 @@
     {/if}
     {#if show(ROW.restart)}
       <SettingRow inline title={ROW.restart.title} hint="Keeps all settings. The page reconnects when the device is back." boxed>
-        <button type="button" class="btn" onclick={() => (confirmRestart = true)} disabled={restarting}>
+        <button type="button" class="btn" onclick={() => (confirmRestart = true)} disabled={restarting || otaBusy}>
           <Icon name="reload" size={16} />Restart device
         </button>
       </SettingRow>
@@ -90,4 +146,13 @@
   confirmLabel="Restart"
   onConfirm={restart}
   onCancel={() => (confirmRestart = false)}
+/>
+
+<Dialog
+  open={pending !== null}
+  title={pendingTitle}
+  message={pendingMessage}
+  confirmLabel="Install"
+  onConfirm={confirmUpdate}
+  onCancel={() => (pending = null)}
 />

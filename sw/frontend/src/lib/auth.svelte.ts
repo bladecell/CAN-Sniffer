@@ -47,6 +47,7 @@ export const auth = {
   refresh: core.refresh,
   resume: core.resume,
   gatedFetch: core.gatedFetch,
+  authHeader: core.authHeader,
   ensureLogin: core.ensureLogin,
   closeDialog: core.closeDialog,
   login: core.login,

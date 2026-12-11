@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createFirmwareApi } from "./firmwareApi";
 
+const noUpload = async () => new Response("{}");
+
 describe("firmware API client", () => {
   test("exposes every non-auth REST operation from the firmware contract", async () => {
     const calls: string[] = [];
     const api = createFirmwareApi({
+      upload: noUpload,
       fetch: async (url) => { calls.push(`open ${url}`); return new Response("{}"); },
       gatedFetch: async (url, init) => { calls.push(`${init?.method ?? "GET"} ${url}`); return new Response("{}"); },
     });
@@ -33,6 +36,7 @@ describe("firmware API client", () => {
   test("dashboards: GET is open, PUT is gated and sends the text as JSON", async () => {
     const calls: Array<{ url: string; init?: RequestInit; gated: boolean }> = [];
     const api = createFirmwareApi({
+      upload: noUpload,
       fetch: async (url, init) => { calls.push({ url, init, gated: false }); return new Response("{}"); },
       gatedFetch: async (url, init) => { calls.push({ url, init, gated: true }); return new Response("{}"); },
     });
@@ -49,6 +53,7 @@ describe("firmware API client", () => {
     const calls: string[] = [];
     const busy = () => new Response("{}", { status: 503, headers: { "Retry-After": "1" } });
     const api = createFirmwareApi({
+      upload: noUpload,
       fetch: async (url, init) => { calls.push(`${init?.method ?? "GET"} ${url}`); return busy(); },
       gatedFetch: async (url, init) => { calls.push(`${init?.method ?? "GET"} ${url}`); return busy(); },
       sleep: async (ms) => void waits.push(ms),
@@ -70,6 +75,7 @@ describe("firmware API client", () => {
     const calls: Array<{ url: string; init?: RequestInit; gated: boolean }> = [];
     const response = () => new Response(JSON.stringify({ status: "success" }), { status: 200 });
     const api = createFirmwareApi({
+      upload: noUpload,
       fetch: async (url, init) => { calls.push({ url, init, gated: false }); return response(); },
       gatedFetch: async (url, init) => { calls.push({ url, init, gated: true }); return response(); },
     });
@@ -121,5 +127,24 @@ describe("firmware API client", () => {
     expect(calls[11].init?.method).toBeUndefined();
     expect(calls[12].init?.body).toBeInstanceOf(Blob);
     expect(new Headers(calls[12].init?.headers).get("Content-Type")).toBe("application/octet-stream");
+  });
+
+  test("OTA: status is open; uploads go to the target route with progress and no retry", async () => {
+    const calls: string[] = [];
+    const sent: number[] = [];
+    const api = createFirmwareApi({
+      fetch: async (url) => { calls.push(`open ${url}`); return new Response("{}"); },
+      gatedFetch: async () => new Response("{}"),
+      upload: async (url, body, onProgress) => {
+        calls.push(`upload ${url} ${body.size}`);
+        onProgress(body.size);
+        return new Response("{}", { status: 202 });
+      },
+    });
+    await api.otaStatus();
+    await api.otaUpload("firmware", new Blob(["abc"]), (n) => sent.push(n));
+    await api.otaUpload("www", new Blob(["xy"]), () => {});
+    expect(calls).toEqual(["open /api/v1/ota/status", "upload /api/v1/ota/firmware 3", "upload /api/v1/ota/www 2"]);
+    expect(sent).toEqual([3]);
   });
 });

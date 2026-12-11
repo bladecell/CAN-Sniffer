@@ -2,13 +2,15 @@ import { sdCardFileEndpoint } from "./api";
 import { retryBusy } from "./retryBusy";
 import type {
   CanBusStatus, CanModeStatus, CanSendStatus, CaptureList, CaptureStatus, RecorderSettingsPatch, RecorderStatus, RecorderTrips, DtcDbResponse, DtcDescriptionResponse, DtcResponse, Obd2StatusWire, PidDataWire, PidDefinitionWire,
-  SDCardInfo, SdTreeNode, SystemStatus,
+  SDCardInfo, SdTreeNode, SystemStatus, OtaStatus, OtaTarget,
 } from "./types";
 
 type Json = Record<string, unknown>;
 export interface FirmwareApiDeps {
   fetch(url: string, init?: RequestInit): Promise<Response>;
   gatedFetch(url: string, init?: RequestInit): Promise<Response>;
+  /** POSTs a raw body with upload progress (XMLHttpRequest, see xhrUpload.ts). Not retried. */
+  upload(url: string, body: Blob, onProgress: (sent: number) => void): Promise<Response>;
   /** Test seam for the 503 retry wait. */
   sleep?(ms: number): Promise<void>;
 }
@@ -101,5 +103,9 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     patchRecorder: (settings: RecorderSettingsPatch) => gated<RecorderStatus & { status: "success" }>("/api/v1/recorder", body("PATCH", settings)),
     stopRecorder: () => gated<RecorderStatus & { status: "success" }>("/api/v1/recorder/stop", body("POST")),
     recorderTrips: () => gated<RecorderTrips>("/api/v1/recorder/trips"),
+    /** Open, cheap. Poll it while an update runs. */
+    otaStatus: () => open<OtaStatus>("/api/v1/ota/status"),
+    /** Raw image or bundle (`/ota/firmware`, `/ota/www`). The reply comes once the device has written and checked the body. 409 OTA_BUSY, 409 OTA_REFUSED, 422 OTA_*. */
+    otaUpload: (target: OtaTarget, file: Blob, onProgress: (sent: number) => void) => deps.upload(`/api/v1/ota/${target}`, file, onProgress),
   };
 }
