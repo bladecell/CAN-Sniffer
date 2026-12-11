@@ -139,6 +139,24 @@ static void test_web_header_golden_bytes(void)
   TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFu, w.seq);
 }
 
+// Bytes written by tools/make_web_bundle.py (project can_sniffer, version 1.2.3, API 3, payload "123456789"); the same
+// literal is pinned in tools/test_make_web_bundle.py, so the tool and the parser cannot drift apart.
+static void test_web_header_tool_output(void)
+{
+  static const uint8_t h[64] = {0x43, 0x57, 0x57, 0x42, 0x01, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x26, 0x39, 0xf4, 0xcb,
+                                0x63, 0x61, 0x6e, 0x5f, 0x73, 0x6e, 0x69, 0x66, 0x66, 0x65, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x31, 0x2e, 0x32, 0x2e, 0x33, 0x00, 0x00, 0x00,
+                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff};
+  WebHeader w{};
+  TEST_ASSERT_EQUAL(static_cast<int>(Err::None), static_cast<int>(parseWebHeader(h, 64, &w)));
+  TEST_ASSERT_EQUAL_UINT32(9, w.length);
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, w.crc);  // CRC-32 of "123456789"
+  TEST_ASSERT_EQUAL_STRING("can_sniffer", w.project);
+  TEST_ASSERT_EQUAL_STRING("1.2.3", w.version);
+  TEST_ASSERT_EQUAL_UINT16(3, w.fwApi);
+  TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFu, w.seq);
+}
+
 static void test_web_header_rejects_short_magic_format_length_strings(void)
 {
   auto b = webBundle(somePayload(10));
@@ -902,6 +920,7 @@ extern "C" void run_ota_core_tests(void)
   RUN_TEST(test_fw_head_bad_descriptor_magic);
   RUN_TEST(test_fw_head_unterminated_project_is_bad_image);
   RUN_TEST(test_web_header_golden_bytes);
+  RUN_TEST(test_web_header_tool_output);
   RUN_TEST(test_web_header_rejects_short_magic_format_length_strings);
   RUN_TEST(test_web_header_build_round_trip);
   RUN_TEST(test_scan_blank_flash_has_no_active_slot);

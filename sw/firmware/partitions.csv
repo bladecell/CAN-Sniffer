@@ -1,14 +1,16 @@
 # Name,   Type, SubType,  Offset,   Size,   Flags
 # 16 MB flash on every board: HW v1.2 (verified on device with esptool flash_id) and HW v2 (ESP32-S3-MINI-1U-N16R2).
-# 0x760000..0x1000000 is unallocated. Partitions below 0x560000 keep the offsets of the previous v1 table.
+# Partitions below 0x760000 keep the offsets of the previous v1 table. 0x420000..0x520000 (the old single www LittleFS) is unallocated; 0x960000..0x1000000 is unallocated.
 nvs,      data, nvs,      0x9000,   24K,
 otadata,  data, ota,      0xf000,   8K,
 phy_init, data, phy,      0x11000,  4K,
 ota_0,    app,  ota_0,    0x20000,  2M,
 ota_1,    app,  ota_1,    0x220000, 2M,
-www,      data, spiffs,   0x420000, 1M,
 coredump, data, coredump, 0x520000, 256K,
 # Read-only LittleFS image built from default_storage/ (dtcs.bin, pid_def.json, obd2_standard.json), rewritten by every flash.
 defaults, data, spiffs,   0x560000, 1M,
 # Writable LittleFS (user PID JSON copies). Formatted on first mount; the build never flashes it.
 userdata, data, spiffs,   0x660000, 1M,
+# Web bundle slots (components/ota, OTA-11): raw bundle = 64-byte header + gzip UI, not a file system. The valid slot with the highest sequence is served; an update writes the other one. Custom data subtype 0x40.
+www_0,    data, 0x40,     0x760000, 1M,
+www_1,    data, 0x40,     0x860000, 1M,

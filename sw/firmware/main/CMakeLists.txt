@@ -15,9 +15,31 @@ add_custom_target(build_svelte_frontend
     COMMENT "Building Svelte frontend with Bun..."
 )
 
-littlefs_create_partition_image(www "../../frontend/dist" FLASH_IN_PROJECT)
-
-add_dependencies(littlefs_www_bin build_svelte_frontend)
+# Web bundle (OTA-11, docs/ota.md): the gzipped UI wrapped by tools/make_web_bundle.py is flashed to www_0 with sequence 1, and
+# www_1 gets one erased sector, so a bundle left there by an earlier web update never outranks a fresh flash.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/utilities.h" utilities_h)
+string(REGEX MATCH "#define API_VERSION ([0-9]+)" _ "${utilities_h}")
+set(web_fw_api "${CMAKE_MATCH_1}")
+string(REGEX MATCH "#define APP_VERSION_MAJOR ([0-9]+)" _ "${utilities_h}")
+set(web_version "${CMAKE_MATCH_1}")
+string(REGEX MATCH "#define APP_VERSION_MINOR ([0-9]+)" _ "${utilities_h}")
+set(web_version "${web_version}.${CMAKE_MATCH_1}")
+string(REGEX MATCH "#define APP_VERSION_PATCH ([0-9]+)" _ "${utilities_h}")
+set(web_version "${web_version}.${CMAKE_MATCH_1}")
+if(NOT web_fw_api OR NOT web_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "Cannot read API_VERSION / APP_VERSION_* from main/include/utilities.h")
+endif()
+set(web_tool "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/make_web_bundle.py")
+add_custom_target(web_bundle ALL
+    COMMAND ${PYTHON} ${web_tool} bundle "${CMAKE_CURRENT_SOURCE_DIR}/../../frontend/dist/index.html.gz" "${CMAKE_BINARY_DIR}/www_0.bin"
+            --project "${CMAKE_PROJECT_NAME}" --version "${web_version}" --fw-api "${web_fw_api}" --seq 1
+    COMMAND ${PYTHON} ${web_tool} blank "${CMAKE_BINARY_DIR}/www_1.bin"
+    COMMENT "Web bundle www_0.bin (version ${web_version}, firmware API ${web_fw_api})"
+)
+add_dependencies(web_bundle build_svelte_frontend)
+esptool_py_flash_to_partition(flash www_0 "${CMAKE_BINARY_DIR}/www_0.bin")
+esptool_py_flash_to_partition(flash www_1 "${CMAKE_BINARY_DIR}/www_1.bin")
+add_dependencies(flash web_bundle)
 
 # Read-only defaults (DTC descriptions, PID JSON). Flashed with the app. The writable "userdata" partition has no image.
 littlefs_create_partition_image(defaults "../default_storage" FLASH_IN_PROJECT)
