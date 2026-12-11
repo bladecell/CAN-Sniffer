@@ -2,7 +2,7 @@ import { alertStore } from "./alertStore.svelte";
 import { parseJsonResponse } from "./api";
 import { firmwareApi } from "./firmwareApi.svelte";
 import { otaErrorText } from "./otaMessages";
-import { assetName, type ReleaseTarget } from "./releaseCheck";
+import { assetName, type TargetRelease } from "./releaseCheck";
 import { fetchRelease, installErrorText } from "./releaseInstall";
 import { vehicleStore } from "./vehicleStore.svelte";
 import type { OtaStatus, OtaTarget, SystemStatus } from "./types";
@@ -64,14 +64,14 @@ async function waitForRestart(target: OtaTarget): Promise<void> {
 }
 
 /** One click from the release mirror: download and check, then the same upload and restart as a picked file. */
-async function installRelease(release: ReleaseTarget, version: string): Promise<void> {
+async function installRelease(release: TargetRelease): Promise<void> {
   if (phase.kind !== "idle" && phase.kind !== "error") return;
-  const target: OtaTarget = release === "web" ? "www" : "firmware";
-  const name = assetName(release, version);
+  const target: OtaTarget = release.target === "web" ? "www" : "firmware";
+  const name = assetName(release.target, release.version);
   phase = { kind: "downloading", target, name, sent: 0, total: 0 };
   let blob: Blob;
   try {
-    blob = await fetchRelease(release, version, (sent, total) => {
+    blob = await fetchRelease(release, (sent, total) => {
       if (phase.kind === "downloading") phase = { ...phase, sent, total };
     });
   } catch (e) {

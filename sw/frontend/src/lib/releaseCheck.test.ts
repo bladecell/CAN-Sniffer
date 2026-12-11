@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { RELEASE_URL, ReleaseError, compareVersion, fetchLatestRelease, parseLatestRelease, parseVersion, releaseHttpError } from "./releaseCheck";
+import { compareVersion, fetchReleases, parseReleases, parseVersion, RELEASES_URL, ReleaseError, releaseHttpError, targetStatus, type TargetRelease } from "./releaseCheck";
 
-const release = {
-  tag_name: "v1.2.0",
-  html_url: "https://github.com/bladecell/CAN-Sniffer/releases/tag/v1.2.0",
-  body: "  Faster polling.\n<b>not html</b>  ",
-  assets: [
-    { name: "SHA256SUMS", browser_download_url: "https://github.com/x/SHA256SUMS" },
-    { name: "can-sniffer-fw-1.2.0.bin", browser_download_url: "https://github.com/x/fw" },
-    { name: "can-sniffer-web-1.2.0.bin", browser_download_url: "https://github.com/x/web" },
-  ],
+const asset = (name: string) => ({ name, browser_download_url: `https://github.com/x/${name}` });
+/** A GitHub release object with the target's own file attached. */
+const rel = (tag: string, extra: Record<string, unknown> = {}) => {
+  const version = tag.replace(/^(fw|web)-v/, "");
+  const kind = tag.startsWith("fw-") ? "fw" : "web";
+  return {
+    tag_name: tag,
+    html_url: `https://github.com/bladecell/CAN-Sniffer/releases/tag/${tag}`,
+    body: `Notes for ${tag}`,
+    draft: false,
+    prerelease: false,
+    assets: [asset("SHA256SUMS"), asset(`can-sniffer-${kind}-${version}.bin`)],
+    ...extra,
+  };
 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -31,7 +36,7 @@ describe("parseVersion and compareVersion", () => {
 
   test("orders numerically, not as text", () => {
     expect(compareVersion("1.9.0", "1.10.0")).toBe("older");
-    expect(compareVersion("1.2.0", "v1.2.0")).toBe("same");
+    expect(compareVersion("1.2.0", "1.2.0")).toBe("same");
     expect(compareVersion("2.0.0", "1.9.9")).toBe("newer");
   });
 
@@ -41,31 +46,85 @@ describe("parseVersion and compareVersion", () => {
   });
 });
 
-describe("parseLatestRelease", () => {
-  test("finds the firmware and web assets for the tag and keeps the notes as text", () => {
-    const parsed = parseLatestRelease(release);
-    expect(parsed.version).toBe("1.2.0");
-    expect(parsed.assets.firmware).toEqual({ name: "can-sniffer-fw-1.2.0.bin", url: "https://github.com/x/fw" });
-    expect(parsed.assets.web?.url).toBe("https://github.com/x/web");
-    expect(parsed.notes).toBe("Faster polling.\n<b>not html</b>");
+describe("parseReleases", () => {
+  test("picks the firmware and web release by tag prefix, each with its own asset and notes", () => {
+    const feed = parseReleases([rel("fw-v1.2.4"), rel("web-v1.0.1")]);
+    expect(feed.firmware).toMatchObject({ target: "firmware", tag: "fw-v1.2.4", version: "1.2.4", notes: "Notes for fw-v1.2.4" });
+    expect(feed.firmware?.asset).toEqual({ name: "can-sniffer-fw-1.2.4.bin", url: "https://github.com/x/can-sniffer-fw-1.2.4.bin" });
+    expect(feed.web).toMatchObject({ target: "web", tag: "web-v1.0.1", version: "1.0.1" });
+    expect(feed.web?.asset?.name).toBe("can-sniffer-web-1.0.1.bin");
   });
 
-  test("a missing asset is left out, not invented", () => {
-    const parsed = parseLatestRelease({ ...release, assets: [release.assets[1]] });
-    expect(parsed.assets.firmware).toBeDefined();
-    expect(parsed.assets.web).toBeUndefined();
+  test("keeps the newest per target by semver, not by list order or text", () => {
+    const feed = parseReleases([rel("fw-v1.9.0"), rel("fw-v1.10.0"), rel("fw-v1.2.0")]);
+    expect(feed.firmware?.version).toBe("1.10.0");
   });
 
-  test("long notes are cut", () => {
-    const parsed = parseLatestRelease({ ...release, body: "a".repeat(5000) });
-    expect(parsed.notes.length).toBeLessThanOrEqual(1201);
-    expect(parsed.notes.endsWith("…")).toBe(true);
+  test("a web release does not replace the firmware, even when it is newer", () => {
+    const feed = parseReleases([rel("web-v3.0.0"), rel("fw-v1.2.4")]);
+    expect(feed.firmware?.version).toBe("1.2.4");
+    expect(feed.web?.version).toBe("3.0.0");
   });
 
-  test("a reply without a version tag is a bad reply", () => {
-    for (const bad of [null, "text", {}, { tag_name: "nightly" }]) {
-      expect(() => parseLatestRelease(bad)).toThrow(ReleaseError);
+  test("drafts and prereleases are skipped even when they are newer", () => {
+    const feed = parseReleases([rel("fw-v2.0.0", { draft: true }), rel("fw-v1.9.0", { prerelease: true }), rel("fw-v1.2.4")]);
+    expect(feed.firmware?.version).toBe("1.2.4");
+  });
+
+  test("a target with no release is absent, not invented", () => {
+    const feed = parseReleases([rel("fw-v1.2.4")]);
+    expect(feed.firmware).toBeDefined();
+    expect(feed.web).toBeUndefined();
+    expect(parseReleases([])).toEqual({});
+  });
+
+  test("the old single vX.Y.Z tags and other names are ignored", () => {
+    expect(parseReleases([rel("v1.2.0"), rel("nightly"), rel("fw-1.2.0")])).toEqual({});
+  });
+
+  test("a tag whose version is not MAJOR.MINOR.PATCH is ignored", () => {
+    expect(parseReleases([rel("fw-v1.2"), rel("fw-v1.2.0-rc1")])).toEqual({});
+  });
+
+  test("a release without its own file keeps asset null, and the notes are cut", () => {
+    const feed = parseReleases([rel("web-v1.0.1", { assets: [asset("SHA256SUMS")], body: "a".repeat(5000) })]);
+    expect(feed.web?.asset).toBeNull();
+    expect(feed.web?.notes.length).toBeLessThanOrEqual(1201);
+    expect(feed.web?.notes.endsWith("…")).toBe(true);
+  });
+
+  test("a file of the other target is not used as this target's asset", () => {
+    const feed = parseReleases([rel("fw-v1.2.4", { assets: [asset("can-sniffer-web-1.2.4.bin")] })]);
+    expect(feed.firmware?.asset).toBeNull();
+  });
+
+  test("a reply that is not a list is a bad reply, and bad items are skipped", () => {
+    for (const bad of [null, "text", {}, { tag_name: "fw-v1.2.4" }]) {
+      expect(() => parseReleases(bad)).toThrow(ReleaseError);
     }
+    expect(parseReleases([null, "x", 3, rel("fw-v1.2.4")]).firmware?.version).toBe("1.2.4");
+  });
+});
+
+describe("targetStatus", () => {
+  const latest = parseReleases([rel("fw-v1.2.4")]).firmware as TargetRelease;
+
+  test("an older installed build is offered the update, an equal or newer one is current", () => {
+    expect(targetStatus("1.2.3", latest)).toBe("available");
+    expect(targetStatus("1.2.4", latest)).toBe("current");
+    expect(targetStatus("1.3.0", latest)).toBe("current");
+  });
+
+  test("an installed build that is not a version (git hash) is offered the update", () => {
+    expect(targetStatus("192d51d", latest)).toBe("available");
+  });
+});
+
+describe("mixed statuses per target", () => {
+  test("one target can be current while the other has an update", () => {
+    const feed = parseReleases([rel("fw-v1.2.4"), rel("web-v1.0.1")]);
+    expect(feed.firmware && targetStatus("1.2.4", feed.firmware)).toBe("current");
+    expect(feed.web && targetStatus("0.9.0", feed.web)).toBe("available");
   });
 });
 
@@ -78,26 +137,32 @@ describe("releaseHttpError", () => {
   });
 });
 
-describe("fetchLatestRelease", () => {
-  test("asks the public release endpoint and parses the reply", async () => {
+describe("fetchReleases", () => {
+  test("asks the public release list (per_page=30) and parses the reply", async () => {
     const calls: string[] = [];
-    const found = await fetchLatestRelease(async (url) => {
+    const feed = await fetchReleases(async (url) => {
       calls.push(url);
-      return json(release);
+      return json([rel("fw-v1.2.4"), rel("web-v1.0.1")]);
     });
-    expect(calls).toEqual([RELEASE_URL]);
-    expect(found.version).toBe("1.2.0");
+    expect(calls).toEqual([RELEASES_URL]);
+    expect(RELEASES_URL).toBe("https://api.github.com/repos/bladecell/CAN-Sniffer/releases?per_page=30");
+    expect(feed.firmware?.version).toBe("1.2.4");
+    expect(feed.web?.version).toBe("1.0.1");
+  });
+
+  test("an empty list is no release for either target, not an error", async () => {
+    expect(await fetchReleases(async () => json([]))).toEqual({});
   });
 
   test("no releases, rate limit, server error and bad JSON each get their own error", async () => {
-    await expect(fetchLatestRelease(async () => json({ message: "Not Found" }, 404))).rejects.toMatchObject({ code: "NO_RELEASES" });
-    await expect(fetchLatestRelease(async () => json({ message: "limit" }, 403))).rejects.toMatchObject({ code: "RATE_LIMIT" });
-    await expect(fetchLatestRelease(async () => json({}, 502))).rejects.toMatchObject({ code: "HTTP" });
-    await expect(fetchLatestRelease(async () => new Response("<html>", { status: 200 }))).rejects.toMatchObject({ code: "BAD_REPLY" });
+    await expect(fetchReleases(async () => json({ message: "Not Found" }, 404))).rejects.toMatchObject({ code: "NO_RELEASES" });
+    await expect(fetchReleases(async () => json({ message: "limit" }, 403))).rejects.toMatchObject({ code: "RATE_LIMIT" });
+    await expect(fetchReleases(async () => json({}, 502))).rejects.toMatchObject({ code: "HTTP" });
+    await expect(fetchReleases(async () => new Response("<html>", { status: 200 }))).rejects.toMatchObject({ code: "BAD_REPLY" });
   });
 
   test("a network or CORS failure is reported as no internet", async () => {
-    const error = await fetchLatestRelease(async () => {
+    const error = await fetchReleases(async () => {
       throw new TypeError("Failed to fetch");
     }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ReleaseError);

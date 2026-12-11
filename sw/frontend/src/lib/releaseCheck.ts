@@ -1,10 +1,11 @@
 import { timedFetch } from "./fetchTimeout";
 
-/** Public release feed. GitHub's API sends `Access-Control-Allow-Origin: *`, so the browser can read it. */
-export const RELEASE_URL = "https://api.github.com/repos/bladecell/CAN-Sniffer/releases/latest";
-/** Release assets are named `can-sniffer-<target>-<version>.bin` (tag `v<version>`). */
+/** Public release list. GitHub's API sends `Access-Control-Allow-Origin: *`, so the browser can read it. */
+export const RELEASES_URL = "https://api.github.com/repos/bladecell/CAN-Sniffer/releases?per_page=30";
 export const RELEASE_TARGETS = ["firmware", "web"] as const;
 export type ReleaseTarget = (typeof RELEASE_TARGETS)[number];
+/** Firmware and web ship separately: `fw-vX.Y.Z` and `web-vX.Y.Z` tags. */
+export const TAG_PREFIX = { firmware: "fw-v", web: "web-v" } satisfies Record<ReleaseTarget, string>;
 /** `can-sniffer-fw-1.2.0.bin` or `can-sniffer-web-1.2.0.bin`. */
 export const assetName = (target: ReleaseTarget, version: string) => `can-sniffer-${target === "firmware" ? "fw" : "web"}-${version}.bin`;
 const NOTES_MAX = 1200;
@@ -14,14 +15,20 @@ export interface ReleaseAsset {
   /** `browser_download_url`. Release assets sit behind a redirect with no CORS header, so the browser cannot read the bytes (docs/ota.md). */
   url: string;
 }
-export interface LatestRelease {
-  /** Tag without the leading `v`. */
+export interface TargetRelease {
+  target: ReleaseTarget;
+  /** Full tag, e.g. `fw-v1.2.4`. Also the mirror folder name. */
+  tag: string;
+  /** MAJOR.MINOR.PATCH, no prefix. */
   version: string;
   pageUrl: string;
   /** Plain text from the release body, cut to NOTES_MAX. Render as text only. */
   notes: string;
-  assets: Partial<Record<ReleaseTarget, ReleaseAsset>>;
+  /** Null when this release has no file for the target. */
+  asset: ReleaseAsset | null;
 }
+/** Newest non-draft, non-prerelease release per target. A target with no release is absent. */
+export type ReleaseFeed = Partial<Record<ReleaseTarget, TargetRelease>>;
 
 export type ReleaseErrorCode = "OFFLINE" | "NO_RELEASES" | "RATE_LIMIT" | "HTTP" | "BAD_REPLY";
 export class ReleaseError extends Error {
@@ -49,30 +56,45 @@ export function compareVersion(installed: string | null | undefined, latest: str
   return "same";
 }
 
+/** "available" when the installed build is older or not a version (offer the update); "current" otherwise. */
+export function targetStatus(installed: string | null | undefined, release: TargetRelease): "available" | "current" {
+  const cmp = compareVersion(installed, release.version);
+  return cmp === "older" || cmp === "unknown" ? "available" : "current";
+}
+
 const bad = (): never => {
   throw new ReleaseError("Unexpected reply from GitHub.", "BAD_REPLY");
 };
 
-/** Reads the subset of GitHub's release object the UI uses. Throws BAD_REPLY on anything else. */
-export function parseLatestRelease(json: unknown): LatestRelease {
-  if (typeof json !== "object" || json === null) return bad();
-  const r = json as Record<string, unknown>;
-  if (typeof r.tag_name !== "string" || parseVersion(r.tag_name) === null) return bad();
-  const version = r.tag_name.replace(/^v/, "");
-  const assets: LatestRelease["assets"] = {};
-  const list = Array.isArray(r.assets) ? r.assets : [];
-  for (const target of RELEASE_TARGETS) {
+/** Keeps the newest release per target by tag prefix and semver. Drafts, prereleases and other tags are skipped. Throws BAD_REPLY when the reply is not a list. */
+export function parseReleases(json: unknown): ReleaseFeed {
+  if (!Array.isArray(json)) return bad();
+  const feed: ReleaseFeed = {};
+  for (const item of json) {
+    if (typeof item !== "object" || item === null) continue;
+    const r = item as Record<string, unknown>;
+    if (r.draft === true || r.prerelease === true || typeof r.tag_name !== "string") continue;
+    const tag = r.tag_name;
+    const target = RELEASE_TARGETS.find((t) => tag.startsWith(TAG_PREFIX[t]));
+    if (!target) continue;
+    const version = tag.slice(TAG_PREFIX[target].length);
+    if (!/^\d+\.\d+\.\d+$/.test(version)) continue;
+    const current = feed[target];
+    if (current && compareVersion(current.version, version) !== "older") continue;
     const name = assetName(target, version);
+    const list = Array.isArray(r.assets) ? r.assets : [];
     const hit = list.find((a): a is { name: string; browser_download_url: string } => typeof a === "object" && a !== null && (a as { name?: unknown }).name === name && typeof (a as { browser_download_url?: unknown }).browser_download_url === "string");
-    if (hit) assets[target] = { name, url: hit.browser_download_url };
+    const body = typeof r.body === "string" ? r.body.trim() : "";
+    feed[target] = {
+      target,
+      tag,
+      version,
+      pageUrl: typeof r.html_url === "string" ? r.html_url : "https://github.com/bladecell/CAN-Sniffer/releases",
+      notes: body.length > NOTES_MAX ? `${body.slice(0, NOTES_MAX).trimEnd()}…` : body,
+      asset: hit ? { name, url: hit.browser_download_url } : null,
+    };
   }
-  const body = typeof r.body === "string" ? r.body.trim() : "";
-  return {
-    version,
-    pageUrl: typeof r.html_url === "string" ? r.html_url : "https://github.com/bladecell/CAN-Sniffer/releases",
-    notes: body.length > NOTES_MAX ? `${body.slice(0, NOTES_MAX).trimEnd()}…` : body,
-    assets,
-  };
+  return feed;
 }
 
 /** Maps a non-OK reply to the short text the user sees. 403 and 429 are GitHub's rate limit. */
@@ -85,10 +107,10 @@ export function releaseHttpError(status: number): ReleaseError {
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** `fetchFn` is the test seam. A network or CORS failure surfaces as a TypeError from fetch, which becomes OFFLINE. */
-export async function fetchLatestRelease(fetchFn: FetchFn = (url, init) => timedFetch(fetch, url, init)): Promise<LatestRelease> {
+export async function fetchReleases(fetchFn: FetchFn = (url, init) => timedFetch(fetch, url, init)): Promise<ReleaseFeed> {
   let response: Response;
   try {
-    response = await fetchFn(RELEASE_URL, { headers: { Accept: "application/vnd.github+json" } });
+    response = await fetchFn(RELEASES_URL, { headers: { Accept: "application/vnd.github+json" } });
   } catch {
     throw new ReleaseError("No internet from this browser.", "OFFLINE");
   }
@@ -99,5 +121,5 @@ export async function fetchLatestRelease(fetchFn: FetchFn = (url, init) => timed
   } catch {
     return bad();
   }
-  return parseLatestRelease(json);
+  return parseReleases(json);
 }
