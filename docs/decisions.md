@@ -459,11 +459,18 @@ Decided by the user on the board (D8, D9); cards 0275-0278.
 ## 2026-12-11: Updates relayed by the browser from GitHub releases (D-OTA-REL, OTA-R1)
 Decided by the user on the board.
 - **Choice:** the browser fetches the release list from `api.github.com` for `bladecell/CAN-Sniffer` (public), downloads the assets and uploads them to the existing `/api/v1/ota` routes. No device-side TLS, no new device code.
-- **Contract:** tag `vX.Y.Z`, assets `can-sniffer-fw-X.Y.Z.bin`, `can-sniffer-web-X.Y.Z.bin`, `SHA256SUMS` (`ota.md`, Releases).
+- **Contract (superseded by "Firmware and web are released separately" below):** tag `vX.Y.Z`, assets `can-sniffer-fw-X.Y.Z.bin`, `can-sniffer-web-X.Y.Z.bin`, `SHA256SUMS`.
 - **Pipeline:** the local script `tools/release.sh`, no CI workflow. It never tags, pushes or publishes; the user runs the printed `gh release create` each time.
 
 ## 2026-12-11: Release mirror for in-browser install (card 0286, OTA-R5/R6)
 Decided by the user on the board.
 - **Why:** GitHub release asset downloads redirect to `release-assets.githubusercontent.com`, which sends no `Access-Control-Allow-Origin`; a page cannot read the bytes (probed by the frontend lane). The release check on `api.github.com` is readable.
 - **Choice:** the release script also publishes the same assets to a CORS-readable host; the browser fetches them there, checks SHA256 where `crypto.subtle` exists, and uploads them through the existing OTA routes. The device does no TLS.
-- **Mirror host (OTA-R5):** orphan branch `release-mirror` served by `raw.githubusercontent.com` (sends `access-control-allow-origin: *`, `cache-control: max-age=300`). `tools/release.sh mirror vX.Y.Z` prepares the commit and prints the push; it never pushes. See `docs/ota.md` Releases.
+- **Mirror host (OTA-R5):** orphan branch `release-mirror` served by `raw.githubusercontent.com` (sends `access-control-allow-origin: *`, `cache-control: max-age=300`). `tools/release.sh mirror <tag>` prepares the commit and prints the push; it never pushes. The `vX.Y.Z/` directory layout is superseded by `fw-vX.Y.Z/` and `web-vX.Y.Z/` (below). See `docs/ota.md` Releases.
+
+## 2026-12-11: Firmware and web are released separately (OTA-S1..S4)
+Decided by the user in chat.
+- **Choice:** two tag streams with independent version numbers: `fw-vX.Y.Z` (asset `can-sniffer-fw-X.Y.Z.bin`) and `web-vX.Y.Z` (asset `can-sniffer-web-X.Y.Z.bin`), each with its own `SHA256SUMS`. The web bundle's required firmware API version keeps UI and API compatible.
+- **Replaces** the single `vX.Y.Z` contract of OTA-R1/R5 (not yet used for a release). Mirror directories are `fw-vX.Y.Z/` and `web-vX.Y.Z/` on `release-mirror`.
+- **Version sources (OTA-S2):** firmware `APP_VERSION_*` in `utilities.h`; web the `version` field of `sw/frontend/package.json` (user accepted), used by the frontend build, the bundle header and the `web_bundle` CMake target. The app descriptor version is `git describe --match 'fw-v*'` minus `fw-`, so web tags never change it and the downgrade rule is unchanged.
+- **Scripts (OTA-S1):** `tools/release.sh fw X.Y.Z`, `tools/release.sh web X.Y.Z` and `tools/release.sh mirror <tag>`, each with its own clean-tree, tag-at-HEAD and version check; the fw flow builds no web bundle and the web flow runs no ESP-IDF build.
