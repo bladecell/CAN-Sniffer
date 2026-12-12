@@ -1,10 +1,11 @@
-import type { RecorderState } from "./types";
+import type { AccelReason, AccelState, RecorderState } from "./types";
 
 // Binary WebSocket frames, little-endian, exact sizes per docs/api.md.
 export type WsFrame =
   | { kind: "pid"; pid: number; value: number; lastUpdated: number; rate: number; isSupported: boolean; isValid: boolean }
   | { kind: "canStatus"; state: number; utilization: number; batteryVoltage: number; busConnected: boolean }
   | { kind: "recorder"; state: RecorderState; trip: number; rows: number; dropped: number; hasError: boolean }
+  | { kind: "accel"; state: AccelState; reason: AccelReason | null; resultMs: number | null; elapsedMs: number; speedKmh: number | null; run: number; saveError: boolean }
   | { kind: "sleep" }
   | { kind: "sdCard"; mounted: boolean; unavailable: boolean; reason: SdCardReason }
   | { kind: "pong" }
@@ -12,7 +13,9 @@ export type WsFrame =
   | ({ kind: "rawStats" } & RawStats);
 
 /** One CAN frame from a 0x10 batch. `t` is not here: the batch's baseTs plus the running sum of `dt` gives it. */
-export type RawRecord = { dt: number; id: number; ext: boolean; rtr: boolean; tx: boolean; data: Uint8Array };
+export type AccelFrame = Extract<WsFrame, { kind: "accel" }>;
+
+export type RawRecord ={ dt: number; id: number; ext: boolean; rtr: boolean; tx: boolean; data: Uint8Array };
 export type RawBatch = { dropped: number; baseTs: number; records: RawRecord[] };
 export type RawStats = {
   active: boolean;
@@ -42,6 +45,10 @@ const RECORDER_STATES: RecorderState[] = ["idle", "recording", "stopping", "erro
 /** 0x06 reason, docs/api.md. */
 export type SdCardReason = "mounted" | "removed" | "io-timeouts" | "unmounted";
 const SD_CARD_REASONS: SdCardReason[] = ["mounted", "removed", "io-timeouts", "unmounted"];
+export const ACCEL_FRAME_BYTES = 19;
+const ACCEL_STATES: AccelState[] = ["idle", "armed", "running", "done", "aborted"];
+/** 0x07 reason index, docs/api.md: 0 is no reason. */
+const ACCEL_REASONS: (AccelReason | null)[] = [null, "disarmed", "bad_data", "stale", "bus_lost", "speed_zero", "timeout"];
 
 /** Returns null for anything that is not an exactly sized, known frame. */
 export function parseWsFrame(data: unknown): WsFrame | null {
@@ -75,6 +82,26 @@ export function parseWsFrame(data: unknown): WsFrame | null {
     const state = RECORDER_STATES[view.getUint8(2)];
     if (view.byteLength !== RECORDER_FRAME_BYTES || view.getUint8(1) !== RECORDER_FRAME_BYTES - 2 || state === undefined) return null;
     return { kind: "recorder", state, trip: view.getUint32(3, true), rows: view.getUint32(7, true), dropped: view.getUint32(11, true), hasError: view.getUint8(15) !== 0 };
+  }
+  // 0x07: 0-100 timer. Sent at 1 Hz and after arm/disarm, never while idle.
+  if (type === 0x07) {
+    if (view.byteLength !== ACCEL_FRAME_BYTES || view.getUint8(1) !== ACCEL_FRAME_BYTES - 2) return null;
+    const state = ACCEL_STATES[view.getUint8(2)];
+    const reason = ACCEL_REASONS[view.getUint8(3)];
+    const save = view.getUint8(18);
+    if (state === undefined || reason === undefined || save > 1) return null;
+    const result = view.getUint32(4, true);
+    const speed = view.getUint16(12, true);
+    return {
+      kind: "accel",
+      state,
+      reason,
+      resultMs: result === 0xffffffff ? null : result,
+      elapsedMs: view.getUint32(8, true),
+      speedKmh: speed === 0xffff ? null : speed / 10,
+      run: view.getUint32(14, true),
+      saveError: save === 1,
+    };
   }
   // 0x05: the device is about to sleep. Reason 1 is the only one; any other value is ignored.
   if (type === 0x05) {

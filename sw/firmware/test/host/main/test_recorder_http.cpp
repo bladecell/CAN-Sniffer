@@ -146,6 +146,55 @@ static void test_trigger_patch_rejects_hostile_bodies(void)
   TEST_ASSERT_FALSE(parseTriggerPatch(nullptr, p));
 }
 
+static void test_accel_frame_layout(void)
+{
+  uint8_t f[kAccelFrameBytes];
+  memset(f, 0xEE, sizeof(f));
+  encodeAccelFrame(f, {accel_timer::State::Done, accel_timer::Reason::None, true, 0x01020304u, 0x0A0B0C0Du, true, 12.34f, 0x11223344u, true});
+  const uint8_t want[kAccelFrameBytes] = {0x07, 17, 3, 0, 0x04, 0x03, 0x02, 0x01, 0x0D, 0x0C, 0x0B, 0x0A, 123, 0, 0x44, 0x33, 0x22, 0x11, 1};
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(want, f, kAccelFrameBytes);
+}
+
+static void test_accel_frame_unknowns_and_hostile_speed(void)
+{
+  uint8_t f[kAccelFrameBytes];
+  encodeAccelFrame(f, {accel_timer::State::Aborted, accel_timer::Reason::Timeout, false, 77, 0, false, 5.0f, 0, false});
+  TEST_ASSERT_EQUAL_UINT8(4, f[2]);
+  TEST_ASSERT_EQUAL_UINT8(6, f[3]);
+  for (int i = 4; i < 8; ++i) { TEST_ASSERT_EQUAL_UINT8(0xFF, f[i]); }  // no result
+  TEST_ASSERT_EQUAL_UINT8(0xFF, f[12]);                                 // no speed
+  TEST_ASSERT_EQUAL_UINT8(0xFF, f[13]);
+  TEST_ASSERT_EQUAL_UINT8(0, f[18]);
+  const float bad[] = {NAN, INFINITY, -1.0f, -INFINITY};
+  for (const float v : bad)
+  {
+    encodeAccelFrame(f, {accel_timer::State::Running, accel_timer::Reason::None, false, 0, 0, true, v, 0, false});
+    TEST_ASSERT_EQUAL_UINT8(0xFF, f[12]);
+    TEST_ASSERT_EQUAL_UINT8(0xFF, f[13]);
+  }
+  encodeAccelFrame(f, {accel_timer::State::Running, accel_timer::Reason::None, false, 0, 0, true, 1.0e9f, 0, false});
+  TEST_ASSERT_EQUAL_UINT8(65000 & 0xFF, f[12]);  // clamped, never the 0xFFFF marker
+  TEST_ASSERT_EQUAL_UINT8(65000 >> 8, f[13]);
+}
+
+static void test_accel_arm_error_mapping(void)
+{
+  TEST_ASSERT_EQUAL(200, accelArmHttp(ESP_OK).status);
+  TEST_ASSERT_NULL(accelArmHttp(ESP_OK).code);
+  TEST_ASSERT_EQUAL(409, accelArmHttp(ESP_ERR_NOT_FINISHED).status);
+  TEST_ASSERT_EQUAL_STRING("ACCEL_ACTIVE", accelArmHttp(ESP_ERR_NOT_FINISHED).code);
+  TEST_ASSERT_EQUAL(409, accelArmHttp(ESP_ERR_INVALID_RESPONSE).status);
+  TEST_ASSERT_EQUAL_STRING("NO_SPEED", accelArmHttp(ESP_ERR_INVALID_RESPONSE).code);
+  TEST_ASSERT_EQUAL(409, accelArmHttp(ESP_ERR_NOT_ALLOWED).status);
+  TEST_ASSERT_EQUAL_STRING("MOVING", accelArmHttp(ESP_ERR_NOT_ALLOWED).code);
+  TEST_ASSERT_EQUAL(503, accelArmHttp(ESP_ERR_NOT_FOUND).status);
+  TEST_ASSERT_EQUAL_STRING("NO_SD", accelArmHttp(ESP_ERR_NOT_FOUND).code);
+  TEST_ASSERT_EQUAL(503, accelArmHttp(ESP_ERR_INVALID_STATE).status);
+  TEST_ASSERT_EQUAL(503, accelArmHttp(ESP_ERR_TIMEOUT).status);
+  TEST_ASSERT_EQUAL(500, accelArmHttp(ESP_ERR_NO_MEM).status);
+  TEST_ASSERT_NOT_NULL(accelArmHttp(ESP_ERR_NO_MEM).reason);
+}
+
 extern "C" void run_recorder_http_tests(void)
 {
   RUN_TEST(test_start_error_mapping);
@@ -154,6 +203,9 @@ extern "C" void run_recorder_http_tests(void)
   RUN_TEST(test_start_body_garbage_is_rejected);
   RUN_TEST(test_start_body_more_than_32_pids_is_rejected_without_overflow);
   RUN_TEST(test_state_frame_layout_is_fixed_16_bytes_little_endian);
+  RUN_TEST(test_accel_frame_layout);
+  RUN_TEST(test_accel_frame_unknowns_and_hostile_speed);
+  RUN_TEST(test_accel_arm_error_mapping);
   RUN_TEST(test_trigger_patch_accepts_each_key_alone_or_together);
   RUN_TEST(test_trigger_patch_rejects_hostile_bodies);
 }

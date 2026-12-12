@@ -7,6 +7,7 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "accel_timer.hpp"
 #include "cJSON.h"
 #include "esp_err.h"
 #include "recorder_core.hpp"
@@ -133,6 +134,76 @@ inline void encodeStateFrame(uint8_t* out, const StateFields& f)
   {
     for (int shift = 0; shift < 32; shift += 8) { out[o++] = static_cast<uint8_t>(v >> shift); }
   }
+  out[o++] = f.hasError ? 1 : 0;
+}
+
+// 0-100 km/h (P3-R7). Arm result of Recorder::armAccel() as an HTTP answer. Disarm is idempotent and has no refusals besides
+// ESP_ERR_INVALID_STATE (recorder not running, 503).
+struct AccelHttp
+{
+  int         status;
+  const char* code;    // machine-readable, null on success
+  const char* reason;  // short English text, null on success
+};
+
+inline AccelHttp accelArmHttp(esp_err_t err)
+{
+  switch (err)
+  {
+    case ESP_OK: return {200, nullptr, nullptr};
+    case ESP_ERR_NOT_FINISHED: return {409, "ACCEL_ACTIVE", "A 0-100 run is already armed, running or being saved"};
+    case ESP_ERR_INVALID_RESPONSE: return {409, "NO_SPEED", "No speed reading; turn polling on and wait for the speed to update"};
+    case ESP_ERR_NOT_ALLOWED: return {409, "MOVING", "Speed must be 0 to arm"};
+    case ESP_ERR_NOT_FOUND: return {503, "NO_SD", "SD card not mounted"};
+    case ESP_ERR_INVALID_STATE: return {503, "NOT_RUNNING", "Recorder is not running"};
+    case ESP_ERR_TIMEOUT: return {503, "BUSY", "Recorder busy"};
+    default: return {500, "ACCEL_FAILED", "Could not arm the 0-100 timer"};
+  }
+}
+
+constexpr uint8_t  kMsgTypeAccel    = 0x07;
+constexpr size_t   kAccelFrameBytes = 19;
+constexpr uint32_t kAccelNoResult   = 0xFFFFFFFFu;
+constexpr uint16_t kAccelNoSpeed    = 0xFFFFu;
+
+struct AccelFields
+{
+  accel_timer::State  state;
+  accel_timer::Reason reason;
+  bool                hasResult;
+  uint32_t            resultMs;
+  uint32_t            elapsedMs;
+  bool                hasSpeed;
+  float               speedKmh;
+  uint32_t            run;       // perf file number of the saved run, 0 when none
+  bool                hasError;  // the last save failed
+};
+
+// 0x07, length 17, state (0 idle, 1 armed, 2 running, 3 done, 4 aborted), reason (0 none, 1 disarmed, 2 bad_data, 3 stale,
+// 4 bus_lost, 5 speed_zero, 6 timeout), u32 result_ms (0xFFFFFFFF none), u32 elapsed_ms, u16 speed in 0.1 km/h (0xFFFF unknown),
+// u32 run, error flag. All little-endian.
+inline void encodeAccelFrame(uint8_t* out, const AccelFields& f)
+{
+  size_t o = 0;
+  auto   put32 = [&](uint32_t v)
+  {
+    for (int shift = 0; shift < 32; shift += 8) { out[o++] = static_cast<uint8_t>(v >> shift); }
+  };
+  uint16_t speed = kAccelNoSpeed;
+  if (f.hasSpeed && std::isfinite(f.speedKmh) && f.speedKmh >= 0.0f)
+  {
+    const float tenths = f.speedKmh * 10.0f;
+    speed              = tenths >= 65000.0f ? 65000 : static_cast<uint16_t>(std::lround(tenths));
+  }
+  out[o++] = kMsgTypeAccel;
+  out[o++] = kAccelFrameBytes - 2;
+  out[o++] = static_cast<uint8_t>(f.state);
+  out[o++] = static_cast<uint8_t>(f.reason);
+  put32(f.hasResult ? f.resultMs : kAccelNoResult);
+  put32(f.elapsedMs);
+  out[o++] = static_cast<uint8_t>(speed);
+  out[o++] = static_cast<uint8_t>(speed >> 8);
+  put32(f.run);
   out[o++] = f.hasError ? 1 : 0;
 }
 }  // namespace recorder_http

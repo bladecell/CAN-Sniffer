@@ -474,3 +474,12 @@ Decided by the user in chat.
 - **Replaces** the single `vX.Y.Z` contract of OTA-R1/R5 (not yet used for a release). Mirror directories are `fw-vX.Y.Z/` and `web-vX.Y.Z/` on `release-mirror`.
 - **Version sources (OTA-S2):** firmware `APP_VERSION_*` in `utilities.h`; web the `version` field of `sw/frontend/package.json` (user accepted), used by the frontend build, the bundle header and the `web_bundle` CMake target. The app descriptor version is `git describe --match 'fw-v*'` minus `fw-`, so web tags never change it and the downgrade rule is unchanged.
 - **Scripts (OTA-S1):** `tools/release.sh fw X.Y.Z`, `tools/release.sh web X.Y.Z` and `tools/release.sh mirror <tag>`, each with its own clean-tree, tag-at-HEAD and version check; the fw flow builds no web bundle and the web flow runs no ESP-IDF build.
+
+## 2026-12-12: 0-100 km/h timing (REC-3, card 268 merged into P3-R7)
+Decided by the user in chat. Replaces the "separate mode with a fast speed poll" line of the 2026-10-24 recorder decision.
+- **No mode, no OBD2 override API:** timing uses normal polling at the speed PID's configured interval. The override API stays out unless real runs prove too coarse.
+- **Where:** firmware. A pure `accel_timer` in the recorder component, fed by the recorder's PID subscription. The frontend only arms it and shows the result.
+- **Run:** armed while speed is 0 (refused otherwise). t0 is the first sample with speed != 0, so the result can read slightly short by up to one poll interval. The end is the linearly interpolated 100 km/h crossing. km/h and 0-100 only, labelled "OBD speed based".
+- **Aborts:** disarm, NaN or stale (over 5 s) speed, bus lost, speed back to 0 after the start, 30 s without reaching 100. An aborted run is saved like a finished one; the sidecar has `status` (`done` or `aborted`) and the abort reason, and no result time.
+- **Storage:** with the trips, named `perf_NNNNNN.csv` (`t_ms,speed`) plus a `.json` sidecar with the result.
+- **Built (P3-R7.2, 2026-12-12):** arm and disarm are `POST /recorder/accel/arm|disarm` (gated); state is `accel` in `GET /recorder` (open) and WebSocket frame `0x07`. A bad-data abort covers a first moving sample at or above 100 km/h. 0-100 runs are listed in `GET /recorder/trips` with `kind:"perf"`, 20 newest after the trips. No `api_version` bump.

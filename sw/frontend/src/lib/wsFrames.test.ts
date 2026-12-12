@@ -73,6 +73,45 @@ describe("parseWsFrame", () => {
   });
 });
 
+function accelFrame(overrides: Partial<{ state: number; reason: number; result: number; elapsed: number; speed: number; run: number; save: number; len: number; total: number }> = {}) {
+  const o = { state: 2, reason: 0, result: 0xffffffff, elapsed: 3200, speed: 421, run: 7, save: 0, len: 17, total: 19, ...overrides };
+  const b = new Uint8Array(o.total);
+  const v = new DataView(b.buffer);
+  b[0] = 0x07;
+  b[1] = o.len;
+  b[2] = o.state;
+  b[3] = o.reason;
+  v.setUint32(4, o.result, true);
+  v.setUint32(8, o.elapsed, true);
+  v.setUint16(12, o.speed, true);
+  v.setUint32(14, o.run, true);
+  b[18] = o.save;
+  return b.buffer;
+}
+
+describe("accel (0-100) frame", () => {
+  test("running frame with speed and no result", () => {
+    expect(parseWsFrame(accelFrame())).toEqual({ kind: "accel", state: "running", reason: null, resultMs: null, elapsedMs: 3200, speedKmh: 42.1, run: 7, saveError: false });
+  });
+  test("done frame carries the result and a save error flag", () => {
+    expect(parseWsFrame(accelFrame({ state: 3, result: 8420, save: 1 }))).toEqual({ kind: "accel", state: "done", reason: null, resultMs: 8420, elapsedMs: 3200, speedKmh: 42.1, run: 7, saveError: true });
+  });
+  test("aborted frame maps the reason and unknown speed", () => {
+    expect(parseWsFrame(accelFrame({ state: 4, reason: 6, speed: 0xffff }))).toMatchObject({ state: "aborted", reason: "timeout", speedKmh: null });
+  });
+  test("every reason index maps, 0 is no reason", () => {
+    const reasons = [null, "disarmed", "bad_data", "stale", "bus_lost", "speed_zero", "timeout"];
+    reasons.forEach((reason, i) => expect(parseWsFrame(accelFrame({ state: 4, reason: i }))).toMatchObject({ reason }));
+  });
+  test("rejects wrong size, wrong length byte, unknown state or reason, and a flag above 1", () => {
+    expect(parseWsFrame(accelFrame({ total: 18 }))).toBeNull();
+    expect(parseWsFrame(accelFrame({ len: 16 }))).toBeNull();
+    expect(parseWsFrame(accelFrame({ state: 5 }))).toBeNull();
+    expect(parseWsFrame(accelFrame({ reason: 7 }))).toBeNull();
+    expect(parseWsFrame(accelFrame({ save: 2 }))).toBeNull();
+  });
+});
+
 describe("recorder state frame", () => {
   test("parses the fixed 16 byte 0x04 frame and rejects other sizes", () => {
     const bytes = new Uint8Array([0x04, 14, 1, 0x04, 0x03, 0x02, 0x01, 0x0d, 0x0c, 0x0b, 0x0a, 0x44, 0x33, 0x22, 0x11, 1]);

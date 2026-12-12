@@ -23,6 +23,7 @@ struct PIDData_t;
 #define PID_STREAM_PACKET_SIZE 20
 #define CAN_STATUS_PACKET_SIZE 12
 #define RECORDER_STATE_PACKET_SIZE 16
+#define ACCEL_STATE_PACKET_SIZE 19  // = recorder_http::kAccelFrameBytes
 
 // The HTTP outcome is explicit and is never inferred from the JSON body.
 struct MiddlewareJsonResult
@@ -90,6 +91,9 @@ MiddlewareJsonResult m_recorder_patch(const recorder_http::TriggerPatch& patch);
 MiddlewareJsonResult m_recorder_start(const recorder_core::PidSel* pids, size_t n);
 MiddlewareJsonResult m_recorder_stop();
 MiddlewareJsonResult m_recorder_trips_get();
+// 0-100 km/h (P3-R7). Arm: 200 the recorder GET body, 409 ACCEL_ACTIVE / NO_SPEED / MOVING, 503 NO_SD / NOT_RUNNING / BUSY. Disarm is idempotent.
+MiddlewareJsonResult m_recorder_accel_arm();
+MiddlewareJsonResult m_recorder_accel_disarm();
 // CAN view mode (can_mode.hpp) and raw send (raw_tx_policy.hpp). Mode: GET 200 {mode, fc, modes}; POST body {mode, fc?}: 422 bad body or
 // mode, 409 recording, 503 not RUNNING or polling busy. Send: 200 {status:sent} once the TX-done hook confirmed the frame; 403, 409, 422,
 // 429, 503 as in api.md. Both take ownership of nothing: the caller deletes `payload`.
@@ -104,6 +108,7 @@ MiddlewareJsonResult m_can_capture_stop();
 MiddlewareJsonResult m_can_captures_get();
 MiddlewareJsonResult m_can_capture_delete(const char* name);
 esp_err_t recorder_state_packet_get(uint8_t* out_packet);
+esp_err_t accel_state_packet_get(uint8_t* out_packet);
 
 MiddlewareJsonResult m_settings_get();
 MiddlewareJsonResult m_settings_set(cJSON* payload);

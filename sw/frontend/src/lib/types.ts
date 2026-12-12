@@ -409,12 +409,28 @@ export interface RecorderStatus {
   file_bytes: number;
   trigger: RecorderTrigger;
   continuous_polling: boolean;
+  accel: AccelStatus;
 }
 export type RecorderTrigger = "manual" | "auto";
+/** 0-100 km/h timer, `accel` in GET /recorder and WebSocket 0x07. docs/api.md, Recorder. */
+export type AccelState = "idle" | "armed" | "running" | "done" | "aborted";
+export type AccelReason = "disarmed" | "bad_data" | "stale" | "bus_lost" | "speed_zero" | "timeout";
+export interface AccelStatus {
+  state: AccelState;
+  reason: AccelReason | null;
+  result_ms: number | null;
+  elapsed_ms: number;
+  speed_kmh: number | null;
+  run: number;
+  target_kmh: 100;
+  /** `esp_err` name of a failed save, or null. */
+  error: string | null;
+}
 /** PATCH /recorder body: at least one key, nothing else. */
 export type RecorderSettingsPatch = { trigger?: RecorderTrigger; continuous_polling?: boolean };
 export interface RecorderTrips {
-  trips: { index: number; name: string; size: number; sidecar: boolean }[];
+  /** `perf` is a 0-100 run (`perf_NNNNNN.csv`), not a trip. */
+  trips: { index: number; name: string; size: number; sidecar: boolean; kind: "trip" | "perf" }[];
   count: number;
   truncated: boolean;
 }

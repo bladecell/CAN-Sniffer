@@ -103,6 +103,10 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     patchRecorder: (settings: RecorderSettingsPatch) => gated<RecorderStatus & { status: "success" }>("/api/v1/recorder", body("PATCH", settings)),
     stopRecorder: () => gated<RecorderStatus & { status: "success" }>("/api/v1/recorder/stop", body("POST")),
     recorderTrips: () => gated<RecorderTrips>("/api/v1/recorder/trips"),
+    /** 0-100 timer. 409 ACCEL_ACTIVE / NO_SPEED / MOVING, 503 NO_SD / NOT_RUNNING / BUSY, 500 ACCEL_FAILED. Replies with the GET fields. */
+    armAccel: () => gated<RecorderStatus & { status: "success" }>("/api/v1/recorder/accel/arm", body("POST")),
+    /** Idempotent. Replies with the GET fields. */
+    disarmAccel: () => gated<RecorderStatus & { status: "success" }>("/api/v1/recorder/accel/disarm", body("POST")),
     /** Open, cheap. Poll it while an update runs. */
     otaStatus: () => open<OtaStatus>("/api/v1/ota/status"),
     /** Raw image or bundle (`/ota/firmware`, `/ota/www`). The reply comes once the device has written and checked the body. 409 OTA_BUSY, 409 OTA_REFUSED, 422 OTA_*. */

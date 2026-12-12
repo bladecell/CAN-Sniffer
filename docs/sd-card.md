@@ -14,7 +14,9 @@ Settings are not on the card. Wi-Fi, CAN, supervisor and recorder trigger settin
 └── logs/                created on every mount if missing
     ├── trips/           created by the recorder on its first write
     │   ├── trip_000001.csv     one trip: long-format samples (below)
-    │   └── trip_000001.json    its sidecar
+    │   ├── trip_000001.json    its sidecar
+    │   ├── perf_000001.csv     one 0-100 km/h run: t_ms,speed (below)
+    │   └── perf_000001.json    its sidecar and result
     └── captures/        created by the first CAN capture
         └── cap_000001.csv      one raw CAN capture (below)
 ```
@@ -113,6 +115,15 @@ Rows are appended in batches (every 10 s or 8 KB, `kFlushMs` and `kBatchBytes` i
 `{"version":1,"file","trip","fw","vin"?,"start_ms","end_ms","rows","dropped","complete","pids":[{"pid","name","unit","formula","min_interval_ms"}]}`. `rows` is the rows written to this file. `dropped` is cumulative for the recording run (queue overflow, a stuck card, a full line buffer), not per file. `vin` is present only when known. The PID table is the definitions at the time the file was opened. A trip file whose sidecar says `complete:false` ended in a power cut, a card removal, or a recorder that was stopped before the card came back.
 
 **Card problems.** No card at start, or a card that cannot create the first file: `start` fails (503) and the state is `error` with `last_error`. Card removed or full while recording: the state becomes `error` with `last_error`, rows are buffered (8 KB) then dropped and counted, and the write is retried every 2 s; when it works again recording resumes in a new trip file. The recorder never stops the device or other features.
+
+## 0-100 km/h runs (recorder)
+Written by `Recorder` (`saveAccel`) into `/logs/trips/` next to the trips, when a run is `done` or aborted after the start (an abort before the start writes nothing; `api.md`, 0-100 km/h). A save needs a mounted card: without one the run is dropped and the REST/WebSocket state carries the error. The file is written once, at the end of the run, never during it.
+
+**Names.** `perf_NNNNNN.csv` and `perf_NNNNNN.json`, own 6-digit counter 000001 to 999999, found by one scan per boot (CSV and JSON both count; a scan capped at 20000 entries refuses to save), never overwriting an existing file. The trip scan ignores these names and the perf scan ignores trips.
+
+**CSV.** Header `t_ms,speed`, then one row per speed sample from the first moving sample: `t_ms` is ms since that sample (the first row is 0), `speed` is km/h with two decimals. At most 512 rows are kept (more are counted in `dropped_samples`).
+
+**Sidecar.** `{"version":1,"kind":"perf","file","run","fw","status":"done"|"aborted","reason":null|"<abort reason>","result_ms":null|n,"target_kmh":100,"label":"OBD speed based","samples","dropped_samples","vin"?}`. `result_ms` is the interpolated 0-100 time and is `null` for an aborted run. The CSV is written first, so a CSV without a sidecar is a power cut between the two writes.
 
 **Float format caveat.** The firmware links Picolibc. The CSV relies on its `snprintf` handling `%.8g` for floats. This is verified under glibc on the host only; check a real trip file on the device after a firmware or toolchain change.
 

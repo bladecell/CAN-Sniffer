@@ -15,6 +15,7 @@
   import StateNote from "$lib/components/listDetail/StateNote.svelte";
   import MasterDetail from "$lib/components/listDetail/MasterDetail.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
+  import AccelTimer from "$lib/components/recorder/AccelTimer.svelte";
   import type { RowCtl } from "$lib/components/listDetail/masterDetail";
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -144,6 +145,8 @@
       </button>
     {/snippet}
   </ViewHeader>
+
+  <AccelTimer {online} />
 
   {#if !online && trips.length === 0}
     <StateNote title="Not connected" icon="link-slash" role="status" />

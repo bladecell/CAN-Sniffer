@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <new>
 #include <string>
 
@@ -37,6 +38,12 @@ constexpr uint32_t kTriggerStopWaitMs = 6000;  // start() may wait 3 s, stop() 5
 constexpr uint32_t kSampleMaxAgeMs  = 5000;    // an older RPM or speed reading is stale
 constexpr uint16_t kPidRpm          = 0x0C;
 constexpr uint16_t kPidSpeed        = 0x0D;
+constexpr uint32_t kAccelStackBytes = 6144;  // SD write, cJSON and float snprintf
+constexpr uint32_t kAccelTickMs     = 200;   // stale, bus-lost and 30 s checks; also how soon a finished run is saved
+constexpr uint32_t kAccelStopWaitMs = 6000;  // deinit waits this long for a save in progress
+constexpr uint32_t kAccelSdWaitMs   = 1000;  // the accel task may wait longer for the SD lease than the 250 ms writer
+constexpr size_t   kAccelCsvBytes   = 8192;  // header + kMaxSamples rows of at most 14 bytes
+constexpr char     kAccelLabel[]    = "OBD speed based";
 constexpr size_t   kMaxListEntries  = 2000;   // listing: short lease so the writer is not starved
 
 uint32_t nowMs()
@@ -133,7 +140,8 @@ Recorder& Recorder::getInstance()
 
 Recorder::Recorder()
 {
-  lock_ = xSemaphoreCreateMutex();
+  lock_      = xSemaphoreCreateMutex();
+  accelLock_ = xSemaphoreCreateMutex();
 }
 
 namespace
@@ -155,6 +163,12 @@ esp_err_t Recorder::init()
   Lock lock(lock_);
   if (!lock) { return ESP_ERR_TIMEOUT; }
   if (initialized_) { return ESP_OK; }
+  if (accel_ == nullptr)
+  {
+    accel_ = new (std::nothrow) accel_timer::AccelTimer();
+    if (accel_ == nullptr) { ESP_LOGW(TAG, "No memory for the 0-100 timer; it is off"); }
+  }
+  accelGate_.open();
   const uint32_t gen = ++gen_;
   OBD2::getInstance().subscribe([gen](uint16_t pid) { Recorder::getInstance().onPid(pid, gen); });
   initialized_ = true;
@@ -179,6 +193,20 @@ esp_err_t Recorder::deinit()
   if (!lock) { return ESP_ERR_TIMEOUT; }
   const esp_err_t err = stopLocked();
   if (err != ESP_OK) { return err; }
+  // The 0-100 task owns accel_ until it exits (it may be saving); then close the door on readers and free it.
+  accelStop_.store(true);
+  const uint32_t a0 = nowMs();
+  while (accelTask_.load() && static_cast<uint32_t>(nowMs() - a0) < kAccelStopWaitMs) { vTaskDelay(pdMS_TO_TICKS(20)); }
+  if (accelTask_.load()) { return ESP_ERR_TIMEOUT; }
+  accelGate_.close();
+  while (!accelGate_.idle() && static_cast<uint32_t>(nowMs() - a0) < kAccelStopWaitMs + kStopWindowMs) { vTaskDelay(1); }
+  if (!accelGate_.idle())
+  {
+    accelGate_.open();
+    return ESP_ERR_TIMEOUT;
+  }
+  delete accel_;
+  accel_ = nullptr;
   ++gen_;  // the OBD subscription cannot be removed; this makes the old callback a no-op
   initialized_ = false;
   return ESP_OK;
@@ -187,7 +215,9 @@ esp_err_t Recorder::deinit()
 // Runs on the OBD callback thread. Takes only the short PID-map lock inside getData(); never waits on the queue.
 void Recorder::onPid(uint16_t pid, uint32_t gen)
 {
-  if (gen != gen_.load() || !gate_.enter()) { return; }
+  if (gen != gen_.load()) { return; }
+  if (pid == kPidSpeed) { feedAccel(); }
+  if (!gate_.enter()) { return; }
   Session* s = session_;
   PIDData_t d;
   if (s != nullptr && OBD2::getInstance().getData(pid, d) == ESP_OK && s->filter.accept(pid, d.lastUpdated))
@@ -701,6 +731,230 @@ esp_err_t Recorder::writeSidecar(Session& s, bool complete)
   return err;
 }
 
+// OBD callback thread. The lock is held for a few microseconds, never across SD access.
+void Recorder::feedAccel()
+{
+  if (!accelGate_.enter()) { return; }
+  PIDData_t d;
+  if (accel_ != nullptr && OBD2::getInstance().getData(kPidSpeed, d) == ESP_OK && xSemaphoreTake(accelLock_, pdMS_TO_TICKS(20)) == pdTRUE)
+  {
+    accel_->feed(d.lastUpdated, d.value, d.isValid);
+    xSemaphoreGive(accelLock_);
+  }
+  accelGate_.leave();
+}
+
+esp_err_t Recorder::armAccel()
+{
+  Lock lock(lock_);
+  if (!lock) { return ESP_ERR_TIMEOUT; }
+  if (!initialized_ || accel_ == nullptr) { return ESP_ERR_INVALID_STATE; }
+  for (int i = 0; i < 25 && accelTask_.load(); ++i) { vTaskDelay(pdMS_TO_TICKS(20)); }  // a task just told to end may still be exiting
+  if (accelTask_.load()) { return ESP_ERR_NOT_FINISHED; }  // armed, running, or still saving the last run
+  if (!SDCard::getInstance().is_mounted()) { return ESP_ERR_NOT_FOUND; }
+  accel_timer::ArmResult r = accel_timer::ArmResult::Busy;
+  if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) == pdTRUE)
+  {
+    r = accel_->arm(nowMs());
+    xSemaphoreGive(accelLock_);
+  }
+  switch (r)
+  {
+    case accel_timer::ArmResult::Ok: break;
+    case accel_timer::ArmResult::Busy: return ESP_ERR_NOT_FINISHED;
+    case accel_timer::ArmResult::NoSpeed: return ESP_ERR_INVALID_RESPONSE;
+    case accel_timer::ArmResult::Moving: return ESP_ERR_NOT_ALLOWED;
+  }
+  accelStop_.store(false);
+  accelRun_.store(0);
+  accelError_.store(ESP_OK);
+  accelTask_.store(true);
+  if (xTaskCreate(accelEntry, "accel", kAccelStackBytes, this, tskIDLE_PRIORITY, nullptr) != pdPASS)
+  {
+    accelTask_.store(false);
+    if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+      accel_->disarm();
+      xSemaphoreGive(accelLock_);
+    }
+    return ESP_ERR_NO_MEM;
+  }
+  ESP_LOGI(TAG, "0-100 armed");
+  return ESP_OK;
+}
+
+esp_err_t Recorder::disarmAccel()
+{
+  Lock lock(lock_);
+  if (!lock) { return ESP_ERR_TIMEOUT; }
+  if (!initialized_ || accel_ == nullptr) { return ESP_ERR_INVALID_STATE; }
+  if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) != pdTRUE) { return ESP_ERR_TIMEOUT; }
+  accel_->disarm();  // the task sees the finished run on its next tick and saves it
+  xSemaphoreGive(accelLock_);
+  return ESP_OK;
+}
+
+Recorder::AccelStatus Recorder::getAccelStatus()
+{
+  AccelStatus out;
+  if (!accelGate_.enter()) { return out; }
+  if (accel_ != nullptr && xSemaphoreTake(accelLock_, pdMS_TO_TICKS(50)) == pdTRUE)
+  {
+    out.state     = accel_->state();
+    out.reason    = accel_->reason();
+    out.hasResult = out.state == accel_timer::State::Done;
+    out.resultMs  = accel_->resultMs();
+    out.elapsedMs = accel_->elapsedMs(nowMs());
+    out.hasSpeed  = accel_->speedKnown();
+    out.speedKmh  = accel_->lastKmh();
+    xSemaphoreGive(accelLock_);
+  }
+  accelGate_.leave();
+  out.run       = accelRun_.load();
+  out.lastError = accelError_.load();
+  return out;
+}
+
+void Recorder::accelEntry(void* arg)
+{
+  static_cast<Recorder*>(arg)->accelLoop();
+  vTaskDelete(nullptr);
+}
+
+// Lives from arm until the run is over and saved. Owns accel_ (deinit waits for it) and, once a run has ended, its samples.
+void Recorder::accelLoop()
+{
+  for (;;)
+  {
+    vTaskDelay(pdMS_TO_TICKS(kAccelTickMs));
+    bool               finished = false;
+    accel_timer::State st       = accel_timer::State::Aborted;
+    if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(500)) == pdTRUE)
+    {
+      if (accelStop_.load()) { accel_->disarm(); }
+      accel_->tick(nowMs(), CanDriver::getInstance().isBusConnected());
+      finished = accel_->consumeFinished();
+      st       = accel_->state();
+      xSemaphoreGive(accelLock_);
+    }
+    else if (accelStop_.load()) { break; }
+    else { continue; }  // lock busy: state unknown, try again; never end the loop while a run may be live
+    if (finished)
+    {
+      const esp_err_t err = saveAccel();
+      accelError_.store(err);
+      if (err != ESP_OK) { ESP_LOGW(TAG, "0-100 run not saved: %s", esp_err_to_name(err)); }
+      break;
+    }
+    if (st != accel_timer::State::Armed && st != accel_timer::State::Running) { break; }  // aborted before the start: nothing to save
+  }
+  accelTask_.store(false);
+}
+
+// Accel task only. The run has ended, so its samples no longer change.
+esp_err_t Recorder::saveAccel()
+{
+  auto& sd = SDCard::getInstance();
+  if (!sd.is_mounted()) { return ESP_ERR_NOT_FOUND; }
+  const accel_timer::AccelTimer& t = *accel_;
+  char* csv = new (std::nothrow) char[kAccelCsvBytes];
+  if (csv == nullptr) { return ESP_ERR_NO_MEM; }
+  size_t len = static_cast<size_t>(snprintf(csv, kAccelCsvBytes, "t_ms,speed\n"));
+  for (size_t i = 0; i < t.sampleCount(); ++i)
+  {
+    const auto   smp = t.sample(i);
+    const int    n   = snprintf(csv + len, kAccelCsvBytes - len, "%lu,%.2f\n", static_cast<unsigned long>(smp.tMs), static_cast<double>(smp.kmh));
+    if (n < 0 || static_cast<size_t>(n) >= kAccelCsvBytes - len) { break; }
+    len += static_cast<size_t>(n);
+  }
+
+  esp_err_t err = ESP_ERR_TIMEOUT;
+  for (int attempt = 0; attempt < 3 && err == ESP_ERR_TIMEOUT; ++attempt)
+  {
+    auto op = sd.acquire_operation(pdMS_TO_TICKS(kAccelSdWaitMs), true);
+    if (!op)
+    {
+      err = op.status() == ESP_OK ? ESP_ERR_INVALID_STATE : op.status();
+      continue;
+    }
+    err = sd.create_directory("/logs");
+    if (err == ESP_OK) { err = sd.create_directory(kTripDir); }
+    if (err != ESP_OK) { break; }
+
+    if (nextPerf_ == 0)
+    {
+      char dirPath[64];
+      err = sd.get_absolute_path(kTripDir, dirPath, sizeof(dirPath));
+      if (err != ESP_OK) { break; }
+      DIR* dir = opendir(dirPath);
+      if (dir == nullptr) { err = ESP_FAIL; break; }
+      TripScanner scanner(accel_timer::parsePerfIndex);
+      size_t      seen = 0;
+      while (const dirent* entry = readdir(dir))
+      {
+        scanner.add(entry->d_name);
+        if (++seen >= kMaxScanEntries) { break; }
+      }
+      closedir(dir);
+      uint32_t first = 0;
+      if (seen >= kMaxScanEntries || !scanner.next(first)) { err = ESP_ERR_INVALID_SIZE; break; }
+      nextPerf_ = first;
+    }
+
+    uint32_t index = 0;
+    char     csvName[24], jsonName[24], csvPath[48], jsonPath[48];
+    for (int probeTry = 0;; ++probeTry)  // never overwrite
+    {
+      index = nextPerf_;
+      if (index > accel_timer::kMaxPerfIndex || probeTry == 8) { err = ESP_ERR_INVALID_SIZE; break; }
+      if (!accel_timer::formatPerfName(csvName, sizeof(csvName), index, false) ||
+          !accel_timer::formatPerfName(jsonName, sizeof(jsonName), index, true) ||
+          snprintf(csvPath, sizeof(csvPath), "%s/%s", kTripDir, csvName) >= static_cast<int>(sizeof(csvPath)) ||
+          snprintf(jsonPath, sizeof(jsonPath), "%s/%s", kTripDir, jsonName) >= static_cast<int>(sizeof(jsonPath)))
+      {
+        err = ESP_ERR_INVALID_SIZE;
+        break;
+      }
+      struct stat     st;
+      const esp_err_t probe = sd.get_file_stat(csvPath, &st);
+      if (probe == ESP_ERR_NOT_FOUND) { err = ESP_OK; break; }
+      if (probe != ESP_OK) { err = probe; break; }
+      ++nextPerf_;
+    }
+    if (err != ESP_OK) { break; }
+
+    err = sd.write_file(csvPath, csv, len, false);
+    if (err != ESP_OK) { break; }
+    ++nextPerf_;
+    accelRun_.store(index);
+
+    const bool done = t.state() == accel_timer::State::Done;
+    cJSON*     root = cJSON_CreateObject();
+    bool       ok   = root != nullptr;
+    const esp_app_desc_t* app = esp_app_get_description();
+    const std::string     vin = OBD2::getInstance().getVIN();
+    ok = ok && cJSON_AddNumberToObject(root, "version", 1) && cJSON_AddStringToObject(root, "kind", "perf") &&
+         cJSON_AddStringToObject(root, "file", csvName) && cJSON_AddNumberToObject(root, "run", index) &&
+         cJSON_AddStringToObject(root, "fw", app ? app->version : "") &&
+         cJSON_AddStringToObject(root, "status", done ? "done" : "aborted") &&
+         (done ? cJSON_AddNullToObject(root, "reason") : cJSON_AddStringToObject(root, "reason", accel_timer::reasonName(t.reason()))) &&
+         (done ? cJSON_AddNumberToObject(root, "result_ms", t.resultMs()) : cJSON_AddNullToObject(root, "result_ms")) &&
+         cJSON_AddNumberToObject(root, "target_kmh", accel_timer::kTargetKmh) && cJSON_AddStringToObject(root, "label", kAccelLabel) &&
+         cJSON_AddNumberToObject(root, "samples", t.sampleCount()) && cJSON_AddNumberToObject(root, "dropped_samples", t.droppedSamples());
+    if (ok && !vin.empty()) { ok = cJSON_AddStringToObject(root, "vin", vin.c_str()) != nullptr; }
+    char* text = ok ? cJSON_PrintUnformatted(root) : nullptr;
+    cJSON_Delete(root);
+    if (text == nullptr) { err = ESP_ERR_NO_MEM; break; }
+    err = sd.write_file(jsonPath, text, strlen(text), false);
+    cJSON_free(text);
+    if (err != ESP_OK) { (void)sd.delete_file(csvPath); accelRun_.store(0); }  // no orphan CSV
+    if (err == ESP_OK) { ESP_LOGI(TAG, "0-100 saved as %s (%s)", csvName, done ? "done" : "aborted"); }
+    break;
+  }
+  delete[] csv;
+  return err;
+}
+
 esp_err_t Recorder::listTrips(TripInfo* out, size_t max, size_t& count, bool& truncated)
 {
   count     = 0;
@@ -708,6 +962,7 @@ esp_err_t Recorder::listTrips(TripInfo* out, size_t max, size_t& count, bool& tr
   if (out == nullptr) { return ESP_ERR_INVALID_ARG; }
   auto&       sd = SDCard::getInstance();
   NewestTrips newest;
+  NewestTrips newestPerf(accel_timer::parsePerfIndex);
   {
     auto op = sd.acquire_operation(pdMS_TO_TICKS(kSdWaitMs), true);  // held for the scan only, then per file below
     if (!op) { return op.status() == ESP_OK ? ESP_ERR_INVALID_STATE : op.status(); }
@@ -720,29 +975,36 @@ esp_err_t Recorder::listTrips(TripInfo* out, size_t max, size_t& count, bool& tr
     while (const dirent* entry = readdir(dir))
     {
       newest.addName(entry->d_name);
+      newestPerf.addName(entry->d_name);
       if (++seen >= kMaxListEntries) { truncated = true; break; }
     }
     closedir(dir);
   }
-  truncated = truncated || newest.truncated();
-  for (size_t i = 0; i < newest.count() && count < max; ++i)
+  truncated = truncated || newest.truncated() || newestPerf.truncated() || newestPerf.count() > kMaxListedPerf;
+  for (const Kind kind : {Kind::Trip, Kind::Perf})
   {
-    TripInfo t{newest.at(i), 0, false};
-    char     name[24];
-    char     path[48];
-    struct stat st;
-    if (!formatTripName(name, sizeof(name), t.index, false) ||
-        snprintf(path, sizeof(path), "%s/%s", kTripDir, name) >= static_cast<int>(sizeof(path)))
+    const NewestTrips& list  = kind == Kind::Trip ? newest : newestPerf;
+    const size_t       limit = kind == Kind::Trip ? kMaxListedTrips : kMaxListedPerf;
+    size_t             shown = 0;
+    for (size_t i = 0; i < list.count() && shown < limit && count < max; ++i)
     {
-      continue;
+      TripInfo t{list.at(i), 0, false, kind};
+      char     name[24];
+      char     path[48];
+      struct stat st;
+      const bool csvOk = kind == Kind::Trip ? formatTripName(name, sizeof(name), t.index, false)
+                                            : accel_timer::formatPerfName(name, sizeof(name), t.index, false);
+      if (!csvOk || snprintf(path, sizeof(path), "%s/%s", kTripDir, name) >= static_cast<int>(sizeof(path))) { continue; }
+      if (sd.get_file_stat(path, &st) == ESP_OK) { t.bytes = st.st_size > 0 ? static_cast<uint32_t>(st.st_size) : 0; }
+      const bool jsonOk = kind == Kind::Trip ? formatTripName(name, sizeof(name), t.index, true)
+                                             : accel_timer::formatPerfName(name, sizeof(name), t.index, true);
+      if (jsonOk && snprintf(path, sizeof(path), "%s/%s", kTripDir, name) < static_cast<int>(sizeof(path)))
+      {
+        t.sidecar = sd.get_file_stat(path, &st) == ESP_OK;
+      }
+      out[count++] = t;
+      ++shown;
     }
-    if (sd.get_file_stat(path, &st) == ESP_OK) { t.bytes = st.st_size > 0 ? static_cast<uint32_t>(st.st_size) : 0; }
-    if (formatTripName(name, sizeof(name), t.index, true) &&
-        snprintf(path, sizeof(path), "%s/%s", kTripDir, name) < static_cast<int>(sizeof(path)))
-    {
-      t.sidecar = sd.get_file_stat(path, &st) == ESP_OK;
-    }
-    out[count++] = t;
   }
   return ESP_OK;
 }

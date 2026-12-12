@@ -72,6 +72,7 @@ typedef enum
     PID_ENGINE_LOAD          = 0x04,
     PID_COOLANT_TEMP         = 0x05,
     PID_ENGINE_RPM           = 0x0C,
+    PID_VEHICLE_SPEED        = 0x0D,
     PID_PIDS_SUPPORTED_21_40 = 0x20,
     PID_PIDS_SUPPORTED_41_60 = 0x40,
     PID_PIDS_SUPPORTED_61_80 = 0x60,

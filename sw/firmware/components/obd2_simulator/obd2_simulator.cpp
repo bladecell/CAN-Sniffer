@@ -369,6 +369,13 @@ void dataSimTask(CanDriver& canDriver)
                         response_frame.data[4] = 0x00;
                         break;
 
+                    case PID_VEHICLE_SPEED:  // km/h, 0 to 254, 20 s period
+                        val                    = sinDataSim(t_ms, 0.05f, 255);
+                        response_frame.data[0] = 0x03;
+                        response_frame.data[3] = val;
+                        response_frame.data[4] = 0x00;
+                        break;
+
                     default:
                         ESP_LOGW(TAG, "PID 0x%02lX not simulated.", (unsigned long)requested_pid);
                         continue;  // Ignore unknown PIDs

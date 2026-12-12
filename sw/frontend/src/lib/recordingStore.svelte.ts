@@ -16,7 +16,8 @@ import {
   type TripEntry,
 } from "./recorderView";
 import type { RecorderSettingsPatch, RecorderStatus, RecorderTrips } from "./types";
-import type { WsFrame } from "./wsFrames";
+import type { AccelFrame, WsFrame } from "./wsFrames";
+import { ACCEL_IDLE, mergeAccelFrame } from "./components/recorder/accelView";
 
 const TRIPS_DIR = SD_DIRS.trips;
 const START_COOLDOWN_S = START_COOLDOWN_MS / 1000;
@@ -32,6 +33,8 @@ class RecordingStore {
   tripsLoading = $state(false);
   /** A start or stop request is in flight. */
   busy = $state(false);
+  /** An arm or disarm request is in flight. */
+  accelBusy = $state(false);
   /** `Date.now()` when this session was first seen recording, 0 when not recording. Client clock: the API has no start time. */
   startedAt = $state(0);
 
@@ -64,8 +67,14 @@ class RecordingStore {
       file_bytes: this.status?.file_bytes ?? 0,
       trigger: this.status?.trigger ?? "manual",
       continuous_polling: this.status?.continuous_polling ?? false,
+      accel: this.status?.accel ?? ACCEL_IDLE,
     });
     if (previous !== frame.state && shouldLoadTrips(auth.canUseGated, this.tripsWatch.count() > 0)) void this.loadTrips();
+  }
+
+  /** WebSocket 0x07 frame: the 0-100 timer. Dropped until GET /recorder has said what the device is. */
+  applyAccelFrame(frame: AccelFrame) {
+    if (this.status) this.status = { ...this.status, accel: mergeAccelFrame(this.status.accel, frame) };
   }
 
   /** The Recorder view lists trips, so it wants them even without a session (the read then asks for a login). Returns the release. */
@@ -110,7 +119,8 @@ class RecordingStore {
       }
       const data = await parseJsonResponse<RecorderTrips>(response);
       // Names come from the device: only recorder trip names may reach a file request.
-      this.trips = validTrips(data.trips);
+      // 0-100 runs share the list endpoint; they are not trips and have no trip viewer.
+      this.trips = validTrips(data.trips.filter((t) => t.kind !== "perf"));
       this.tripsTruncated = data.truncated;
       this.tripsError = null;
     } catch (e) {
@@ -146,6 +156,23 @@ class RecordingStore {
       await this.readStatus();
     } finally {
       this.busy = false;
+    }
+  }
+
+  /** Arms the 0-100 timer. Throws an ApiError whose `code` is the refusal (docs/api.md). The status is re-read on failure. */
+  armAccel = () => this.accelRequest(() => firmwareApi.armAccel());
+  disarmAccel = () => this.accelRequest(() => firmwareApi.disarmAccel());
+
+  private async accelRequest(send: () => Promise<Response>) {
+    if (this.accelBusy) return;
+    this.accelBusy = true;
+    try {
+      this.setStatus(await parseJsonResponse<RecorderStatus & { status?: string }>(await send()));
+    } catch (e) {
+      await this.readStatus();
+      throw e;
+    } finally {
+      this.accelBusy = false;
     }
   }
 

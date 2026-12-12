@@ -829,6 +829,7 @@ esp_err_t g_obdii_index_handler(httpd_req_t* req, void* arg)
 }
 
 void ws_send_recorder_state();
+void ws_send_accel_state();
 
 esp_err_t g_recorder_handler(httpd_req_t* req, void* arg)
 {
@@ -890,6 +891,31 @@ esp_err_t p_recorder_stop_handler(httpd_req_t* req, void* arg)
     if (stopped)
     {
         ws_send_recorder_state();
+    }
+    return sent;
+}
+
+// 0-100: neither route reads a body. Both only flip flags, so they answer at once.
+esp_err_t p_recorder_accel_arm_handler(httpd_req_t* req, void* arg)
+{
+    MiddlewareJsonResult result = m_recorder_accel_arm();
+    const bool           ok     = result.http_status == 200;
+    const esp_err_t      sent   = send_json_response(req, result);
+    if (ok)
+    {
+        ws_send_accel_state();
+    }
+    return sent;
+}
+
+esp_err_t p_recorder_accel_disarm_handler(httpd_req_t* req, void* arg)
+{
+    MiddlewareJsonResult result = m_recorder_accel_disarm();
+    const bool           ok     = result.http_status == 200;
+    const esp_err_t      sent   = send_json_response(req, result);
+    if (ok)
+    {
+        ws_send_accel_state();
     }
     return sent;
 }
@@ -2367,6 +2393,22 @@ void ws_send_recorder_state()
     }
 }
 
+// Idle means nothing was ever armed since boot: nothing to tell.
+void ws_send_accel_state()
+{
+    uint8_t packet[ACCEL_STATE_PACKET_SIZE];
+    if (accel_state_packet_get(packet) == ESP_OK && packet[2] != static_cast<uint8_t>(accel_timer::State::Idle))
+    {
+        httpd_ws_frame_t ws_frame = {.final      = true,
+                                     .fragmented = false,
+                                     .type       = HTTPD_WS_TYPE_BINARY,
+                                     .payload    = packet,
+                                     .len        = ACCEL_STATE_PACKET_SIZE,
+                                     .left_len   = 0};
+        AsyncWebServer::getInstance().wsBroadcast(&ws_frame);
+    }
+}
+
 // Tells the client the device is about to sleep, so it can show Sleeping instead of a plain drop. Best effort.
 static void ws_send_sleep_notice()
 {
@@ -2426,7 +2468,7 @@ static void WSDataStreamTask(void* pvParameters)
                 // Spaced so HTTPD frees a dispatcher slot between frames; back to back, the third was always refused.
                 ws_status_burst::sendSpaced(
                     {[] { ws_send_can_status(); }, [] { ws_send_recorder_state(); },
-                     [] { ws_send_sd_state(SDCard::getInstance().health_state()); }},  // also tells a new session
+                     [] { ws_send_sd_state(SDCard::getInstance().health_state()); }, [] { ws_send_accel_state(); }},  // also tells a new session
                     [] { vTaskDelay(pdMS_TO_TICKS(ws_status_burst::kGapMs)); });
             }
             else

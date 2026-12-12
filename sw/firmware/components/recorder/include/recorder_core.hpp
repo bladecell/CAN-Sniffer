@@ -130,13 +130,16 @@ inline bool parseTripIndex(const char* name, uint32_t& index)
 }
 
 // Feed every directory entry; next() is the index for a new trip. Sidecars count so an orphan never gets reused.
+using IndexParser = bool (*)(const char* name, uint32_t& index);
+
 class TripScanner
 {
 public:
+  explicit TripScanner(IndexParser parse = parseTripIndex) : parse_(parse) {}
   void add(const char* name)
   {
     uint32_t i = 0;
-    if (parseTripIndex(name, i) && i > max_) { max_ = i; }
+    if (parse_(name, i) && i > max_) { max_ = i; }
   }
   bool next(uint32_t& index) const
   {
@@ -146,19 +149,22 @@ public:
   }
 
 private:
-  uint32_t max_ = 0;
+  IndexParser parse_;
+  uint32_t    max_ = 0;
 };
 
 constexpr size_t kMaxListedTrips = 100;
+constexpr size_t kMaxListedPerf  = 20;  // 0-100 runs shown beside the trips
 
 // The newest kMaxListedTrips trip CSVs of a directory scan, highest index first. Sidecars and other names are ignored.
 class NewestTrips
 {
 public:
+  explicit NewestTrips(IndexParser parse = parseTripIndex) : parse_(parse) {}
   void addName(const char* name)
   {
     uint32_t i = 0;
-    if (!parseTripIndex(name, i) || std::strcmp(name + 11, ".csv") != 0) { return; }
+    if (!parse_(name, i) || std::strcmp(name + 11, ".csv") != 0) { return; }
     ++total_;
     size_t at = n_;
     while (at > 0 && idx_[at - 1] < i) { --at; }
@@ -173,6 +179,7 @@ public:
   bool     truncated() const { return total_ > n_; }
 
 private:
+  IndexParser parse_;
   uint32_t idx_[kMaxListedTrips]{};
   size_t   n_     = 0;
   size_t   total_ = 0;

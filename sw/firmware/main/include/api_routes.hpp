@@ -16,7 +16,7 @@
 // slot, and so does the WebSocket route /ws. When the table is full httpd_register_uri_handler fails and routes are lost
 // (2026-10-30: the 49th handler disabled the whole web server). test_api_routes.cpp keeps the routes plus kExtraUriHandlers
 // under this limit with kUriHandlerHeadroom to spare; raise the limit here when it fails. Cost: one httpd_uri_t (about 32 B) per slot.
-constexpr unsigned kMaxUriHandlers   = 80;  // 67 routes + /ws at most (was 74 up to 64 routes, 64 up to 48 routes; 48 before that: full at 47 + /ws)
+constexpr unsigned kMaxUriHandlers   = 80;  // 69 routes + /ws at most (was 74 up to 67 routes, 74 up to 64 routes, 64 up to 48 routes; 48 before that: full at 47 + /ws)
 constexpr unsigned kExtraUriHandlers = 1;  // /ws, registered outside the table
 constexpr unsigned kUriHandlerHeadroom = 8;
 
@@ -56,6 +56,8 @@ constexpr unsigned kUriHandlerHeadroom = 8;
   X("/api/v1/recorder/start",       POST,   p_recorder_start_handler,        1)                \
   X("/api/v1/recorder/stop",        POST,   p_recorder_stop_handler,         1)                \
   X("/api/v1/recorder/trips",       GET,    g_recorder_trips_handler,        1)                \
+  X("/api/v1/recorder/accel/arm",   POST,   p_recorder_accel_arm_handler,    1)                \
+  X("/api/v1/recorder/accel/disarm", POST,  p_recorder_accel_disarm_handler, 1)                \
   X("/api/v1/can/mode",             GET,    g_can_mode_handler,              0)                \
   X("/api/v1/can/mode",             POST,   p_can_mode_handler,              1)                \
   X("/api/v1/can/send",             POST,   p_can_send_handler,              1)                \

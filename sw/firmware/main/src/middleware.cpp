@@ -2491,6 +2491,23 @@ MiddlewareJsonResult m_settings_set(cJSON* payload)
 // ---------------------------------------------------------------------------------------------------------------------
 // Recorder (R4)
 // ---------------------------------------------------------------------------------------------------------------------
+static bool add_accel_json(cJSON* root)
+{
+    const Recorder::AccelStatus a    = Recorder::getInstance().getAccelStatus();
+    cJSON*                      obj  = cJSON_AddObjectToObject(root, "accel");
+    bool                        ok   = obj != nullptr;
+    ok = ok && cJSON_AddStringToObject(obj, "state", accel_timer::stateName(a.state)) != nullptr;
+    ok = ok && (a.reason == accel_timer::Reason::None ? cJSON_AddNullToObject(obj, "reason")
+                                                      : cJSON_AddStringToObject(obj, "reason", accel_timer::reasonName(a.reason))) != nullptr;
+    ok = ok && (a.hasResult ? cJSON_AddNumberToObject(obj, "result_ms", a.resultMs) : cJSON_AddNullToObject(obj, "result_ms")) != nullptr;
+    ok = ok && cJSON_AddNumberToObject(obj, "elapsed_ms", a.elapsedMs) != nullptr;
+    ok = ok && (a.hasSpeed ? cJSON_AddNumberToObject(obj, "speed_kmh", a.speedKmh) : cJSON_AddNullToObject(obj, "speed_kmh")) != nullptr;
+    ok = ok && cJSON_AddNumberToObject(obj, "run", a.run) != nullptr &&
+         cJSON_AddNumberToObject(obj, "target_kmh", accel_timer::kTargetKmh) != nullptr;
+    ok = ok && (a.lastError == ESP_OK ? cJSON_AddNullToObject(obj, "error") : cJSON_AddStringToObject(obj, "error", esp_err_to_name(a.lastError))) != nullptr;
+    return ok;
+}
+
 static cJSON* recorder_status_json(bool success)
 {
     const Recorder::Status st = Recorder::getInstance().getStatus();
@@ -2510,6 +2527,7 @@ static cJSON* recorder_status_json(bool success)
     const trip_trigger::Config trigger = Recorder::getInstance().getTrigger();
     ok = ok && cJSON_AddStringToObject(root, "trigger", trip_trigger::modeName(trigger.mode)) != nullptr &&
          cJSON_AddBoolToObject(root, "continuous_polling", trigger.continuousPolling) != nullptr;
+    ok = ok && add_accel_json(root);
     if (!ok)
     {
         cJSON_Delete(root);
@@ -2925,12 +2943,42 @@ MiddlewareJsonResult m_recorder_stop()
     return json_result(root, root != nullptr ? 200 : 500);
 }
 
+MiddlewareJsonResult m_recorder_accel_arm()
+{
+    const esp_err_t err = Recorder::getInstance().armAccel();
+    if (err != ESP_OK)
+    {
+        const recorder_http::AccelHttp h = recorder_http::accelArmHttp(err);
+        return json_result(json_error_body(h.reason, h.code), h.status);
+    }
+    cJSON* root = recorder_status_json(true);
+    return json_result(root, root != nullptr ? 200 : 500);
+}
+
+MiddlewareJsonResult m_recorder_accel_disarm()
+{
+    const esp_err_t err = Recorder::getInstance().disarmAccel();
+    if (err != ESP_OK)
+    {
+        const recorder_http::AccelHttp h = recorder_http::accelArmHttp(err);
+        return json_result(json_error_body(h.reason, h.code), h.status);
+    }
+    cJSON* root = recorder_status_json(true);
+    return json_result(root, root != nullptr ? 200 : 500);
+}
+
 MiddlewareJsonResult m_recorder_trips_get()
 {
-    Recorder::TripInfo trips[recorder_core::kMaxListedTrips];
+    constexpr size_t   kMaxEntries = recorder_core::kMaxListedTrips + recorder_core::kMaxListedPerf;
+    Recorder::TripInfo* trips = new (std::nothrow) Recorder::TripInfo[kMaxEntries];
+    if (trips == nullptr)
+    {
+        return json_result(json_error_body("Out of memory"), 500);
+    }
+    struct Free { Recorder::TripInfo* p; ~Free() { delete[] p; } } freeTrips{trips};
     size_t             count     = 0;
     bool               truncated = false;
-    const esp_err_t    err       = Recorder::getInstance().listTrips(trips, recorder_core::kMaxListedTrips, count, truncated);
+    const esp_err_t    err       = Recorder::getInstance().listTrips(trips, kMaxEntries, count, truncated);
     if (err != ESP_OK)
     {
         return sd_operation_error(err);
@@ -2942,7 +2990,9 @@ MiddlewareJsonResult m_recorder_trips_get()
     {
         char name[24];
         cJSON* item = cJSON_CreateObject();
-        if (item == nullptr || !recorder_core::formatTripName(name, sizeof(name), trips[i].index, false))
+        const bool perf = trips[i].kind == Recorder::Kind::Perf;
+        if (item == nullptr || !(perf ? accel_timer::formatPerfName(name, sizeof(name), trips[i].index, false)
+                                      : recorder_core::formatTripName(name, sizeof(name), trips[i].index, false)))
         {
             cJSON_Delete(item);
             ok = false;
@@ -2952,7 +3002,8 @@ MiddlewareJsonResult m_recorder_trips_get()
         ok = cJSON_AddNumberToObject(item, "index", trips[i].index) != nullptr &&
              cJSON_AddStringToObject(item, "name", name) != nullptr &&
              cJSON_AddNumberToObject(item, "size", trips[i].bytes) != nullptr &&
-             cJSON_AddBoolToObject(item, "sidecar", trips[i].sidecar) != nullptr;
+             cJSON_AddBoolToObject(item, "sidecar", trips[i].sidecar) != nullptr &&
+             cJSON_AddStringToObject(item, "kind", perf ? "perf" : "trip") != nullptr;
     }
     ok = ok && cJSON_AddNumberToObject(root, "count", static_cast<double>(count)) != nullptr &&
          cJSON_AddBoolToObject(root, "truncated", truncated) != nullptr;
@@ -2962,6 +3013,18 @@ MiddlewareJsonResult m_recorder_trips_get()
         return json_result(nullptr, 500);
     }
     return json_result(root, 200);
+}
+
+esp_err_t accel_state_packet_get(uint8_t* out_packet)
+{
+    if (out_packet == nullptr)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const Recorder::AccelStatus a = Recorder::getInstance().getAccelStatus();
+    recorder_http::encodeAccelFrame(out_packet, {a.state, a.reason, a.hasResult, a.resultMs, a.elapsedMs, a.hasSpeed, a.speedKmh, a.run,
+                                                 a.lastError != ESP_OK});
+    return ESP_OK;
 }
 
 esp_err_t recorder_state_packet_get(uint8_t* out_packet)

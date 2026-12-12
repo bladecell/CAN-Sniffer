@@ -307,6 +307,9 @@ export class ConnectionStore {
             case "recorder":
                 recordingStore.applyFrame(frame);
                 break;
+            case "accel":
+                recordingStore.applyAccelFrame(frame);
+                break;
             case "rawBatch":
             case "rawStats":
                 for (const listener of this.rawListeners) listener(frame);

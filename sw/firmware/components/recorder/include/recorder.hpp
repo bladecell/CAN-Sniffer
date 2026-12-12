@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "accel_timer.hpp"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -49,14 +50,21 @@ public:
   // Drains the queue, writes the last batch and the sidecar, frees the writer. Blocks up to 5 s; a second concurrent call returns ESP_ERR_TIMEOUT at once.
   esp_err_t stop();
 
+  enum class Kind : uint8_t
+  {
+    Trip,
+    Perf,  // a 0-100 run, perf_NNNNNN
+  };
   struct TripInfo
   {
     uint32_t index;
-    uint32_t bytes;  // size of trip_NNNNNN.csv
+    uint32_t bytes;  // size of the CSV
     bool     sidecar;
+    Kind     kind = Kind::Trip;
   };
-  // The newest trips (at most `max`, newest first) from /logs/trips. `truncated`: older ones exist. Takes the SD lease for
-  // up to 250 ms and may be called while recording. No directory yet is an empty list.
+  // The newest trips (at most kMaxListedTrips, newest first), then the newest 0-100 runs (at most kMaxListedPerf, newest first),
+  // all from /logs/trips and at most `max` entries in total. `truncated`: older ones exist. Takes the SD lease for up to 250 ms
+  // and may be called while recording. No directory yet is an empty list.
   esp_err_t listTrips(TripInfo* out, size_t max, size_t& count, bool& truncated);
 
   // Automatic trips (P3-R6). The trigger task runs only while the mode is Auto or continuous polling is on, once a second:
@@ -70,6 +78,30 @@ public:
   void          setModeGate(ModeGate gate) { gate_fn_.store(gate); }
   void          setTrigger(const TriggerConfig& config);
   TriggerConfig getTrigger() const;
+
+  // 0-100 km/h timing (P3-R7). Independent of the trip recorder: it works whether or not a trip is recording and needs only
+  // the speed PID (0x0D) to be polled (normal polling, no override). A task exists only between armAccel() and the end of the
+  // save. Arm only at speed 0; a finished run, or one aborted after the start, is saved as /logs/trips/perf_NNNNNN.csv + .json.
+  // armAccel: ESP_ERR_INVALID_STATE not initialized (or no memory at init), ESP_ERR_NOT_FINISHED already armed, running or
+  // being saved, ESP_ERR_NOT_FOUND no card mounted, ESP_ERR_INVALID_RESPONSE no fresh valid speed reading,
+  // ESP_ERR_NOT_ALLOWED speed is not 0, ESP_ERR_NO_MEM task not created. Never blocks on the SD card.
+  esp_err_t armAccel();
+  // Idempotent. Armed: nothing is saved. Running: aborted (reason disarmed) and saved. ESP_ERR_INVALID_STATE when not initialized.
+  esp_err_t disarmAccel();
+
+  struct AccelStatus
+  {
+    accel_timer::State  state      = accel_timer::State::Idle;
+    accel_timer::Reason reason     = accel_timer::Reason::None;
+    bool                hasResult  = false;  // state is Done
+    uint32_t            resultMs   = 0;
+    uint32_t            elapsedMs  = 0;      // since the first moving sample, while running
+    bool                hasSpeed   = false;
+    float               speedKmh   = 0.0f;   // last valid reading
+    uint32_t            run        = 0;      // perf file number of this run once saved, else 0
+    esp_err_t           lastError  = ESP_OK; // the save of the last run failed
+  };
+  AccelStatus getAccelStatus();
 
   State  getState() const { return state_.get(); }
   Status getStatus() const;
@@ -92,6 +124,10 @@ private:
   esp_err_t   writeSidecar(Session& s, bool complete);
   uint32_t    defHash(const Session& s) const;
   void        snapshotMeta(Session& s);
+  void        feedAccel();
+  void        accelLoop();
+  esp_err_t   saveAccel();
+  static void accelEntry(void* arg);
   void        ensureTriggerTask();
   void        triggerLoop();
   static void triggerEntry(void* arg);
@@ -115,4 +151,13 @@ private:
   std::atomic<ModeGate>       gate_fn_{nullptr};
   std::atomic<bool>           triggerAllowed_{false};  // between init() and deinit()
   std::atomic<bool>           triggerRunning_{false};
+
+  accel_timer::AccelTimer*    accel_ = nullptr;     // allocated by init(), freed by deinit(); readers go through accelGate_
+  SemaphoreHandle_t           accelLock_ = nullptr; // serialises AccelTimer calls; never held across SD access
+  recorder_core::CallbackGate accelGate_;           // open between init() and deinit()
+  std::atomic<bool>           accelTask_{false};    // the accel task exists (armed, running or saving)
+  std::atomic<bool>           accelStop_{false};    // deinit asks the task to finish
+  std::atomic<uint32_t>       accelRun_{0};
+  std::atomic<esp_err_t>      accelError_{ESP_OK};
+  uint32_t                    nextPerf_ = 0;        // 0 = not scanned yet; only the accel task touches it
 };
