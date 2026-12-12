@@ -4,6 +4,7 @@
   import { telemetryStore, type PidRow } from "$lib/telemetryStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { safeHexColor } from "$lib/color";
   import { definitionsToApply, pendingKind, pidHex, type PendingKind } from "$lib/telemetryView";
   import Icon from "$lib/Icon.svelte";
@@ -119,7 +120,9 @@
             ? "Select changes to apply"
             : "Nothing to apply",
   );
-  const applyDisabled = $derived(applying || (!failure && selectedCount === 0));
+  // Apply writes to the device: disabled while it cannot answer. Revert stays local.
+  const online = $derived(connectionStore.reachable);
+  const applyDisabled = $derived(!online || applying || (!failure && selectedCount === 0));
 </script>
 
 <SidebarPanel>
@@ -178,7 +181,7 @@
                 {#if phone}
                   <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
                   <button type="button" class="sb-sra sb-sra-l" onclick={() => revert(change.row)}>Revert {change.row.name}</button>
-                  <button type="button" class="sb-sra sb-sra-r" onclick={() => void apply([change.pid])}>Apply {change.row.name}</button>
+                  <button type="button" class="sb-sra sb-sra-r" disabled={!online || applying} onclick={() => void apply([change.pid])}>Apply {change.row.name}</button>
                 {/if}
               {/snippet}
             </ListRow>

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import ListGroup from "$lib/components/list/ListGroup.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
   import { recordingStore } from "$lib/recordingStore.svelte";
@@ -27,9 +28,14 @@
         : `${rows.length} ${rows.length === 1 ? "recording" : "recordings"}${recordingStore.tripsTruncated ? ", newest 100" : ""}`,
   );
 
-  onMount(() => {
-    void recordingStore.refreshIfStale();
-    void recordingStore.loadTrips();
+  // Trip reads only while the device answers, and again on reconnect.
+  const online = $derived(connectionStore.reachable);
+  $effect(() => {
+    if (!online) return;
+    untrack(() => {
+      void recordingStore.refreshIfStale();
+      void recordingStore.loadTrips();
+    });
     return recordingStore.watchTrips();
   });
 </script>
@@ -41,12 +47,14 @@
     <p class="sb-counts num">{counts}</p>
   {/snippet}
 
-  {#if recordingStore.tripsError === "no-sd"}
+  {#if !online && rows.length === 0}
+    <div class="sb-empty" role="status"><b>Not connected</b></div>
+  {:else if recordingStore.tripsError === "no-sd"}
     <div class="sb-empty" role="alert"><b>SD card not available</b>Trips are saved on the SD card. Insert one, or wait if it is busy, then open this tab again.</div>
   {:else if recordingStore.tripsError === "failed" && rows.length === 0}
     <div class="sb-empty" role="alert">
       <b>The trip list failed to load</b>
-      <button type="button" class="btn" onclick={() => void recordingStore.loadTrips()}>Try again</button>
+      <button type="button" class="btn" disabled={!online} onclick={() => void recordingStore.loadTrips()}>Try again</button>
     </div>
   {:else if rows.length === 0 && recordingStore.tripsLoading}
     <div class="sb-empty" role="status"><b>Loading trips</b></div>

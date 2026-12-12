@@ -2,6 +2,7 @@
   import ListGroup from "$lib/components/list/ListGroup.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
   import { untrack } from "svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import Icon from "$lib/Icon.svelte";
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
@@ -31,6 +32,11 @@
   let rowError = $state<string | null>(null);
   let fc = $state(false);
   let confirming = $state(false);
+  // Every send, mode change and SD action is a device call: none while the device cannot answer.
+  const online = $derived(connectionStore.reachable);
+  $effect(() => {
+    if (!online) confirming = false;
+  });
   let busy = $state(false);
   let error = $state<string | null>(null);
   let quickNote = $state<string | null>(null);
@@ -57,13 +63,14 @@
   }
 
   // The sender status is an open read: poll it while this tab is open.
-  $effect(() =>
-    untrack(() => {
+  $effect(() => {
+    if (!online) return;
+    return untrack(() => {
       void readSender();
       const timer = setInterval(() => void readSender(), 1000);
       return () => clearInterval(timer);
-    }),
-  );
+    });
+  });
 
   // Leaving the tab (or the page) ends Raw mode and stops any running plan. The device also ends Raw on close.
   // Only a running plan and Raw mode need a call: both are gated, so an idle tab must not ask for a login.
@@ -76,7 +83,7 @@
 
   // The saved list is a gated read: ask for it only once sending is possible.
   $effect(() => {
-    if (auth.canUseGated && raw) untrack(() => void refreshSaved());
+    if (online && auth.canUseGated && raw) untrack(() => void refreshSaved());
   });
 
   async function setMode(mode: { mode: "monitor" | "raw"; isotp_flow_control?: boolean }) {
@@ -318,7 +325,7 @@
         <p class="hint bad" role="alert">{rowError}</p>
       {/if}
       <div class="brow">
-        <button type="button" class="btn sm" disabled={busy || running || rowError !== null} onclick={() => void sendOne(f, `Sent ${idHex(f.id)}`)}>Send this frame</button>
+        <button type="button" class="btn sm" disabled={!online || busy || running || rowError !== null} onclick={() => void sendOne(f, `Sent ${idHex(f.id)}`)}>Send this frame</button>
       </div>
     </div>
   {/if}
@@ -336,7 +343,7 @@
   {/if}
 
   {#if !auth.canUseGated}
-    <button class="btn pri" onclick={() => void auth.ensureLogin()}>Log in to send</button>
+    <button class="btn pri" onclick={() => void auth.ensureLogin()} disabled={!online}>Log in to send</button>
   {:else if !raw}
     <div class="gate">
       <p>Sending needs Raw mode. Polling stops while it is on. Leaving this tab returns to Monitor.</p>
@@ -344,7 +351,7 @@
         type="button"
         class="btn pri"
         class:fill-crit={confirming}
-        disabled={busy}
+        disabled={busy || !online}
         onclick={() => (confirming ? void enterRaw() : (confirming = true))}
         onblur={() => (confirming = false)}
         onkeydown={(e) => {
@@ -373,7 +380,7 @@
         </div>
       </div>
       <div class="brow">
-        <button class="btn pri" disabled={busy} onclick={sendQuick}><Icon name="upload" size={16} /> Send once</button>
+        <button class="btn pri" disabled={!online || busy} onclick={sendQuick}><Icon name="upload" size={16} /> Send once</button>
         <button class="btn" disabled={frames.length >= SEND_MAX_FRAMES} onclick={addQuick}>Add to sequence</button>
       </div>
       {#if quickNote}
@@ -458,7 +465,7 @@
           ISO-TP flow control
           <SidebarHint inline text="Sends a flow-control frame (30 00 00) in reply to each first frame, so the ECU keeps sending the rest of a multi-frame message." label="About ISO-TP flow control" />
         </span>
-        <Checkbox checked={fc} aria-label="ISO-TP flow control" onchange={toggleFc} />
+        <Checkbox checked={fc} aria-label="ISO-TP flow control" disabled={!online} onchange={toggleFc} />
       </div>
     </section>
 
@@ -468,8 +475,8 @@
         <p class="hint bad" role="alert">{error}</p>
       {/if}
       <div class="brow">
-        <button class="btn pri" disabled={busy || running || frames.length === 0} onclick={runSequence}><Icon name="upload" size={16} /> Send sequence</button>
-        <button class="btn" class:fill-crit={running} disabled={!running} onclick={stop}>Stop</button>
+        <button class="btn pri" disabled={!online || busy || running || frames.length === 0} onclick={runSequence}><Icon name="upload" size={16} /> Send sequence</button>
+        <button class="btn" class:fill-crit={running} disabled={!online || !running} onclick={stop}>Stop</button>
       </div>
       <div class="st" role="status">
         {#if running}
@@ -492,7 +499,7 @@
           <label class="lab" for="cs-sn">Name</label>
           <input id="cs-sn" class="in mono" maxlength="32" placeholder="rpm-sweep" aria-invalid={nameBad || undefined} bind:value={saveName} />
         </div>
-        <button class="btn pri" disabled={sdBusy || frames.length === 0 || !isSeqName(saveName)} onclick={saveToSd}>Save</button>
+        <button class="btn pri" disabled={!online || sdBusy || frames.length === 0 || !isSeqName(saveName)} onclick={saveToSd}>Save</button>
       </div>
       {#if nameBad}
         <p class="hint bad">Letters, digits, - and _ only, up to 32.</p>
@@ -500,10 +507,10 @@
       {#if saved && saved.length > 0}
         <ListGroup title="Saved sequences" bare>
           {#each saved as name (name)}
-            <ListRow mono title={name} disabled={sdBusy} dim={sdBusy} onpress={() => loadFromSd(name)} attrs={{ title: `Load ${name}` }}>
+            <ListRow mono title={name} disabled={!online || sdBusy} dim={sdBusy} onpress={() => loadFromSd(name)} attrs={{ title: `Load ${name}` }}>
               {#snippet actions()}
                 <span class="sv-act">
-                  <button type="button" class="btn icon danger sm" aria-label="Delete {name}" disabled={sdBusy} onclick={() => deleteFromSd(name)}>
+                  <button type="button" class="btn icon danger sm" aria-label="Delete {name}" disabled={!online || sdBusy} onclick={() => deleteFromSd(name)}>
                     <Icon name="trash" size={18} />
                   </button>
                 </span>

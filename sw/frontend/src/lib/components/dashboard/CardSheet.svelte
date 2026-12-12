@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "$lib/Icon.svelte";
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import Sheet from "$lib/components/Sheet.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
@@ -107,13 +108,17 @@
   const Body = $derived(cardBodies[type]);
 
   let catalogState = $state<"loading" | "ready" | "failed">("loading");
-  onMount(() => {
-    if (vehicleStore.pidDefinitions.length > 0) {
-      catalogState = "ready";
-      return;
-    }
-    void vehicleStore.loadDefinitions().then((ok) => {
-      catalogState = ok ? "ready" : "failed";
+  // The PID names are a device read: loaded while the device answers, and again on reconnect.
+  $effect(() => {
+    if (!connectionStore.reachable) return;
+    untrack(() => {
+      if (vehicleStore.pidDefinitions.length > 0) {
+        catalogState = "ready";
+        return;
+      }
+      void vehicleStore.loadDefinitions().then((ok) => {
+        catalogState = ok ? "ready" : "failed";
+      });
     });
   });
 

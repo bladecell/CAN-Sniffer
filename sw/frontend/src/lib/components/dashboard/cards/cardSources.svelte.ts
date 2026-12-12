@@ -4,12 +4,11 @@ import { connectionStore } from "$lib/connectionStore.svelte";
 import { vehicleStore } from "$lib/vehicleStore.svelte";
 
 /**
- * Runs `load` on mount. Reads inside `load` are not tracked.
- * It does not run again on reconnect: vehicleStore reloads the shared data once per connection, staggered.
+ * Runs `load` on mount and on each reconnect, and never while the device cannot answer. Reads inside `load` are not tracked.
  */
 export function loadWhileMounted(load: () => unknown): void {
   $effect(() => {
-    untrack(() => void load());
+    if (connectionStore.reachable) untrack(() => void load());
   });
 }
 

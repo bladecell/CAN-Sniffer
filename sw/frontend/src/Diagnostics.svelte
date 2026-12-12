@@ -23,6 +23,12 @@
   const vin = $derived(vehicleStore.vin);
   const canConnected = $derived(connectionStore.wsCanStatus?.state === "CAN Connected");
   const armed = $derived(vehicleStore.clearState.kind === "armed");
+  // Scan and clear are device calls: none while the device cannot answer.
+  const online = $derived(connectionStore.reachable);
+  $effect(() => {
+    // A clear armed when the link goes must not fire on the next click.
+    if (!online) vehicleStore.cancelClearDTCs();
+  });
 
   let scanning = $state(false);
   let selected = $state<string | null>(null);
@@ -54,7 +60,9 @@
 <section class="rv-wrap">
   <ViewHeader title="Diagnostic Trouble Codes">
     {#snippet status()}
-      {#if scanning}
+      {#if !online}
+        <StatusLine tone="muted" icon="link-slash" text="Not connected" />
+      {:else if scanning}
         <StatusLine tone="muted" text="Scanning…" />
       {:else if !canConnected}
         <StatusLine tone="warn" icon="alert-circle" text="Vehicle not reachable" rest={rows.length ? "Codes are from the last scan." : "CAN bus not connected."} />
@@ -78,7 +86,7 @@
     {/snippet}
 
     {#snippet actions()}
-      <button type="button" class="btn pri" aria-disabled={scanning} onclick={scan}>
+      <button type="button" class="btn pri" disabled={!online || scanning} onclick={scan}>
         <Icon name="magnifying-glass" size={16} />
         Scan vehicle
       </button>
@@ -93,7 +101,7 @@
           // A held Enter would fire repeated clicks: swallow them.
           else if (e.repeat) e.preventDefault();
         }}
-        aria-disabled={vehicleStore.isClearing}
+        disabled={!online || vehicleStore.isClearing}
       >
         <Icon name="trash" size={16} />
         {armed ? "Confirm clear" : "Clear codes"}
@@ -108,11 +116,13 @@
     <StateNote title="Asking the ECU for codes" spinning>
       <p class="rv-muted">Reading modes 03, 07 and 10 one after another. This can take several seconds.</p>
     </StateNote>
+  {:else if !online && rows.length === 0}
+    <StateNote title="Not connected" icon="link-slash" role="status" />
   {:else if rows.length === 0 && !canConnected}
     <StateNote title="No answer from the vehicle" icon="alert-circle" tone="warn" role="alert">
       <p class="rv-muted">The CAN bus is not connected or the ignition is off. Check that the sniffer is plugged into the OBD-II port and the key is in the ON position, then scan again.</p>
       <div class="rv-acts">
-        <button type="button" class="btn pri" onclick={scan}>
+        <button type="button" class="btn pri" onclick={scan} disabled={!online}>
           <Icon name="magnifying-glass" size={16} />
           Try again
         </button>
@@ -122,7 +132,7 @@
     <StateNote title="No fault codes stored" icon="circle-check" tone="ok" role="status">
       <p class="rv-muted">The ECU reported zero codes in modes 03, 07 and 10. Scan again after a drive if the check-engine light was on.</p>
       <div class="rv-acts">
-        <button type="button" class="btn pri" onclick={scan}>
+        <button type="button" class="btn pri" onclick={scan} disabled={!online}>
           <Icon name="magnifying-glass" size={16} />
           Scan vehicle
         </button>

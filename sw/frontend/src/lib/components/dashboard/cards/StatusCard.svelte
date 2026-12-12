@@ -32,7 +32,7 @@
 
   // The Wi-Fi settings are gated: read them once the session is open, never before.
   $effect(() => {
-    if (auth.canUseGated) untrack(() => void settingsStore.load());
+    if (connectionStore.reachable && auth.canUseGated) untrack(() => void settingsStore.load());
   });
 
   const LOW_HEAP_BYTES = 32 * 1024;

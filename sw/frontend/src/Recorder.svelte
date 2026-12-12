@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { recordingStore } from "$lib/recordingStore.svelte";
@@ -24,12 +24,15 @@
   const recording = $derived(recState === "recording" || recState === "stopping");
   const trips = $derived(tripRows(recordingStore.trips, rec ? { state: recState, trip: rec.trip, fileBytes: rec.file_bytes } : null));
   const canConnected = $derived(connectionStore.wsCanStatus?.state === "CAN Connected");
+  // Every control here writes to or reads from the device: none while it cannot answer.
+  const online = $derived(connectionStore.reachable);
   const sdMissing = $derived(recordingStore.tripsError === "no-sd");
 
   let selected = $state<string | null>(null);
   let pendingDelete = $state<TripRow | null>(null);
 
   const line = $derived.by((): { tone: "crit" | "warn" | "muted"; icon?: string; text: string; rest: string } => {
+    if (!online) return { tone: "muted", icon: "link-slash", text: "Not connected", rest: "" };
     if (!rec) return { tone: "muted", text: "Checking recorder…", rest: "" };
     switch (recState) {
       case "recording":
@@ -53,7 +56,7 @@
     }
   });
 
-  const primaryDisabled = $derived(recording ? recordingStore.busy || recState === "stopping" : recordingStore.busy || recordingStore.coolingDown);
+  const primaryDisabled = $derived(!online || (recording ? recordingStore.busy || recState === "stopping" : recordingStore.busy || recordingStore.coolingDown));
   const primaryLabel = $derived(
     recording ? "Stop recording" : recordingStore.coolingDown ? `Start in ${recordingStore.cooldownLeft} s` : "Start recording",
   );
@@ -89,9 +92,17 @@
     }
   }
 
-  onMount(() => {
-    void recordingStore.refreshIfStale();
-    void recordingStore.loadTrips();
+  // Reads the recorder and the trip list only while the device answers, and again on reconnect.
+  $effect(() => {
+    if (!online) {
+      // A delete that would go to the device closes with the link.
+      pendingDelete = null;
+      return;
+    }
+    untrack(() => {
+      void recordingStore.refreshIfStale();
+      void recordingStore.loadTrips();
+    });
     return recordingStore.watchTrips();
   });
 
@@ -104,7 +115,7 @@
 
   // The WebSocket frame has no file size, so GET /recorder is re-read while a trip is being written.
   $effect(() => {
-    if (recording) return recordingStore.watchFileSize();
+    if (recording && online) return recordingStore.watchFileSize();
   });
 </script>
 
@@ -121,30 +132,32 @@
           subLabel="Keep polling the car and resume after ignition off/on"
           checked={vehicleStore.obd2Status?.auto_poll}
           onchange={(on: boolean) => vehicleStore.setAutoPoll(on)}
-          disabled={!canConnected}
+          disabled={!online || !canConnected}
         />
       </div>
     {/snippet}
 
     {#snippet actions()}
-      <button type="button" class="btn pri" aria-disabled={primaryDisabled} onclick={togglePrimary}>
+      <button type="button" class="btn pri" disabled={primaryDisabled} onclick={togglePrimary}>
         <Icon name={recording ? "square" : "circle-solid"} size={16} />
         {primaryLabel}
       </button>
     {/snippet}
   </ViewHeader>
 
-  {#if sdMissing}
+  {#if !online && trips.length === 0}
+    <StateNote title="Not connected" icon="link-slash" role="status" />
+  {:else if sdMissing}
     <StateNote title={sdCardStore.unavailable ? "SD card unavailable" : "SD card not available"} icon="alert-circle" tone="warn" role="alert">
       <p class="rv-muted">{sdCardStore.unavailable ? "The device stopped using the card after repeated errors, so recording is off. Reinsert the card, then check again." : "Trips are saved to the SD card, so recording is off and the trip list can't be read. Insert a card, or wait if it is busy, then check again."}</p>
       <div class="rv-acts">
-        <button type="button" class="btn pri" onclick={retry}>Check again</button>
+        <button type="button" class="btn pri" onclick={retry} disabled={!online}>Check again</button>
       </div>
     </StateNote>
   {:else if recordingStore.tripsError === "failed" && trips.length === 0}
     <StateNote title="Trip list failed to load" icon="alert-circle" tone="warn" role="alert">
       <div class="rv-acts">
-        <button type="button" class="btn pri" onclick={retry}>Try again</button>
+        <button type="button" class="btn pri" onclick={retry} disabled={!online}>Try again</button>
       </div>
     </StateNote>
   {:else if trips.length === 0 && recordingStore.tripsLoading}
@@ -198,11 +211,11 @@
               <Icon name="chart" size={16} />
               Open in Telemetry
             </a>
-            <button type="button" class="btn" onclick={() => download(t)}>
+            <button type="button" class="btn" onclick={() => download(t)} disabled={!online}>
               <Icon name="save" size={16} />
               Download
             </button>
-            <button type="button" class="btn danger" onclick={() => (pendingDelete = t)}>
+            <button type="button" class="btn danger" onclick={() => (pendingDelete = t)} disabled={!online}>
               <Icon name="trash" size={16} />
               Delete
             </button>

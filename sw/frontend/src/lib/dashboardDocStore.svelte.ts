@@ -28,8 +28,7 @@ const controller = createDashboardController({
   },
 });
 
-// GET /dashboards is open: read the device copy at once. `sync()` runs again after login to write and migrate.
-void controller.sync();
+// GET /dashboards is open, but the read needs the device: DashboardPage runs sync() while it is reachable (and on each reconnect).
 
 /** Read `view` inside an effect or template; it re-runs on every change. Call `sync()` once the user is logged in, or when the dashboards file changes. */
 export const dashboardDocStore = {
