@@ -3,6 +3,7 @@
   import ListRow from "$lib/components/list/ListRow.svelte";
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import { tick, untrack } from "svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { slide } from "svelte/transition";
   import { accordion } from "$lib/components/accordion";
   import Icon from "$lib/Icon.svelte";
@@ -27,6 +28,8 @@
   let fileInput = $state<HTMLInputElement>();
 
   const full = $derived(rulesStore.list.length >= RULE_CAP);
+  // Rules are kept on the SD card by the device: editing them needs the device to answer. Export still works.
+  const online = $derived(connectionStore.reachable);
   const built = $derived(ruleFromForm(form));
   const problem = $derived(storeError ?? (built.ok ? null : built.reason));
   const helperResult = $derived(helperFormula({ start: Number(helper.start), length: Number(helper.length), order: helper.order }));
@@ -190,9 +193,9 @@
   </div>
 
   <div class="cr-brow">
-    <button class="btn pri" aria-disabled={full} onclick={startNew}>New rule</button>
+    <button class="btn pri" disabled={!online || full} onclick={startNew}>New rule</button>
     <button class="btn" disabled={rulesStore.list.length === 0} onclick={exportFile}>Export</button>
-    <button class="btn" onclick={() => fileInput?.click()}>Import</button>
+    <button class="btn" disabled={!online} onclick={() => fileInput?.click()}>Import</button>
     <input bind:this={fileInput} class="cr-file" type="file" accept="application/json,.json" onchange={importFile} />
   </div>
   {#if fileNote}
@@ -218,12 +221,13 @@
           {#snippet value()}<span class="sb-val rl-v {cell.cls}">{cell.text}</span>{/snippet}
           {#snippet actions()}
             {#if rulesStore.list.some((r) => r.id === rule.id)}
-              <span class="rl-sw"><Switch checked={rule.enabled !== false} aria-label="Enable {rule.name || 'rule'}" onchange={(on) => rulesStore.setEnabled(rule.id, on)} /></span>
+              <span class="rl-sw"><Switch checked={rule.enabled !== false} disabled={!online} aria-label="Enable {rule.name || 'rule'}" onchange={(on) => rulesStore.setEnabled(rule.id, on)} /></span>
             {/if}
           {/snippet}
           {#snippet body()}
             {#if open}
             <div class="rl-body" id="cr-body-{rule.id}" role="presentation" oninput={apply} transition:slide={accordion()}>
+              <fieldset class="rl-fs" disabled={!online}>
               <div>
                 <label class="lab" for="cr-nm-{rule.id}">Name</label>
                 <input id="cr-nm-{rule.id}" class="in" maxlength="40" bind:value={form.name} />
@@ -307,13 +311,14 @@
                   {/if}
                 </div>
               </section>
+              </fieldset>
 
               {#if problem}
                 <p class="hint bad" role="alert">{problem}</p>
               {/if}
 
               <div class="acts">
-                <button type="button" class="btn danger" onclick={removeOpen}>Delete rule</button>
+                <button type="button" class="btn danger" disabled={!online} onclick={removeOpen}>Delete rule</button>
                 <button type="button" class="btn pri" onclick={close}>Done</button>
               </div>
             </div>
@@ -328,6 +333,13 @@
 </div>
 
 <style>
+  /* Native fieldset: disables the editor's inputs and buttons while offline. Plain box, no border. */
+  .rl-fs {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
   .cr {
     --ctl-h: 40px;
     display: grid;

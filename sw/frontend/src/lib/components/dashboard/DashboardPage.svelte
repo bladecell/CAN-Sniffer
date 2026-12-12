@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import Icon from "$lib/Icon.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Sheet from "$lib/components/Sheet.svelte";
@@ -50,6 +51,11 @@
   // The layout picked on the first-run page or in the template sheet.
   let pickId = $state<TemplateId>(TEMPLATES[0].id);
   const picked = $derived(templateById(pickId));
+
+  // The device copy is read while the device answers; offline the local copy stays in use.
+  $effect(() => {
+    if (connectionStore.reachable) untrack(() => void store.sync());
+  });
 
   // Phones show one section per row and use the size picker instead of the corner handle.
   onMount(() => {
@@ -350,7 +356,7 @@
   <section class="db-panel db-warn" role="alert">
     <span class="db-chip">Layout file unreadable</span>
     <p>The saved dashboards could not be read, so this is the copy from this browser. Changes stay in this browser until the saved copy can be read.</p>
-    <div><button type="button" class="btn" onclick={() => void store.sync()}>Try again</button></div>
+    <div><button type="button" class="btn" disabled={!connectionStore.reachable} onclick={() => void store.sync()}>Try again</button></div>
   </section>
 {/snippet}
 

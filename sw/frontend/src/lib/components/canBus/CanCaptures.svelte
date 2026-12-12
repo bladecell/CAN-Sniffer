@@ -8,12 +8,17 @@
   import { captures } from "$lib/canBus/captureStore.svelte";
   import { captureEndedText, formatBytes } from "$lib/canBus/canCapture";
   import { alertStore } from "$lib/alertStore.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
 
   let pendingDelete = $state<string | null>(null);
 
-  // The list is gated: read it once the tab opens and the user is logged in.
+  const online = $derived(connectionStore.reachable);
+  // The list is gated: read it once the tab opens, the user is logged in and the device answers.
   $effect(() => {
-    if (auth.canUseGated) untrack(() => void captures.refreshList());
+    if (online && auth.canUseGated) untrack(() => void captures.refreshList());
+  });
+  $effect(() => {
+    if (!online) pendingDelete = null;
   });
 
   const last = $derived(captures.status ? captureEndedText(captures.status.ended, captures.status.error) : "");
@@ -43,7 +48,7 @@
   {/if}
 
   {#if !auth.canUseGated}
-    <button class="btn pri" onclick={() => void auth.ensureLogin()}>Log in to see captures</button>
+    <button class="btn pri" onclick={() => void auth.ensureLogin()} disabled={!online}>Log in to see captures</button>
   {:else if captures.listError}
     <p class="t-crit" role="alert">{captures.listError}</p>
   {:else if captures.files.length === 0}
@@ -54,14 +59,14 @@
         <ListRow mono title={f.name} sub={formatBytes(f.bytes)}>
           {#snippet actions()}
             <span class="cc-actions">
-              <button class="btn sm" aria-label="Download {f.name}" onclick={() => download(f.name)}>
+              <button class="btn sm" aria-label="Download {f.name}" disabled={!online} onclick={() => download(f.name)}>
                 <Icon name="download" size={16} />
               </button>
               {#if pendingDelete === f.name}
-                <button class="btn sm fill-crit" onclick={() => remove(f.name)}>Delete</button>
+                <button class="btn sm fill-crit" disabled={!online} onclick={() => remove(f.name)}>Delete</button>
                 <button class="btn sm" onclick={() => (pendingDelete = null)}>Keep</button>
               {:else}
-                <button class="btn sm" aria-label="Delete {f.name}" disabled={captures.capturing && captures.status?.file === f.name} onclick={() => (pendingDelete = f.name)}>
+                <button class="btn sm" aria-label="Delete {f.name}" disabled={!online || (captures.capturing && captures.status?.file === f.name)} onclick={() => (pendingDelete = f.name)}>
                   <Icon name="trash" size={16} />
                 </button>
               {/if}

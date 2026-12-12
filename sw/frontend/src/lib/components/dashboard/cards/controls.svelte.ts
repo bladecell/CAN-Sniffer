@@ -16,7 +16,7 @@ export interface Control {
   toggle(): void | Promise<void>;
 }
 
-const linked = () => ({ linked: connectionStore.connected, busUp: connectionStore.wsCanStatus.state === "CAN Connected" });
+const linked = () => ({ linked: connectionStore.reachable, busUp: connectionStore.wsCanStatus.state === "CAN Connected" });
 
 /** Polling is switched only by this control. The dashboard never starts it. */
 export function pollingControl(): Control {

@@ -3,6 +3,7 @@
   import { dragHandle } from "svelte-dnd-action";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
   import { overlay } from "$lib/overlay";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import "$lib/components/overlay.css";
   import type { SelectMenuOption } from "$lib/selectMenu";
   import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
@@ -44,7 +45,7 @@
 
   // Edit mode draws a face (name, type and size) instead of the live card, as in the mockup. The names need the PID list.
   $effect(() => {
-    if (editing && vehicleStore.pidDefinitions.length === 0) void vehicleStore.loadDefinitions();
+    if (editing && connectionStore.reachable && vehicleStore.pidDefinitions.length === 0) void vehicleStore.loadDefinitions();
   });
   const faceName = $derived(editFaceName(card, (pid) => vehicleStore.pidDefinitions.find((d) => d.pid === pid)?.name));
 

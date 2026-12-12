@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "$lib/Icon.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
@@ -66,14 +66,16 @@
 
   // Bus status is read on every open and whenever the CAN state changes (GET /can_bus, GET /can/mode).
   // wsCanStatus is replaced on every 1 Hz status frame, so the $derived keeps the effect from re-running unless the state itself changes.
-  const busTrigger = $derived(connectionStore.connected && connectionStore.wsCanStatus.state);
+  // Every read and write here is a device call: none while the device cannot answer (connectionStore.reachable).
+  const online = $derived(connectionStore.reachable);
+  const busTrigger = $derived(online && connectionStore.wsCanStatus.state);
   $effect(() => {
     if (busTrigger) untrack(() => void canBus.refreshBus());
   });
 
-  const live = $derived(connectionStore.connected && canBus.counters.streaming);
+  const live = $derived(online && canBus.counters.streaming);
   const statusText = $derived(
-    !connectionStore.connected
+    !online
       ? connectionStore.sleeping
         ? "Sleeping"
         : "Not connected"
@@ -87,7 +89,9 @@
   const modeText = $derived(canBus.mode ? (canBus.mode.mode === "raw" ? "Raw" : "Monitor") : "Mode unknown");
 
   // The capture status is an open read; watched while the page is open.
-  $effect(() => untrack(() => captures.watch()));
+  $effect(() => {
+    if (online) return untrack(() => captures.watch());
+  });
 
   async function toggleSave() {
     const wasCapturing = captures.capturing;
@@ -95,7 +99,9 @@
     if (err) alertStore.add(err, "error");
     else if (!wasCapturing) alertStore.add("Saving the raw stream to the SD card", "success");
   }
-  onMount(() => void rulesStore.syncFromSd());
+  $effect(() => {
+    if (online) untrack(() => void rulesStore.syncFromSd());
+  });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -145,11 +151,11 @@
           </p>
         </div>
         <div class="cb-actions">
-          <button class="btn" aria-pressed={canBus.logging} onclick={() => canBus.setLogging(!canBus.logging)}>
+          <button class="btn" aria-pressed={canBus.logging} disabled={!online} onclick={() => canBus.setLogging(!canBus.logging)}>
             <Icon name={canBus.logging ? "pause" : "play"} size={16} />
             <span>{canBus.logging ? "Pause" : "Start"}</span>
           </button>
-          <button class="btn pri" aria-pressed={captures.capturing} disabled={captures.busy} onclick={toggleSave}>
+          <button class="btn pri" aria-pressed={captures.capturing} disabled={!online || captures.busy} onclick={toggleSave}>
             <Icon name={captures.capturing ? "square" : "floppy-disks"} size={16} />
             <span>{captures.capturing ? "Stop saving" : "Save to SD"}</span>
           </button>

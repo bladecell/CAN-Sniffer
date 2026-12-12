@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { telemetryStore } from "$lib/telemetryStore.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
@@ -52,7 +53,9 @@
   const inUse = $derived(rows.filter((r) => r.active));
   const others = $derived(rows.filter((r) => !r.active));
   const targets = $derived(newFileTargets(sdCardStore.frame?.mounted, sdCardStore.unavailable));
-  const ready = $derived(listing.kind === "ok" && !busy);
+  // Every file action is a device call: none while the device cannot answer.
+  const online = $derived(connectionStore.reachable);
+  const ready = $derived(online && listing.kind === "ok" && !busy);
   const canOpen = $derived(ready && row !== undefined);
   const canActivate = $derived(ready && row !== undefined && !row.active);
   const canDelete = $derived(ready && row !== undefined && row.canDelete);
@@ -76,10 +79,14 @@
     if (selected !== null && !(next.kind === "ok" && next.list.files.some((f) => f.path === selected))) selected = null;
   }
 
-  // The list is read on open and again when the card is inserted or removed.
+  // A delete waiting for confirmation closes when the link goes.
+  $effect(() => {
+    if (!online) confirm = null;
+  });
+  // The list is read on open, again when the card is inserted or removed, and on reconnect. Only while the device answers.
   $effect(() => {
     void sdCardStore.frame?.mounted;
-    untrack(() => void load());
+    if (online) untrack(() => void load());
   });
 
   // The card went away while New file was open: fall back to the device.
@@ -94,7 +101,7 @@
 
   /** Open file: reads the file and lists its PIDs in a sheet. Nothing is added until the user imports them. */
   async function openFile(target = row) {
-    if (!target || busy || listing.kind !== "ok") return;
+    if (!online || !target || busy || listing.kind !== "ok") return;
     busy = true;
     const result = await readDefs(firmwareApi, target);
     busy = false;
@@ -121,7 +128,7 @@
   }
 
   async function makeActive() {
-    if (!row || !canActivate) return;
+    if (!online || !row || !canActivate) return;
     const target = row;
     busy = true;
     const outcome = await activateFile(firmwareApi, target);
@@ -142,7 +149,7 @@
   }
 
   function openNew() {
-    if (!canNew) return;
+    if (!online || !canNew) return;
     if (targets[newTarget] !== null) newTarget = "userdata";
     const { defs, preselected } = newFileCandidates(telemetryStore.local_piddef);
     newDefs = defs;
@@ -151,7 +158,7 @@
   }
 
   async function createNew() {
-    if (!canNew || newChosen.length === 0) return;
+    if (!online || !canNew || newChosen.length === 0) return;
     const name = validNewName(newName, newTarget, rows);
     if (!name.ok) {
       newError = name.reason;
@@ -172,6 +179,7 @@
   }
 
   async function removeSelected() {
+    if (!online) return;
     confirm = null;
     if (!row || !canDelete) return;
     const target = row;
@@ -267,15 +275,15 @@
 
   {#snippet footer()}
     <div class="acts">
-      <button type="button" class="btn icon ia" aria-label="Make active" title="Make active" aria-disabled={!canActivate} onclick={makeActive}>
+      <button type="button" class="btn icon ia" aria-label="Make active" title="Make active" disabled={!canActivate} onclick={makeActive}>
         <Icon name="circle-check" size={22} />
       </button>
       {#if !phone}
-        <button type="button" class="btn icon ia" aria-label="Open file" title="Open file" aria-disabled={!canOpen} onclick={() => openFile()}>
+        <button type="button" class="btn icon ia" aria-label="Open file" title="Open file" disabled={!canOpen} onclick={() => openFile()}>
           <Icon name="import" size={22} />
         </button>
       {/if}
-      <button type="button" class="btn icon ia" aria-label="New file" title="New file" aria-disabled={!canNew} onclick={openNew}>
+      <button type="button" class="btn icon ia" aria-label="New file" title="New file" disabled={!canNew} onclick={openNew}>
         <Icon name="plus" size={22} />
       </button>
       {#if !phone}
@@ -284,7 +292,7 @@
           class="btn icon danger ia"
           aria-label="Delete file"
           title={row?.active ? "The file is in use" : "Delete file"}
-          aria-disabled={!canDelete}
+          disabled={!canDelete}
           onclick={() => canDelete && (confirm = "delete")}
         >
           <Icon name="trash" size={22} />
@@ -366,7 +374,7 @@
   </form>
   {#snippet footer()}
     <button type="button" class="btn" onclick={closeNew}>Cancel</button>
-    <button type="button" class="btn pri" aria-disabled={!canNew || newChosen.length === 0} onclick={createNew}>Create file ({newChosen.length})</button>
+    <button type="button" class="btn pri" disabled={!canNew || newChosen.length === 0} onclick={createNew}>Create file ({newChosen.length})</button>
   {/snippet}
 </Sheet>
 
@@ -402,7 +410,7 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .acts .btn.ia:hover:not([aria-disabled='true']),
+  .acts .btn.ia:hover:not(:disabled):not([aria-disabled='true']),
   .acts .btn.ia:focus-visible {
     background: var(--hov);
   }
