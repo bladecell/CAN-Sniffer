@@ -28,10 +28,12 @@
     const timer = setInterval(() => (now = Date.now()), 50);
     return () => clearInterval(timer);
   });
+  const idle = $derived(!accel || accel.state === "idle");
+  const live = $derived(accel?.state === "armed" || accel?.state === "running");
   const pidSpeed = $derived(livePids.get(0x0d));
   const base = $derived(accelReadout(accel));
   const readout = $derived({
-    speed: accel?.state !== "done" && pidSpeed?.isValid ? Math.floor(pidSpeed.value) : base.speed,
+    speed: live && pidSpeed?.isValid ? Math.floor(pidSpeed.value) : idle ? 0 : base.speed,
     ms: accel?.state === "running" ? base.ms + Math.max(0, now - frameAt) : base.ms,
   });
   const fill = $derived(barFill(readout.speed));
@@ -40,7 +42,7 @@
   const pulse = $derived(accel?.state === "armed");
 </script>
 
-<div class="sr">
+<div class="sr" class:off={idle}>
   <p class="sr-status" class:t-acc={line.tone === "acc"} class:rv-t-ok={line.tone === "ok"} class:rv-t-warn={line.tone === "warn"} class:rv-t-crit={line.tone === "crit"} class:rv-t-muted={line.tone === "muted"} role="status">
     {#if line.icon}<Icon name={line.icon} size={20} />{/if}
     <span>{line.text}</span>
@@ -69,6 +71,10 @@
     width: 100%;
     max-width: 32rem;
     margin-inline: auto;
+  }
+  .sr.off .sr-nums,
+  .sr.off .sr-bar {
+    opacity: 0.45;
   }
   .sr-status {
     display: flex;
