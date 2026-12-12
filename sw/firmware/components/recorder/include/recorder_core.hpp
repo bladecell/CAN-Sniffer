@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace recorder_core
 {
@@ -187,6 +188,62 @@ private:
   size_t   n_     = 0;
   size_t   total_ = 0;
 };
+
+constexpr size_t kSidecarReadBytes = 512;  // a perf sidecar is about 250 bytes; larger files are skipped
+
+// Outcome of one SD probe. Fail is a timeout or I/O error: the card is slow or gone, so the listing stops.
+enum class Probe : uint8_t
+{
+  Ok,
+  Missing,
+  Fail,
+};
+
+// Adds size, sidecar flag and perf result to the listed trips (trips first, then runs) while `now()` (microseconds) stays within
+// `budgetUs` of the call and no probe fails. Returns false when it stopped early; `out` then holds the entries finished so far.
+// `fs.make(perf, idx)` builds an entry, `fs.size(perf, idx, json, bytes)` stats a file, `fs.readResult(idx, bytes, ms, has)` reads a
+// perf sidecar. Entries carry `index`, `bytes`, `sidecar`, `hasResult`, `resultMs`.
+template <class Info, class Fs, class Now>
+bool fillTripDetails(const NewestTrips& trips, const NewestTrips& perf, Info* out, size_t max, size_t& count, int64_t budgetUs,
+                     Now now, Fs& fs)
+{
+  count                = 0;
+  const int64_t start  = now();
+  const auto    spent  = [&] { return now() - start >= budgetUs; };
+  for (const bool isPerf : {false, true})
+  {
+    const NewestTrips& list  = isPerf ? perf : trips;
+    const size_t       limit = isPerf ? kMaxListedPerf : kMaxListedTrips;
+    size_t             shown = 0;
+    for (size_t i = 0; i < list.count() && shown < limit && count < max; ++i)
+    {
+      if (spent()) { return false; }
+      Info     t = fs.make(isPerf, list.at(i));
+      uint32_t bytes = 0;
+      const Probe csv = fs.size(isPerf, t.index, false, bytes);
+      if (csv == Probe::Fail) { return false; }
+      if (csv == Probe::Ok) { t.bytes = bytes; }
+      bool ok = true;
+      if (spent()) { ok = false; }
+      else
+      {
+        uint32_t    side  = 0;
+        const Probe json  = fs.size(isPerf, t.index, true, side);
+        if (json == Probe::Fail) { ok = false; }
+        t.sidecar = json == Probe::Ok;
+        if (ok && t.sidecar && isPerf && side > 0 && side < kSidecarReadBytes)
+        {
+          if (spent()) { ok = false; }
+          else if (fs.readResult(t.index, side, t.resultMs, t.hasResult) == Probe::Fail) { ok = false; t.hasResult = false; }
+        }
+      }
+      out[count++] = t;
+      ++shown;
+      if (!ok) { return false; }
+    }
+  }
+  return true;
+}
 
 struct PidSel
 {

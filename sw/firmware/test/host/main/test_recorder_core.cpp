@@ -4,6 +4,7 @@
 #include <limits>
 #include <string>
 
+#include "accel_timer.hpp"
 #include "recorder_core.hpp"
 #include "recorder_queue.hpp"
 #include "unity.h"
@@ -326,6 +327,118 @@ static void test_start_cooldown_survives_tick_wrap(void)
   TEST_ASSERT_EQUAL_UINT32(0, startCooldownRemainingMs(true, 7000, mark));
 }
 
+// Listing under a time budget: a slow or failing card must end the loop early with a partial list.
+struct FakeListFs
+{
+  struct Info
+  {
+    uint32_t index;
+    uint32_t bytes;
+    bool     sidecar;
+    bool     perf;
+    bool     hasResult = false;
+    uint32_t resultMs  = 0;
+  };
+  int64_t clock      = 0;
+  int64_t costUs     = 0;   // every SD call advances the clock
+  int     failAtCall = -1;  // 0-based call index that returns Fail
+  int     calls      = 0;
+  Info    make(bool perf, uint32_t idx) { return Info{idx, 0, false, perf}; }
+  Probe   size(bool, uint32_t, bool json, uint32_t& bytes)
+  {
+    clock += costUs;
+    if (calls++ == failAtCall) { return Probe::Fail; }
+    bytes = json ? 100 : 1000;
+    return Probe::Ok;
+  }
+  Probe readResult(uint32_t, uint32_t, uint32_t& ms, bool& has)
+  {
+    clock += costUs;
+    if (calls++ == failAtCall) { return Probe::Fail; }
+    ms  = 9000;
+    has = true;
+    return Probe::Ok;
+  }
+};
+
+static void fillLists(NewestTrips& trips, NewestTrips& perf, uint32_t nTrips, uint32_t nPerf)
+{
+  char name[24];
+  for (uint32_t i = 1; i <= nTrips; ++i) { std::snprintf(name, sizeof(name), "trip_%06u.csv", static_cast<unsigned>(i)); trips.addName(name); }
+  for (uint32_t i = 1; i <= nPerf; ++i) { std::snprintf(name, sizeof(name), "perf_%06u.csv", static_cast<unsigned>(i)); perf.addName(name); }
+}
+
+static void test_list_details_fast_card_completes(void)
+{
+  NewestTrips trips, perf(accel_timer::parsePerfIndex);
+  fillLists(trips, perf, 10, 3);
+  FakeListFs fs;
+  FakeListFs::Info out[32];
+  size_t count = 0;
+  const bool done = fillTripDetails(trips, perf, out, 32, count, 1500000, [&fs] { return fs.clock; }, fs);
+  TEST_ASSERT_TRUE(done);
+  TEST_ASSERT_EQUAL_UINT32(13, count);
+  TEST_ASSERT_EQUAL_UINT32(10, out[0].index);
+  TEST_ASSERT_TRUE(out[10].perf);
+  TEST_ASSERT_TRUE(out[10].hasResult);
+  TEST_ASSERT_EQUAL_UINT32(9000, out[10].resultMs);
+}
+
+static void test_list_details_budget_stops_early_with_partial_list(void)
+{
+  NewestTrips trips, perf(accel_timer::parsePerfIndex);
+  fillLists(trips, perf, 10, 3);
+  FakeListFs fs;
+  fs.costUs = 400000;  // each SD call takes 400 ms against a 1.5 s budget
+  FakeListFs::Info out[32];
+  size_t count = 0;
+  const bool done = fillTripDetails(trips, perf, out, 32, count, 1500000, [&fs] { return fs.clock; }, fs);
+  TEST_ASSERT_FALSE(done);
+  TEST_ASSERT_TRUE(count >= 1 && count <= 3);
+  TEST_ASSERT_TRUE(fs.calls <= 4);  // never polls the card past the budget
+}
+
+static void test_list_details_stops_at_first_sd_error(void)
+{
+  NewestTrips trips, perf(accel_timer::parsePerfIndex);
+  fillLists(trips, perf, 10, 3);
+  FakeListFs fs;
+  fs.failAtCall = 4;  // the third trip's CSV stat
+  FakeListFs::Info out[32];
+  size_t count = 0;
+  const bool done = fillTripDetails(trips, perf, out, 32, count, 1500000, [&fs] { return fs.clock; }, fs);
+  TEST_ASSERT_FALSE(done);
+  TEST_ASSERT_EQUAL_UINT32(2, count);
+  TEST_ASSERT_EQUAL_INT(5, fs.calls);
+}
+
+static void test_list_details_perf_read_error_keeps_entry_without_result(void)
+{
+  NewestTrips trips, perf(accel_timer::parsePerfIndex);
+  fillLists(trips, perf, 0, 1);
+  FakeListFs fs;
+  fs.failAtCall = 2;  // CSV stat, JSON stat, then the sidecar read fails
+  FakeListFs::Info out[4];
+  size_t count = 0;
+  const bool done = fillTripDetails(trips, perf, out, 4, count, 1500000, [&fs] { return fs.clock; }, fs);
+  TEST_ASSERT_FALSE(done);
+  TEST_ASSERT_EQUAL_UINT32(1, count);
+  TEST_ASSERT_FALSE(out[0].hasResult);
+}
+
+static void test_list_details_zero_budget_returns_empty_partial(void)
+{
+  NewestTrips trips, perf(accel_timer::parsePerfIndex);
+  fillLists(trips, perf, 10, 3);
+  FakeListFs fs;
+  FakeListFs::Info out[32];
+  size_t count = 99;
+  const bool done = fillTripDetails(trips, perf, out, 32, count, 0, [&fs] { return fs.clock; }, fs);
+  TEST_ASSERT_FALSE(done);
+  TEST_ASSERT_EQUAL_UINT32(0, count);
+  TEST_ASSERT_EQUAL_INT(0, fs.calls);
+}
+
 extern "C" void run_recorder_core_tests(void)
 {
   RUN_TEST(test_row_valid_value);
@@ -348,6 +461,11 @@ extern "C" void run_recorder_core_tests(void)
   RUN_TEST(test_row_queue_create_rejects_zero_depth_and_recreates);
   RUN_TEST(test_newest_trips_keeps_highest_indices_descending);
   RUN_TEST(test_newest_trips_is_bounded_and_reports_truncation);
+  RUN_TEST(test_list_details_fast_card_completes);
+  RUN_TEST(test_list_details_budget_stops_early_with_partial_list);
+  RUN_TEST(test_list_details_stops_at_first_sd_error);
+  RUN_TEST(test_list_details_perf_read_error_keeps_entry_without_result);
+  RUN_TEST(test_list_details_zero_budget_returns_empty_partial);
   RUN_TEST(test_poll_restore_rule);
   RUN_TEST(test_start_cooldown_window);
   RUN_TEST(test_start_cooldown_survives_tick_wrap);

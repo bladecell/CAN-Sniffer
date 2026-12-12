@@ -14,6 +14,7 @@
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "can_driver.hpp"
 #include "freertos/task.h"
 #include "obd2.hpp"
@@ -30,7 +31,6 @@ constexpr uint32_t kStackBytes      = 6144;  // opendir/readdir, cJSON, float sn
 constexpr uint32_t kDefCheckMs      = 10000;  // how often the PID definitions are re-read to spot a change
 constexpr uint32_t kStopWindowMs    = 5000;
 constexpr uint32_t kSdWaitMs        = 250;
-constexpr size_t   kSidecarReadBytes = 512;  // a perf sidecar is about 250 bytes; larger files are skipped
 constexpr uint32_t kStartWaitMs     = 3000;  // start waits this long for the first file; a slower open still counts as started
 constexpr size_t   kMaxScanEntries  = 20000;  // writer: once per boot, a hit refuses to record
 constexpr uint32_t kTriggerStackBytes = 6144;  // start()/stop() and a PidSel[32] on top of the loop
@@ -46,6 +46,7 @@ constexpr uint32_t kAccelStopWaitMs = 6000;  // deinit waits this long for a sav
 constexpr uint32_t kAccelSdWaitMs   = 1000;  // the accel task may wait longer for the SD lease than the 250 ms writer
 constexpr size_t   kAccelCsvBytes   = 8192;  // header + kMaxSamples rows of at most 14 bytes
 constexpr char     kAccelLabel[]    = "OBD speed based";
+constexpr int64_t  kListBudgetUs    = 1500000;  // listing: total SD time; a busy card (5 s sdmmc poll) must not starve the supervisor
 constexpr size_t   kMaxListEntries  = 2000;   // listing: short lease so the writer is not starved
 
 uint32_t nowMs()
@@ -1008,37 +1009,38 @@ esp_err_t Recorder::listTrips(TripInfo* out, size_t max, size_t& count, bool& tr
     }
     closedir(dir);
   }
-  truncated = truncated || newest.truncated() || newestPerf.truncated() || newestPerf.count() > kMaxListedPerf;
-  for (const Kind kind : {Kind::Trip, Kind::Perf})
+  struct Fs
   {
-    const NewestTrips& list  = kind == Kind::Trip ? newest : newestPerf;
-    const size_t       limit = kind == Kind::Trip ? kMaxListedTrips : kMaxListedPerf;
-    size_t             shown = 0;
-    for (size_t i = 0; i < list.count() && shown < limit && count < max; ++i)
+    SDCard& sd;
+    TripInfo make(bool perf, uint32_t idx) const { return TripInfo{idx, 0, false, perf ? Kind::Perf : Kind::Trip}; }
+    Probe size(bool perf, uint32_t idx, bool json, uint32_t& bytes) const
     {
-      TripInfo t{list.at(i), 0, false, kind};
-      char     name[24];
-      char     path[48];
-      struct stat st;
-      const bool csvOk = kind == Kind::Trip ? formatTripName(name, sizeof(name), t.index, false)
-                                            : accel_timer::formatPerfName(name, sizeof(name), t.index, false);
-      if (!csvOk || snprintf(path, sizeof(path), "%s/%s", kTripDir, name) >= static_cast<int>(sizeof(path))) { continue; }
-      if (sd.get_file_stat(path, &st) == ESP_OK) { t.bytes = st.st_size > 0 ? static_cast<uint32_t>(st.st_size) : 0; }
-      const bool jsonOk = kind == Kind::Trip ? formatTripName(name, sizeof(name), t.index, true)
-                                             : accel_timer::formatPerfName(name, sizeof(name), t.index, true);
-      if (jsonOk && snprintf(path, sizeof(path), "%s/%s", kTripDir, name) < static_cast<int>(sizeof(path)))
-      {
-        t.sidecar = sd.get_file_stat(path, &st) == ESP_OK;
-        if (t.sidecar && kind == Kind::Perf && st.st_size > 0 && st.st_size < static_cast<off_t>(kSidecarReadBytes))
-        {
-          char   buf[kSidecarReadBytes];
-          size_t got = 0;
-          if (sd.read_file(path, buf, sizeof(buf), &got) == ESP_OK) { t.hasResult = accel_timer::parsePerfResult(buf, got, t.resultMs); }
-        }
-      }
-      out[count++] = t;
-      ++shown;
+      char name[24];
+      char path[48];
+      const bool nameOk = perf ? accel_timer::formatPerfName(name, sizeof(name), idx, json) : formatTripName(name, sizeof(name), idx, json);
+      if (!nameOk || snprintf(path, sizeof(path), "%s/%s", kTripDir, name) >= static_cast<int>(sizeof(path))) { return Probe::Missing; }
+      struct stat     st;
+      const esp_err_t err = sd.get_file_stat(path, &st);
+      if (err == ESP_OK) { bytes = st.st_size > 0 ? static_cast<uint32_t>(st.st_size) : 0; return Probe::Ok; }
+      return err == ESP_ERR_NOT_FOUND ? Probe::Missing : Probe::Fail;
     }
-  }
+    Probe readResult(uint32_t idx, uint32_t, uint32_t& ms, bool& has) const
+    {
+      char name[24];
+      char path[48];
+      char buf[kSidecarReadBytes];
+      size_t got = 0;
+      if (!accel_timer::formatPerfName(name, sizeof(name), idx, true) ||
+          snprintf(path, sizeof(path), "%s/%s", kTripDir, name) >= static_cast<int>(sizeof(path)))
+      {
+        return Probe::Missing;
+      }
+      const esp_err_t err = sd.read_file(path, buf, sizeof(buf), &got);
+      if (err == ESP_OK) { has = accel_timer::parsePerfResult(buf, got, ms); return Probe::Ok; }
+      return err == ESP_ERR_NOT_FOUND ? Probe::Missing : Probe::Fail;
+    }
+  } fs{sd};
+  const bool complete = fillTripDetails(newest, newestPerf, out, max, count, kListBudgetUs, [] { return esp_timer_get_time(); }, fs);
+  truncated = truncated || !complete || newest.truncated() || newestPerf.truncated() || newestPerf.count() > kMaxListedPerf;
   return ESP_OK;
 }

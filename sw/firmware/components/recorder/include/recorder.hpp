@@ -65,8 +65,8 @@ public:
     uint32_t resultMs  = 0;
   };
   // The newest trips (at most kMaxListedTrips, newest first), then the newest 0-100 runs (at most kMaxListedPerf, newest first),
-  // all from /logs/trips and at most `max` entries in total. `truncated`: older ones exist. Takes the SD lease for up to 250 ms
-  // and may be called while recording. No directory yet is an empty list. Perf items also carry the result read from their
+  // all from /logs/trips and at most `max` entries in total. `truncated`: older ones exist, or the 1.5 s SD time budget ran out or a
+  // stat/read failed, so the list is partial (still ESP_OK). Takes the SD lease for up to 250 ms and may be called while recording. No directory yet is an empty list. Perf items also carry the result read from their
   // sidecar (small capped read; a missing or corrupt sidecar just leaves hasResult false).
   esp_err_t listTrips(TripInfo* out, size_t max, size_t& count, bool& truncated);
 
