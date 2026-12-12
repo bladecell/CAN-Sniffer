@@ -121,15 +121,16 @@
   <div class="st-list">
     {#if draft && show(ROW.sleepAuto)}
       <SettingRow inline title={ROW.sleepAuto.title} hint="Sleeps after 60 s without a CAN bus. Off keeps the device awake at any battery voltage and can drain the car battery.">
-        <Checkbox aria-label={ROW.sleepAuto.title} checked={draft.enabled} onchange={(v) => (edits.enabled = v)} />
+        <Checkbox aria-label={ROW.sleepAuto.title} checked={draft.enabled} disabled={!online} onchange={(v) => (edits.enabled = v)} />
       </SettingRow>
     {/if}
     {#if draft && (show(ROW.lowBatteryV) || show(ROW.stayAwakeV))}
-      <SettingRow title="Battery thresholds" hint="Above the right thumb the engine is charging, so the device stays awake. Below the left thumb the device sleeps 60 s per cycle instead of 10 s, to save the battery. 9.0 to 16.0 V." error={built.errors.stay_awake_voltage_mv ?? built.errors.low_battery_voltage_mv}>
+      <SettingRow title="Battery thresholds" disabled={!online} hint="Above the right thumb the engine is charging, so the device stays awake. Below the left thumb the device sleeps 60 s per cycle instead of 10 s, to save the battery. 9.0 to 16.0 V." error={built.errors.stay_awake_voltage_mv ?? built.errors.low_battery_voltage_mv}>
         <span class="sr-only" id="sl-lo">{ROW.lowBatteryV.title}</span>
         <span class="sr-only" id="sl-aw">{ROW.stayAwakeV.title}</span>
         <RangeSlider
           labelIds={["sl-lo", "sl-aw"]}
+          disabled={!online}
           values={[volts(draft.low), volts(draft.awake)]}
           min={VOLT_MIN}
           max={VOLT_MAX}

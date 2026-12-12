@@ -49,7 +49,7 @@
   <div class="st-list">
     {#if show(ROW.bitrate)}
       <SettingRow title={ROW.bitrate.title} hint="Must match the car. 500 kbps is typical for OBD-II." error={built.errors.bitrate}>
-        <SelectMenu options={bitrateOptions} value={draft.bitrate} ariaLabel={ROW.bitrate.title} onChange={(v) => (edits.bitrate = v)} />
+        <SelectMenu options={bitrateOptions} value={draft.bitrate} disabled={!online} ariaLabel={ROW.bitrate.title} onChange={(v) => (edits.bitrate = v)} />
       </SettingRow>
     {/if}
     {#if show(ROW.rxQueue)}
@@ -59,6 +59,7 @@
           type="text"
           inputmode="numeric"
           aria-label={ROW.rxQueue.title}
+          disabled={!online}
           value={draft.rx}
           aria-invalid={built.errors.rx_queue_size ? "true" : undefined}
           oninput={(e) => (edits.rx = e.currentTarget.value)}
@@ -72,6 +73,7 @@
           type="text"
           inputmode="numeric"
           aria-label={ROW.txQueue.title}
+          disabled={!online}
           value={draft.tx}
           aria-invalid={built.errors.tx_queue_depth ? "true" : undefined}
           oninput={(e) => (edits.tx = e.currentTarget.value)}
@@ -80,7 +82,7 @@
     {/if}
     {#if hwDraft && show(ROW.hwFilter)}
       <SettingRow inline title={ROW.hwFilter.title} hint="Takes effect after a restart. Frames the controller rejects never reach the CAN Bus page or the poller." error={built.errors.mfilter_cfg}>
-        <Checkbox aria-label="Filter on" checked={hwDraft.on} onchange={(v) => (hwEdits.on = v)} />
+        <Checkbox aria-label="Filter on" checked={hwDraft.on} disabled={!online} onchange={(v) => (hwEdits.on = v)} />
       </SettingRow>
       {#if hwDraft.on}
         <SettingRow title="Accepted IDs" hint="Hex. A mask bit set to 1 must match the same bit of the ID." stack error={built.errors.mfilter_cfg}>
@@ -88,15 +90,15 @@
             <div class="hw-fields">
               <div class="hw-f hw-len">
                 <span class="st-lab">Length</span>
-                <SegControl label="ID length" options={ID_LENGTHS} value={hwDraft.ext ? "ext" : "std"} onChange={(v) => (hwEdits.ext = v === "ext")} />
+                <SegControl label="ID length" options={ID_LENGTHS} value={hwDraft.ext ? "ext" : "std"} disabled={!online} onChange={(v) => (hwEdits.ext = v === "ext")} />
               </div>
               <label class="hw-f hw-id">
                 <span class="st-lab">ID</span>
-                <input class="in num mono" type="text" spellcheck="false" autocomplete="off" value={hwDraft.id} aria-invalid={built.errors.mfilter_cfg ? "true" : undefined} oninput={(e) => (hwEdits.id = e.currentTarget.value)} />
+                <input class="in num mono" type="text" spellcheck="false" autocomplete="off" disabled={!online} value={hwDraft.id} aria-invalid={built.errors.mfilter_cfg ? "true" : undefined} oninput={(e) => (hwEdits.id = e.currentTarget.value)} />
               </label>
               <label class="hw-f hw-id">
                 <span class="st-lab">Mask</span>
-                <input class="in num mono" type="text" spellcheck="false" autocomplete="off" value={hwDraft.mask} aria-invalid={built.errors.mfilter_cfg ? "true" : undefined} oninput={(e) => (hwEdits.mask = e.currentTarget.value)} />
+                <input class="in num mono" type="text" spellcheck="false" autocomplete="off" disabled={!online} value={hwDraft.mask} aria-invalid={built.errors.mfilter_cfg ? "true" : undefined} oninput={(e) => (hwEdits.mask = e.currentTarget.value)} />
               </label>
             </div>
             <div class="hw-pre" aria-live="polite">

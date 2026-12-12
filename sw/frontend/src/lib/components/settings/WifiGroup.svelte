@@ -81,6 +81,7 @@
           class="in"
           type="text"
           aria-label={ROW.hotspotName.title}
+          disabled={!online}
           value={draft.ssid}
           aria-invalid={built.errors.ssid ? "true" : undefined}
           oninput={(e) => (edits.ssid = e.currentTarget.value)}
@@ -95,6 +96,7 @@
           autocomplete="new-password"
           placeholder="Leave blank to keep"
           aria-label={ROW.hotspotPassword.title}
+          disabled={!online}
           value={draft.password}
           aria-invalid={built.errors.password ? "true" : undefined}
           oninput={(e) => (edits.password = e.currentTarget.value)}
@@ -103,7 +105,7 @@
     {/if}
     {#if show(ROW.channel)}
       <SettingRow title={ROW.channel.title} hint="The 2.4 GHz channel the hotspot uses.">
-        <SelectMenu options={channelOptions} value={draft.channel} ariaLabel={ROW.channel.title} onChange={(v) => (edits.channel = v)} />
+        <SelectMenu options={channelOptions} value={draft.channel} disabled={!online} ariaLabel={ROW.channel.title} onChange={(v) => (edits.channel = v)} />
       </SettingRow>
     {/if}
   </div>
@@ -116,7 +118,7 @@
   <div class="st-list">
     {#if show(ROW.join)}
       <SettingRow title={ROW.join.title} hint="Lets the device reach the internet for time and updates." inline>
-        <Checkbox checked={draft.join} aria-label={ROW.join.title} onchange={(on) => (edits.join = on)} />
+        <Checkbox checked={draft.join} aria-label={ROW.join.title} disabled={!online} onchange={(on) => (edits.join = on)} />
       </SettingRow>
     {/if}
     {#if show(ROW.networks)}
@@ -128,7 +130,7 @@
         {#if wifiScanStore.networks.length > 0}
           <div class="st-nets" role="radiogroup" aria-label="Networks found">
             {#each wifiScanStore.networks as n (n.ssid)}
-              <button type="button" class="st-net" role="radio" aria-checked={draft.staSsid === n.ssid} onclick={() => pickNetwork(n)}>
+              <button type="button" class="st-net" role="radio" aria-checked={draft.staSsid === n.ssid} disabled={!online} onclick={() => pickNetwork(n)}>
                 <span class="st-net-name">{n.ssid}</span>
                 <span class="st-net-dbm">{n.rssi} dBm</span>
                 {#if !n.open}<Icon name="lock" size={14} />{:else}<span></span>{/if}
@@ -146,11 +148,12 @@
             class="in"
             type="text"
             aria-label={ROW.staSsid.title}
+            disabled={!online}
             value={draft.staSsid}
             aria-invalid={built.errors.staSsid ? "true" : undefined}
             oninput={(e) => (edits.staSsid = e.currentTarget.value)}
           />
-          <button type="button" class="btn sm" disabled={draft.staSsid === ""} onclick={() => (joining = draft.staSsid)}>Password…</button>
+          <button type="button" class="btn sm" disabled={!online || draft.staSsid === ""} onclick={() => (joining = draft.staSsid)}>Password…</button>
         </div>
       </SettingRow>
     {/if}

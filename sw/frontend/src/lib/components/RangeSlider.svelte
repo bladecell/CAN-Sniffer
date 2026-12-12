@@ -40,6 +40,8 @@
     id?: string;
     describedBy?: string;
     invalid?: boolean;
+    /** Not editable: thumbs keep their place and cannot take input. */
+    disabled?: boolean;
     onChange: (values: number[]) => void;
   }
 
@@ -66,6 +68,7 @@
     id,
     describedBy,
     invalid = false,
+    disabled = false,
     onChange,
   }: Props = $props();
 
@@ -98,6 +101,7 @@
   }
 
   function onDown(e: PointerEvent) {
+    if (disabled) return;
     if (e.button !== 0 || (e.target as HTMLElement).closest("input")) return;
     const x = posAt(e);
     if (x === null) return;
@@ -108,12 +112,14 @@
   }
 
   function onMove(e: PointerEvent) {
+    if (disabled) return;
     if (e.buttons !== 1 || (e.target as HTMLElement).closest("input")) return;
     const x = posAt(e);
     if (x !== null) move(active, valueAtPointer(x));
   }
 
   function onKey(e: KeyboardEvent, i: number) {
+    if (disabled) return;
     const target = keyFor ? keyFor(i, values[i], e.key) : keyTarget(values[i], e.key, spec, keyStep, page);
     if (target === undefined) return;
     e.preventDefault();
@@ -133,6 +139,7 @@
   }
 
   function onEditKey(e: KeyboardEvent) {
+    if (disabled) return;
     if (e.key === "Enter") {
       e.preventDefault();
       (e.currentTarget as HTMLInputElement).blur();
@@ -143,6 +150,7 @@
   }
 
   function onEditFocus(e: FocusEvent, i: number) {
+    if (disabled) return;
     editing = i;
     draft = format(values[i]);
     (e.currentTarget as HTMLInputElement).select();
@@ -160,6 +168,7 @@
       spellcheck="false"
       aria-label="Type a value"
       value={shown(i)}
+      {disabled}
       oninput={(e) => (draft = e.currentTarget.value)}
       onfocus={(e) => onEditFocus(e, i)}
       onblur={() => commit(i)}
@@ -170,7 +179,7 @@
   {/if}
 {/snippet}
 
-<div class="sld rs" class:two class:fit class:end={stop?.on} class:bad={invalid}>
+<div class="sld rs" class:two class:fit class:end={stop?.on} class:bad={invalid} class:dis={disabled}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="sld-pad" onpointerdown={onDown} onpointermove={onMove}>
     {#if two && readouts}{@render readout(0, true)}{/if}
@@ -186,7 +195,8 @@
           class="sld-thumb"
           data-t={i}
           role="slider"
-          tabindex="0"
+          tabindex={disabled ? -1 : 0}
+          aria-disabled={disabled || undefined}
           aria-labelledby={labelIds[i]}
           aria-describedby={describedBy}
           aria-invalid={invalid ? "true" : undefined}
@@ -213,6 +223,10 @@
 </div>
 
 <style>
+  /* Same dimming as a disabled settings row (settings.css .st-row.dis). */
+  .sld.dis {
+    opacity: 0.55;
+  }
   .rs.fit {
     width: clamp(240px, 40vw, 360px);
     min-width: 240px;
