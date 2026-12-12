@@ -493,3 +493,10 @@ Decided by the user in chat. Supersedes "autoPoll is RAM only, false after boot 
 - **Why it is safe on a Golf 6:** the OBD gateway stops answering PID 01 at ignition off, so the bus health check reports the bus lost and the normal sleep rule fires. Mode 22 requests that keep one ECU alive do not hold the bus up as seen by the heartbeat. Not verified on other cars.
 - **UI:** no Auto poll switch on the Recorder page. Auto poll is set in Settings; automatic trips stay under Settings > Recorder.
 - **Later:** wake and sleep trigger settings (IMU, ignition sense, transceiver RX on HW v2) with D7.
+
+## 2026-12-12: Crash report in the web UI (CRASH-REP1)
+Decided by the user (card 0312): after a crash reset the web UI tells the user once and offers to send a report. The report is a downloaded file; the UI also offers to email it (a prefilled mail the user attaches the file to). No upload from the device or the browser, no GitHub issue.
+- **Content:** reason, fw version, ELF SHA, task, boot count and the core dump, so it can be decoded with the matching ELF.
+- **Firmware:** a gated endpoint reports whether a dump is present and serves and erases it (CRASH-REP2).
+- **Frontend:** a one-time notice on connect after a crash reset, remembered per dump, with what the file contains stated before anything is sent (CRASH-REP3).
+- **Open:** the email recipient address (needed from the owner), erase after download, and whether a brownout reset counts as a crash to show.
