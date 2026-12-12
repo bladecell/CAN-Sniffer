@@ -22,7 +22,7 @@
       <Icon name={run.active ? "square" : accel?.state === "idle" || !accel ? "play" : "reload"} size={20} />
     </button>
   </div>
-  <div class="body"><SpeedRun {accel} {blocked} compact={card.h < 4} /></div>
+  <div class="body"><SpeedRun {accel} {blocked} /></div>
 </div>
 
 <style>
