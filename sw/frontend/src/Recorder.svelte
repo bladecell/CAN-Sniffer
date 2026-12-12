@@ -100,16 +100,20 @@
     }
     untrack(() => {
       void recordingStore.refreshIfStale();
-      void recordingStore.loadTrips();
+      void recordingStore.loadTripsIfStale();
     });
     return recordingStore.watchTrips();
   });
 
   // A finished or aborted run is saved on the card: read the list again once the timer leaves running.
+  // A derived string, so a status refresh that changes nothing does not re-run the effect (it replaced `status` every few seconds).
+  // The file number arrives after the state, once the save is done.
+  const accelEnd = $derived.by(() => {
+    const a = recordingStore.status?.accel;
+    return a && (a.state === "done" || a.state === "aborted") ? `${a.state}:${a.run}` : "";
+  });
   $effect(() => {
-    const state = recordingStore.status?.accel.state;
-    void recordingStore.status?.accel.run; // the file number arrives after the state, once the save is done
-    if (online && (state === "done" || state === "aborted")) untrack(() => void recordingStore.loadTrips());
+    if (online && accelEnd) untrack(() => void recordingStore.loadTrips());
   });
 
   // Countdown ticks only while a start is refused.

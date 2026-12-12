@@ -64,6 +64,8 @@ class TripViewer {
   }
 
   async load(name: string) {
+    // A listed trip is finished and its file never changes: reopening the one on screen reads nothing.
+    if (this.trip?.name === name && !this.error) return;
     const token = ++this.#token;
     this.loading = true;
     this.error = null;

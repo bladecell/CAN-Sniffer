@@ -41,7 +41,7 @@
     if (!online) return;
     untrack(() => {
       void recordingStore.refreshIfStale();
-      void recordingStore.loadTrips();
+      void recordingStore.loadTripsIfStale();
     });
     return recordingStore.watchTrips();
   });

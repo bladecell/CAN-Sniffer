@@ -93,9 +93,11 @@ export function createDashboardController(deps: ControllerDeps) {
     if (draft) return;
     loading = true;
     changed();
-    const r = await deps.persistence.sync(deps.isLoggedIn());
+    const loggedIn = deps.isLoggedIn();
+    const r = await deps.persistence.sync(loggedIn);
     loading = false;
     unreadable = r.unreadable;
+    lastSync = r.unreadable ? null : { at: deps.now(), loggedIn };
     if (draft) {
       changed();
       return;
@@ -106,9 +108,19 @@ export function createDashboardController(deps: ControllerDeps) {
     changed();
   }
 
+  /** The last clean sync: a read that failed or found an unreadable copy is never reused. */
+  let lastSync: { at: number; loggedIn: boolean } | null = null;
+  const SYNC_FRESH_MS = 10_000;
+
   // One sync at a time: the page loads before login and again after it, and both may overlap.
   let queue: Promise<void> = Promise.resolve();
   const sync = (): Promise<void> => (queue = queue.then(runSync));
+  /** Mount-time and login-time loads ask within a moment of each other: skips the device read when a clean one just ran under the same login state. */
+  const syncIfStale = (): Promise<void> =>
+    (queue = queue.then(() => {
+      const fresh = lastSync !== null && lastSync.loggedIn === deps.isLoggedIn() && deps.now() - lastSync.at < SYNC_FRESH_MS;
+      return fresh ? undefined : runSync();
+    }));
 
   return {
     view,
@@ -116,6 +128,7 @@ export function createDashboardController(deps: ControllerDeps) {
     cancel,
     done,
     sync,
+    syncIfStale,
     setActive(id: string) {
       if (doc().dashboards.some((d) => d.id === id)) { activeId = id; changed(); }
     },

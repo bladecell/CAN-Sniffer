@@ -112,7 +112,12 @@ class RecordingStore {
     }
   }
 
+  private tripsAt = 0;
+  /** Opening the Recorder or Replays view lists trips only when the list was last read over 10 s ago, a failed read included (a failing card is not hit on every view switch); starts, stops, deletes, state changes and Try again still read at once. */
+  loadTripsIfStale = () => (Date.now() - this.tripsAt < 10_000 ? Promise.resolve() : this.loadTrips());
+
   async loadTrips() {
+    this.tripsAt = Date.now();
     this.tripsLoading = true;
     try {
       const response = await firmwareApi.recorderTrips();

@@ -7,6 +7,7 @@ import { templateById } from "./dashboardTemplates";
 const DEVICE = "device";
 
 function setup(opts: { loggedIn?: boolean; sdFails?: boolean } = {}) {
+  let reads = 0;
   const store = new Map<string, string>();
   /** `device` is the firmware's stored document; other keys are SD card files. */
   const files = new Map<string, string>();
@@ -14,7 +15,7 @@ function setup(opts: { loggedIn?: boolean; sdFails?: boolean } = {}) {
   const persistence = createDashboardPersistence({
     storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
     api: {
-      get: async () => { return files.has(DEVICE) ? new Response(files.get(DEVICE)) : new Response("", { status: 404 }); },
+      get: async () => { reads++; return files.has(DEVICE) ? new Response(files.get(DEVICE)) : new Response("", { status: 404 }); },
       put: async (json) => { if (opts.sdFails) return new Response("", { status: 500 }); files.set(DEVICE, json); return new Response("{}"); },
       readLegacy: async (p) => (files.has(p) ? new Response(files.get(p)) : new Response("", { status: 404 })),
     },
@@ -23,10 +24,29 @@ function setup(opts: { loggedIn?: boolean; sdFails?: boolean } = {}) {
   let changes = 0;
   const login = { on: opts.loggedIn ?? false };
   const c = createDashboardController({ persistence, isLoggedIn: () => login.on, now: () => ++t, onChange: () => void changes++ });
-  return { c, store, files, login, changes: () => changes };
+  return { c, store, files, login, changes: () => changes, reads: () => reads };
 }
 
 describe("controller", () => {
+  test("syncIfStale skips the device read after a clean sync under the same login state", async () => {
+    const { c, files, login, reads } = setup({ loggedIn: true });
+    files.set(DEVICE, JSON.stringify(c.current()));
+    await c.syncIfStale();
+    await c.syncIfStale();
+    expect(reads()).toBe(1);
+    login.on = false;
+    await c.syncIfStale();
+    expect(reads()).toBe(2);
+    await c.sync();
+    expect(reads()).toBe(3);
+  });
+  test("syncIfStale reads again after an unreadable device copy", async () => {
+    const { c, files, reads } = setup({ loggedIn: true });
+    files.set(DEVICE, "{not json");
+    await c.syncIfStale();
+    await c.syncIfStale();
+    expect(reads()).toBe(2);
+  });
   test("a device with nothing stored is fresh until the user saves a layout", async () => {
     const { c, store } = setup();
     expect(c.view().fresh).toBe(true);

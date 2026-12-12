@@ -14,6 +14,14 @@ class SettingsStore {
   /** Set after any successful save: values take effect after a reboot (docs/api.md, PATCH /settings). */
   restartRequired = $state(false);
 
+  private loadedAt = 0;
+
+  /** Opening a view reads the settings only when none are held or they are older than `maxAgeMs`; a save already re-reads them. */
+  async ensure(maxAgeMs = 60_000): Promise<void> {
+    if (this.loading || (this.doc !== null && Date.now() - this.loadedAt < maxAgeMs)) return;
+    await this.load();
+  }
+
   async load(): Promise<void> {
     this.loading = true;
     this.loadError = null;
@@ -21,6 +29,7 @@ class SettingsStore {
       const doc = parseSettingsDoc(await parseJsonResponse<unknown>(await firmwareApi.getSettings()));
       if (doc === null) throw new Error("Unexpected settings reply");
       this.doc = doc;
+      this.loadedAt = Date.now();
     } catch (e) {
       this.loadError = errorText(e);
     } finally {

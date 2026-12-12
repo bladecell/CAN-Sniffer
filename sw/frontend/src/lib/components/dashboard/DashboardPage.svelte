@@ -54,7 +54,7 @@
 
   // The device copy is read while the device answers; offline the local copy stays in use.
   $effect(() => {
-    if (connectionStore.reachable) untrack(() => void store.sync());
+    if (connectionStore.reachable) untrack(() => void store.syncIfStale());
   });
 
   // Phones show one section per row and use the size picker instead of the corner handle.
@@ -72,7 +72,7 @@
 
   // The layout is read from the device (open GET); the local copy shows until it answers.
   $effect(() => {
-    if (auth.canUseGated) untrack(() => void store.sync());
+    if (auth.canUseGated) untrack(() => void store.syncIfStale());
   });
 
 
