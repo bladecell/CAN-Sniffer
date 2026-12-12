@@ -2,6 +2,7 @@
   import type { Card } from "$lib/dashboardModel";
   import { recordingStore } from "$lib/recordingStore.svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
+  import Icon from "$lib/Icon.svelte";
   import SpeedRun from "$lib/components/recorder/SpeedRun.svelte";
   import { accelButton, runBlock } from "$lib/components/recorder/accelView";
   import { loadWhileMounted } from "./cardSources.svelte";
@@ -15,11 +16,13 @@
 </script>
 
 <div class="t">
-  <span class="nm">0-100 km/h</span>
+  <div class="hd">
+    <span class="nm">0-100 km/h</span>
+    <button type="button" class="btn icon" title={run.label} aria-label={run.label} disabled={run.disabled} aria-busy={recordingStore.accelBusy} onclick={() => recordingStore.runAccel(run.active)}>
+      <Icon name={run.active ? "square" : accel?.state === "idle" || !accel ? "play" : "reload"} size={20} />
+    </button>
+  </div>
   <SpeedRun {accel} {blocked} />
-  <button type="button" class="btn" disabled={run.disabled} aria-busy={recordingStore.accelBusy} onclick={() => recordingStore.runAccel(run.active)}>
-    {run.label}
-  </button>
 </div>
 
 <style>
@@ -32,8 +35,12 @@
     padding: 8px 12px 10px;
     color: var(--text);
   }
-  .t > .btn {
-    margin-top: auto;
+  .hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
   }
   .nm {
     font-size: 0.8rem;
