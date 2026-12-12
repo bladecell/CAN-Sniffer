@@ -10,6 +10,7 @@ import {
   tripFileName,
   tripRows,
   validTrips,
+  validRuns,
 } from "./recorderView";
 
 describe("retryAfterSeconds", () => {
@@ -172,5 +173,12 @@ describe("replayRows", () => {
 
   test("a live trip missing from the list adds nothing", () => {
     expect(replayRows([], { state: "recording", trip: 9, fileBytes: 10 })).toEqual([]);
+  });
+});
+
+describe("validRuns", () => {
+  test("keeps only perf_NNNNNN.csv names", () => {
+    const kept = validRuns([{ name: "perf_000001.csv" }, { name: "trip_000001.csv" }, { name: "../perf_000002.csv" }, { name: "perf_1.csv" }]);
+    expect(kept).toEqual([{ name: "perf_000001.csv" }]);
   });
 });

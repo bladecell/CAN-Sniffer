@@ -43,6 +43,18 @@ export function isTripCsvName(name: string): boolean {
   return TRIP_CSV.test(name);
 }
 
+const RUN_CSV = /^perf_\d{6}\.csv$/;
+
+/** A 0-100 run file (`perf_NNNNNN.csv`). */
+export function isRunCsvName(name: string): boolean {
+  return RUN_CSV.test(name);
+}
+
+/** Drops list entries whose name is not a 0-100 run, same rule as `validTrips`. */
+export function validRuns<T extends { name: string }>(runs: T[]): T[] {
+  return runs.filter((r) => isRunCsvName(r.name));
+}
+
 /** Drops list entries whose name is not a recorder trip, so no device-supplied path reaches a request. */
 export function validTrips<T extends { name: string }>(trips: T[]): T[] {
   return trips.filter((t) => isTripCsvName(t.name));

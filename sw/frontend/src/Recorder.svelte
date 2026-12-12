@@ -14,7 +14,7 @@
   import MasterDetail from "$lib/components/listDetail/MasterDetail.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
   import SpeedRun from "$lib/components/recorder/SpeedRun.svelte";
-  import { accelButton, runBlock } from "$lib/components/recorder/accelView";
+  import { accelButton, formatSeconds, runBlock } from "$lib/components/recorder/accelView";
   import type { RowCtl } from "$lib/components/listDetail/masterDetail";
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -29,7 +29,10 @@
 
   let selected = $state<string | null>(null);
   let pendingDelete = $state<TripRow | null>(null);
+  let selectedRun = $state<string | null>(null);
   let mode = $state<"trip" | "zero">("trip");
+  type RunRow = TripRow & { resultMs: number | null };
+  const runs = $derived<RunRow[]>(recordingStore.runs.map((r) => ({ key: r.name, name: r.name, size: r.size, sidecar: r.sidecar, live: false, resultMs: r.result_ms })));
   const runBlocked = $derived(runBlock(online, !sdMissing));
   const run = $derived(accelButton(recordingStore.status?.accel ?? null, online, runBlocked, recordingStore.accelBusy));
 
@@ -108,6 +111,13 @@
     return recordingStore.watchTrips();
   });
 
+  // A finished or aborted run is saved on the card: read the list again once the timer leaves running.
+  $effect(() => {
+    const state = recordingStore.status?.accel.state;
+    void recordingStore.status?.accel.run; // the file number arrives after the state, once the save is done
+    if (online && (state === "done" || state === "aborted")) untrack(() => void recordingStore.loadTrips());
+  });
+
   // Countdown ticks only while a start is refused.
   $effect(() => {
     if (!recordingStore.coolingDown) return;
@@ -124,11 +134,7 @@
 <section class="rv-wrap">
   <ViewHeader title="Recorder">
     {#snippet status()}
-      {#if mode === "trip"}
-        <StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />
-      {:else}
-        <SpeedRun accel={recordingStore.status?.accel ?? null} blocked={runBlocked} />
-      {/if}
+      {#if mode === "trip"}<StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />{/if}
     {/snippet}
 
     {#snippet info()}
@@ -154,7 +160,38 @@
   </ViewHeader>
 
   {#if mode === "zero"}
-    <!-- The 0-100 run has no list: its status and result are in the header. -->
+    <div class="card rv-run"><SpeedRun accel={recordingStore.status?.accel ?? null} blocked={runBlocked} /></div>
+    {#if runs.length === 0}
+      <StateNote title="No runs yet" icon="stopwatch" role="status" />
+    {:else}
+      <MasterDetail items={runs} keyOf={(t) => t.key} label={(t) => t.name} bind:selected={selectedRun} listTitle="Runs" listHint="Newest first" detailLabel="Run details">
+        {#snippet row(t: RunRow, ctl: RowCtl)}
+          <ListRow {...ctl} mono title={t.name} sub={t.sidecar ? "Summary file saved" : "Summary file missing"}>
+            {#snippet value()}<span class="sb-val">{t.resultMs === null ? "Aborted" : formatSeconds(t.resultMs)}</span>{/snippet}
+          </ListRow>
+        {/snippet}
+
+        {#snippet detail(t: RunRow, full: boolean)}
+          {#if full}<h2>{t.name}</h2>{/if}
+          <dl class="rv-facts">
+            <dt>Time</dt>
+            <dd class="rv-num">{t.resultMs === null ? "Aborted before 100 km/h" : formatSeconds(t.resultMs)}</dd>
+            <dt>CSV size</dt>
+            <dd class="rv-num">{formatBytes(t.size)}</dd>
+          </dl>
+          <div class="rv-acts">
+            <button type="button" class="btn" onclick={() => download(t)} disabled={!online}>
+              <Icon name="save" size={16} />
+              Download
+            </button>
+            <button type="button" class="btn danger" onclick={() => (pendingDelete = t)} disabled={!online}>
+              <Icon name="trash" size={16} />
+              Delete
+            </button>
+          </div>
+        {/snippet}
+      </MasterDetail>
+    {/if}
   {:else if !online && trips.length === 0}
     <StateNote title="Not connected" icon="link-slash" role="status" />
   {:else if sdMissing}
@@ -240,8 +277,14 @@
   open={pendingDelete !== null}
   title={pendingDelete ? `Delete ${pendingDelete.name}?` : ""}
   message={pendingDelete?.sidecar ? "Removes the CSV and its summary file from the SD card for good." : "Removes the CSV from the SD card for good."}
-  confirmLabel="Delete trip"
+  confirmLabel={pendingDelete?.name.startsWith("perf_") ? "Delete run" : "Delete trip"}
   danger
   onConfirm={confirmDelete}
   onCancel={() => (pendingDelete = null)}
 />
+
+<style>
+  .rv-run {
+    padding: var(--pad-card);
+  }
+</style>

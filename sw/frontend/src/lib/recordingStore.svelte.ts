@@ -13,6 +13,8 @@ import {
   sidecarName,
   START_COOLDOWN_MS,
   validTrips,
+  validRuns,
+  isRunCsvName,
   type TripEntry,
 } from "./recorderView";
 import type { RecorderSettingsPatch, RecorderStatus, RecorderTrips } from "./types";
@@ -27,6 +29,8 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 class RecordingStore {
   status = $state<RecorderStatus | null>(null);
   trips = $state<TripEntry[]>([]);
+  /** Saved 0-100 runs, newest first. */
+  runs = $state<TripEntry[]>([]);
   tripsTruncated = $state(false);
   /** Set when the trip list could not be read; `no-sd` for 503 (no card or the card is busy). */
   tripsError = $state<"no-sd" | "failed" | null>(null);
@@ -114,6 +118,7 @@ class RecordingStore {
       const response = await firmwareApi.recorderTrips();
       if (response.status === 503) {
         this.trips = [];
+        this.runs = [];
         this.tripsError = "no-sd";
         return;
       }
@@ -121,6 +126,7 @@ class RecordingStore {
       // Names come from the device: only recorder trip names may reach a file request.
       // 0-100 runs share the list endpoint; they are not trips and have no trip viewer.
       this.trips = validTrips(data.trips.filter((t) => t.kind !== "perf"));
+      this.runs = validRuns(data.trips.filter((t) => t.kind === "perf"));
       this.tripsTruncated = data.truncated;
       this.tripsError = null;
     } catch (e) {
@@ -214,7 +220,7 @@ class RecordingStore {
 
   /** Saves the CSV to a file on this device. The SD file endpoint needs the session token, so it is fetched, not linked. */
   async download(name: string) {
-    if (!isTripCsvName(name)) throw new Error("Not a trip file");
+    if (!isTripCsvName(name) && !isRunCsvName(name)) throw new Error("Not a recorder file");
     const response = await firmwareApi.downloadSdFile(`${TRIPS_DIR}/${name}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const url = URL.createObjectURL(await response.blob());
@@ -231,7 +237,7 @@ class RecordingStore {
    * reloaded, so the row stays (it may now show without a summary).
    */
   async deleteTrip(name: string, sidecar: boolean) {
-    if (!isTripCsvName(name)) throw new Error("Not a trip file");
+    if (!isTripCsvName(name) && !isRunCsvName(name)) throw new Error("Not a recorder file");
     try {
       if (sidecar) {
         const response = await firmwareApi.deleteSdFile(`${TRIPS_DIR}/${sidecarName(name)}`);
