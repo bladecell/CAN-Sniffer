@@ -28,11 +28,10 @@
     const timer = setInterval(() => (now = Date.now()), 50);
     return () => clearInterval(timer);
   });
-  const live = $derived(accel?.state === "armed" || accel?.state === "running");
   const pidSpeed = $derived(livePids.get(0x0d));
   const base = $derived(accelReadout(accel));
   const readout = $derived({
-    speed: live && pidSpeed?.isValid ? Math.floor(pidSpeed.value) : base.speed,
+    speed: accel?.state !== "done" && pidSpeed?.isValid ? Math.floor(pidSpeed.value) : base.speed,
     ms: accel?.state === "running" ? base.ms + Math.max(0, now - frameAt) : base.ms,
   });
   const fill = $derived(barFill(readout.speed));
