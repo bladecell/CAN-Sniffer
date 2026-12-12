@@ -73,8 +73,8 @@ describe("accelStatus", () => {
   test("running shows Running in accent", () => {
     expect(accelStatus(status({ state: "running" }), null)).toMatchObject({ tone: "acc", text: "Running" });
   });
-  test("done is Done, OBD speed based, in ok", () => {
-    expect(accelStatus(status({ state: "done", result_ms: 8420 }), null)).toMatchObject({ tone: "ok", text: "Done", rest: "OBD speed based" });
+  test("done is Done in ok", () => {
+    expect(accelStatus(status({ state: "done", result_ms: 8420 }), null)).toMatchObject({ tone: "ok", text: "Done" });
   });
   test("aborted shows the reason in short text, in critical", () => {
     expect(accelStatus(status({ state: "aborted", reason: "timeout" }), null)).toMatchObject({ tone: "crit", text: "Aborted", rest: "No 100 km/h within 30 s" });

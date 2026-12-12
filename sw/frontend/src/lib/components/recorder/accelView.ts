@@ -87,7 +87,7 @@ export function accelStatus(accel: AccelStatus | null, blocked: string | null): 
     case "running":
       return { tone: "acc", icon: "gauge", text: "Running" };
     case "done":
-      return { tone: "ok", icon: "circle-check", text: "Done", rest: "OBD speed based" };
+      return { tone: "ok", icon: "circle-check", text: "Done" };
     case "aborted":
       return { tone: "crit", icon: "circle-xmark", text: "Aborted", rest: accel?.reason ? ABORT_TEXT[accel.reason] : "" };
     default:

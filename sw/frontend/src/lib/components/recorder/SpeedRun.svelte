@@ -9,9 +9,11 @@
     accel: AccelStatus | null;
     /** Why a run cannot start now, or null. */
     blocked: string | null;
+    /** Drops the 0 / 50 / 100 scale to save height. */
+    compact?: boolean;
   }
 
-  let { accel, blocked }: Props = $props();
+  let { accel, blocked, compact = false }: Props = $props();
 
   const line = $derived(accelStatus(accel, blocked));
   // The state frame only reports changes. The speed comes from the live PID stream (0x0D), and the time
@@ -55,13 +57,15 @@
       <i><s style="width: {f * 100}%"></s></i>
     {/each}
   </div>
-  <div class="sr-ticks" aria-hidden="true"><span>0</span><span>50</span><span>100 km/h</span></div>
+  {#if !compact}<div class="sr-ticks" aria-hidden="true"><span>0</span><span>50</span><span>100 km/h</span></div>{/if}
 </div>
 
 <style>
   .sr {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    align-content: space-between;
+    height: 100%;
     gap: 8px;
     min-width: 0;
     container-type: inline-size;
