@@ -61,8 +61,10 @@
 <style>
   .sr {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
+    container-type: inline-size;
   }
   .sr-status {
     display: flex;
@@ -89,14 +91,15 @@
     text-align: right;
   }
   .sr-v {
-    font-size: 2rem;
+    white-space: nowrap;
+    font-size: clamp(1.25rem, 10cqi, 2rem);
     font-weight: 800;
     line-height: 1.05;
     letter-spacing: -0.02em;
   }
   .sr-v small {
     margin-left: 2px;
-    font-size: 0.9rem;
+    font-size: 0.5em;
     font-weight: 700;
     letter-spacing: 0;
     color: var(--muted);
@@ -129,6 +132,7 @@
   .sr-ticks {
     display: flex;
     justify-content: space-between;
+    white-space: nowrap;
     font-size: 0.8rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
