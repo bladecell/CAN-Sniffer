@@ -36,6 +36,9 @@
   const runBlocked = $derived(runBlock(online, !sdMissing));
   const run = $derived(accelButton(recordingStore.status?.accel ?? null, online, runBlocked, recordingStore.accelBusy));
 
+  // The recorder reports trip 0 until it records after a boot, so fall back to the newest trip on the card.
+  const lastTrip = $derived(rec && rec.trip > 0 ? rec.trip : (recordingStore.trips[0]?.index ?? 0));
+
   const line = $derived.by((): { tone: "crit" | "warn" | "muted"; icon?: string; text: string; rest: string } => {
     if (!online) return { tone: "muted", icon: "link-slash", text: "Not connected", rest: "" };
     if (!rec) return { tone: "muted", text: "Checking recorder…", rest: "" };
@@ -56,7 +59,7 @@
           tone: "muted",
           icon: "circle",
           text: "Not recording",
-          rest: rec.trip > 0 ? `Last trip ${rec.trip}` : "No trips recorded yet",
+          rest: lastTrip > 0 ? `Last trip ${lastTrip}` : "No trips recorded yet",
         };
     }
   });
