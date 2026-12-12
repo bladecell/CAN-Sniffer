@@ -3,6 +3,7 @@ import { contourSvg, type ContourOpts } from "./contourBg";
 import { circuitBoardSvg, type CircuitOpts } from "./circuitBoard";
 import { polygonNetSvg, type PolygonOpts } from "./polygonNet";
 import { hexGridSvg, type HexOpts } from "./hexGrid";
+import { phosphorSvg, type PhosphorOpts } from "./phosphor";
 import { waveLayersSvg, type WaveLayersOpts } from "./layerWaves";
 import { meteorSvg, type MeteorOpts } from "./meteor";
 import { shinyOverlaySvg, type OverlayOpts } from "./shinyOverlay";
@@ -112,6 +113,17 @@ export function hexOptions(screenW: number, screenH: number, variation: number, 
   };
 }
 
+/** A filled honeycomb sized from the short screen side (about 40 px cells at 1080). */
+export function phosphorOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): PhosphorOpts {
+  const { bgColor, bgColor2, lineColor } = contourColors(hue, chroma, dark);
+  const short = Math.max(Math.min(screenW, screenH), 1);
+  return {
+    width: Math.max(screenW, 1), height: Math.max(screenH, 1),
+    seed: variation === 0 ? todaySeed(today) : FIXED_SEED, phase: variation === 0 ? RANDOM_PHASE : variation / 4,
+    side: Math.max(20, Math.round(short * 0.037)), density, bgColor, bgColor2, lineColor, opacity: dark ? 0.6 : 0.4,
+  };
+}
+
 /** Points, links and dots in the accent colour; sizes follow the short screen side. */
 export function polygonOptions(screenW: number, screenH: number, variation: number, hue: number, chroma: number, dark: boolean, today: Date = new Date(), density = 1): PolygonOpts {
   const { bgColor, bgColor2, lineColor } = contourColors(hue, chroma, dark);
@@ -143,6 +155,7 @@ export function startBackground(appearance: Appearance, root: HTMLElement): void
         const svg = bg === "wave" ? soundWaveSvg(waveOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
           : bg === "polygon" ? polygonNetSvg(polygonOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
           : bg === "hexagon" ? hexGridSvg(hexOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
+          : bg === "phosphor" ? phosphorSvg(phosphorOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
           : bg === "layers" ? waveLayersSvg(layersOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
           : bg === "circuit" ? circuitBoardSvg(circuitOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))
           : bg === "overlay" ? shinyOverlaySvg(overlayOptions(w, h, bgVar, a.hue, a.chroma, dark, now, k))

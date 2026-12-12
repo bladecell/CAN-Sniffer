@@ -1,7 +1,7 @@
 import { densityFactor } from "./appearance";
 import { describe, expect, test } from "bun:test";
 import { contourSvg } from "./contourBg";
-import { contourOptions, circuitOptions, hexOptions, layersOptions, polygonOptions, meteorOptions, overlayOptions, shinyOptions, todaySeed, waveOptions } from "./background.svelte";
+import { contourOptions, circuitOptions, hexOptions, layersOptions, polygonOptions, meteorOptions, overlayOptions, phosphorOptions, shinyOptions, todaySeed, waveOptions } from "./background.svelte";
 import { soundWaveSvg } from "./soundWave";
 import { polygonNetSvg } from "./polygonNet";
 import { hexGridSvg } from "./hexGrid";
@@ -9,6 +9,7 @@ import { waveLayersSvg } from "./layerWaves";
 import { circuitBoardSvg, traces } from "./circuitBoard";
 import { shinyOverlaySvg } from "./shinyOverlay";
 import { meteorSvg } from "./meteor";
+import { phosphorSvg } from "./phosphor";
 import { simpleShinySvg } from "./simpleShiny";
 
 const opts = (w: number, h: number, v: number) => contourOptions(w, h, v, 55, 0.17, true);
@@ -65,6 +66,15 @@ describe("contour background", () => {
     expect(m(0)).not.toBe(m(0, "2026-11-24T10:00:00"));
     expect(m(30)).not.toMatch(/NaN|Infinity/);
     expect(m(30).match(/<path /g)?.length).toBeGreaterThan(20);
+  });
+
+  test("phosphor: deterministic, glides with the slider, random follows the date, no NaN", () => {
+    const ph = (v: number, d = "2026-11-23T10:00:00") => phosphorSvg(phosphorOptions(1920, 1080, v, 55, 0.17, true, new Date(d)));
+    expect(ph(20)).toBe(ph(20));
+    expect(ph(20)).not.toBe(ph(20.5));
+    expect(ph(0)).not.toBe(ph(0, "2026-11-24T10:00:00"));
+    expect(ph(30)).not.toMatch(/NaN|Infinity/);
+    expect(phosphorSvg(phosphorOptions(1, 1, 5, 55, 0.17, true))).not.toMatch(/NaN|Infinity/);
   });
 
   test("shiny overlay: eight facets, deterministic, reshapes with the slider, random follows the date", () => {
@@ -145,6 +155,7 @@ describe("density", () => {
     const len = (f: (x: number) => string) => [f(k(0)).length, f(k(50)).length, f(k(100)).length];
     for (const f of [
       (x: number) => meteorSvg(meteorOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
+      (x: number) => phosphorSvg(phosphorOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
       (x: number) => hexGridSvg(hexOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
       (x: number) => polygonNetSvg(polygonOptions(1920, 1080, 5, 55, 0.17, true, d, x)),
       (x: number) => contourSvg(contourOptions(1920, 1080, 5, 55, 0.17, true, d, x)),

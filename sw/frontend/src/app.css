@@ -309,6 +309,7 @@ body::before {
 :root[data-bg='circuit'],
 :root[data-bg='layers'],
 :root[data-bg='hexagon'],
+:root[data-bg='phosphor'],
 :root[data-bg='polygon'] {
 	--card-blur: var(--float-blur);
 }
@@ -320,6 +321,7 @@ body::before {
 :root[data-bg='circuit'] body::before,
 :root[data-bg='layers'] body::before,
 :root[data-bg='hexagon'] body::before,
+:root[data-bg='phosphor'] body::before,
 :root[data-bg='polygon'] body::before {
 	background: var(--bg-image) 0 0 / auto no-repeat;
 }

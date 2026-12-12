@@ -25,7 +25,7 @@ export const ROW = {
   ctl: { title: "Control fill", kw: "strong clear contrast button field" },
   glass: { title: "Transparency", kw: "glass blur opaque see-through surfaces cards" },
   blur: { title: "Blur", kw: "glass blur frosted backdrop surfaces" },
-  background: { title: "Background", kw: "wallpaper pattern contour lines topographic sound wave bars simple shiny blobs meteor streaks shooting stars shiny overlay facets circuit board traces pcb wave layers hexagon honeycomb polygon luminary network dots lines" },
+  background: { title: "Background", kw: "wallpaper pattern contour lines topographic sound wave bars simple shiny blobs meteor streaks shooting stars shiny overlay facets circuit board traces pcb wave layers hexagon honeycomb phosphor glow cells polygon luminary network dots lines" },
   bgDensity: { title: "Density", kw: "background pattern density amount count size slider" },
   bgVariation: { title: "Pattern", kw: "background contour variation morph slider" },
   hotspotName: { title: "Network name", kw: "ssid hotspot access point" },

@@ -37,6 +37,7 @@ export const BACKGROUNDS = [
   { id: "circuit", label: "Circuit board" },
   { id: "layers", label: "Wave" },
   { id: "hexagon", label: "Hexagon" },
+  { id: "phosphor", label: "Phosphor" },
   { id: "polygon", label: "Polygon" },
 ] as const;
 export type Background = (typeof BACKGROUNDS)[number]["id"];
