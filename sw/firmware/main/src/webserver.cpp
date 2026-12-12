@@ -2671,6 +2671,7 @@ esp_err_t setup_web_server()
     server_config.max_requests_per_sec          = 50;
     server_config.async_worker_task_priority    = 5;
     server_config.async_worker_stack_size       = 8192;
+    server_config.worker_core_id                = 0;  // CPU1 hosts the supervisor and CAN tasks; a slow SD op in a handler must not starve them
     server_config.httpd_config.uri_match_fn     = httpd_uri_match_wildcard;
     server_config.httpd_config.max_uri_handlers = kMaxUriHandlers;
     // Keep receive waits below the upload no-progress deadline so an upload

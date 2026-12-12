@@ -52,7 +52,7 @@ Priorities are absolute FreeRTOS numbers (`tskIDLE_PRIORITY` is 0). "Core" is th
 | `WSDataStreamTask` | `main/src/webserver.cpp` | 1 | 4096 | 1 | `vTaskDelayUntil` 1000 ms; when no WebSocket session is connected, `xSemaphoreTake(WSDataStreamSemaphore, portMAX_DELAY)` |
 | `button` | `components/button/` | any | 4096 | 2 | `ulTaskNotifyTake` forever while idle (woken by the GPIO0 ISR); while BOOT is held, with a timeout until the 10 s hold. Exists only while the web server is up |
 | `httpd` | ESP-IDF HTTP server (`httpd_start`) | any | 8192 (set in `async_web_server.cpp`) | 5 (`HTTPD_DEFAULT_CONFIG`) | `select()` on sockets. Also runs the WebSocket send work queued by `wsBroadcast` |
-| `async_req_worker` x3 | `components/async_web_server/` | any | 8192 | 5 | `xQueueReceive(request_queue, portMAX_DELAY)`. Queue depth is 6 (2 x workers). All REST handlers run here. Each worker checks its lwIP thread semaphore at start and exits if internal RAM is too low to allocate it; `start()` waits up to 1 s for all workers to report before the HTTP server starts, and the supervisor restarts missing ones |
+| `async_req_worker` x3 | `components/async_web_server/` | 0 | 8192 | 5 | `xQueueReceive(request_queue, portMAX_DELAY)`. Queue depth is 6 (2 x workers). All REST handlers run here. Each worker checks its lwIP thread semaphore at start and exits if internal RAM is too low to allocate it; `start()` waits up to 1 s for all workers to report before the HTTP server starts, and the supervisor restarts missing ones |
 | `can_tx` | `components/can_driver/` | 1 | 4096 | 4 (`TX_TASK_PRIO`) | `canConnectedSemaphore` while the bus is not CONNECTED; otherwise `txQueue` with a 5000 ms timeout. After each frame it waits until 4 ms (`MIN_TRANSMIT_PERIOD_MS`) have passed |
 | `can_health_check` | `components/can_driver/` | 1 | 4096 | 3 (`HEALTH_CHECK_TASK_PRIO`) | task notification: forever when CONNECTED, 2000 ms in NOT_CONNECTED (ping period), 5000 ms in BUS_OFF |
 | `OBD2_receive_task` | `components/obd2/` | 1 | 8192 | 2 | startup gate event bit, then `xBusConnectionSemaphore` while the bus is down; otherwise `CanDriver::receive` with a 10 ms timeout |
@@ -66,6 +66,8 @@ Priorities are absolute FreeRTOS numbers (`tskIDLE_PRIORITY` is 0). "Core" is th
 | `sys_reboot` | `main/src/middleware.cpp` | any | 2048 | 5 | one-shot: waits 500 ms, then `esp_restart()` |
 | `ota_reboot` | `components/ota/` | any | 3072 | 5 | one-shot: waits `OTA_REBOOT_DELAY_MS` (1 s) after an accepted update so the reply flushes, then the injected `reboot` (supervisor restart) or `esp_restart()`. An upload itself runs on a REST worker (up to 5 min, one at a time) |
 | `wifi_scan` | `components/wifi/wifi_scan.cpp` | any | 6144 | 2 | one task per admitted scan; blocks on completion/cancellation semaphore until the 5 s deadline, then at most 500 ms to drain cancellation; exits itself |
+
+Cores: CPU1 runs the supervisor, `WSDataStreamTask`, the OBD2 tasks and the CAN tasks (the TWAI ISR is installed from CPU1 init code); the REST workers are pinned to CPU0 with `main`, Wi-Fi, mDNS and `esp_timer`, so a handler stuck in a slow SD operation (`sdmmc_wait_for_idle` busy-polls up to 5 s) cannot starve the supervisor or the bus tasks (which feeds the 5 s task watchdog).
 
 Not listed: ESP-IDF system tasks (IDLE, `esp_timer`, event loop, lwIP, Wi-Fi, mDNS).
 
