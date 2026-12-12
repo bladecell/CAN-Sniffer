@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { AccelStatus } from "$lib/types";
   import Icon from "$lib/Icon.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
+  import { livePids } from "$lib/livePidStore.svelte";
   import { accelReadout, accelStatus, barFill } from "./accelView";
 
   interface Props {
@@ -12,7 +14,27 @@
   let { accel, blocked }: Props = $props();
 
   const line = $derived(accelStatus(accel, blocked));
-  const readout = $derived(accelReadout(accel));
+  // The state frame only reports changes. The speed comes from the live PID stream (0x0D), and the time
+  // runs here from the frame that said "running"; the next frame corrects it.
+  $effect(() => connectionStore.acquireStream());
+  let frameAt = $state(Date.now());
+  let now = $state(Date.now());
+  $effect(() => {
+    void accel;
+    frameAt = now = Date.now();
+  });
+  $effect(() => {
+    if (accel?.state !== "running") return;
+    const timer = setInterval(() => (now = Date.now()), 50);
+    return () => clearInterval(timer);
+  });
+  const live = $derived(accel?.state === "armed" || accel?.state === "running");
+  const pidSpeed = $derived(livePids.get(0x0d));
+  const base = $derived(accelReadout(accel));
+  const readout = $derived({
+    speed: live && pidSpeed?.isValid ? Math.floor(pidSpeed.value) : base.speed,
+    ms: accel?.state === "running" ? base.ms + Math.max(0, now - frameAt) : base.ms,
+  });
   const fill = $derived(barFill(readout.speed));
   // Bar colour follows the run: accent while it runs, ok when done, critical when aborted.
   const bar = $derived(accel?.state === "done" ? "ok" : accel?.state === "aborted" ? "bad" : "");

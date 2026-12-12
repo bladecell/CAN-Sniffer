@@ -75,6 +75,8 @@ struct RouteDef
 #define WS_DAT_STREAM_TASK_PRIORITY (tskIDLE_PRIORITY + 1)
 #define WS_DAT_STREAM_TASK_CORE_ID 1
 #define WS_DAT_STREAM_PERIOD 1000
+// The loop wakes at this period to send the 0-100 state when it changes; the other frames stay at 1 Hz.
+#define WS_ACCEL_CHECK_PERIOD 250
 #define MAX_DTC_CODES_QUERY 30
 
 static const char* TAG = "WEB_SERVER";
@@ -829,7 +831,7 @@ esp_err_t g_obdii_index_handler(httpd_req_t* req, void* arg)
 }
 
 void ws_send_recorder_state();
-void ws_send_accel_state();
+void ws_send_accel_state(bool onlyIfChanged = false);
 
 esp_err_t g_recorder_handler(httpd_req_t* req, void* arg)
 {
@@ -2394,11 +2396,14 @@ void ws_send_recorder_state()
 }
 
 // Idle means nothing was ever armed since boot: nothing to tell.
-void ws_send_accel_state()
+// Sends the frame; with onlyIfChanged, only when the state byte differs from the last one sent.
+void ws_send_accel_state(bool onlyIfChanged)
 {
+    static uint8_t lastState = 0xFF;
     uint8_t packet[ACCEL_STATE_PACKET_SIZE];
-    if (accel_state_packet_get(packet) == ESP_OK && packet[2] != static_cast<uint8_t>(accel_timer::State::Idle))
+    if (accel_state_packet_get(packet) == ESP_OK && packet[2] != static_cast<uint8_t>(accel_timer::State::Idle) && (!onlyIfChanged || packet[2] != lastState))
     {
+        lastState = packet[2];
         httpd_ws_frame_t ws_frame = {.final      = true,
                                      .fragmented = false,
                                      .type       = HTTPD_WS_TYPE_BINARY,
@@ -2454,7 +2459,8 @@ static void WSDataStreamTask(void* pvParameters)
     if (WSDataStreamSemaphore != nullptr)
     {
         TickType_t       xLastWakeTime = xTaskGetTickCount();
-        const TickType_t xPeriod       = pdMS_TO_TICKS(WS_DAT_STREAM_PERIOD);
+        const TickType_t xPeriod       = pdMS_TO_TICKS(WS_ACCEL_CHECK_PERIOD);
+        uint32_t         tick          = 0;
 
         while (!wsTaskStopRequested.load())
         {
@@ -2465,6 +2471,11 @@ static void WSDataStreamTask(void* pvParameters)
             }
             if (wsStreamingEnabled.load())
             {
+                if (++tick % (WS_DAT_STREAM_PERIOD / WS_ACCEL_CHECK_PERIOD) != 0)
+                {
+                    ws_send_accel_state(true);
+                    continue;
+                }
                 // Spaced so HTTPD frees a dispatcher slot between frames; back to back, the third was always refused.
                 ws_status_burst::sendSpaced(
                     {[] { ws_send_can_status(); }, [] { ws_send_recorder_state(); },
