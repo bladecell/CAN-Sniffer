@@ -263,6 +263,21 @@ esp_err_t setupCan(void*)
     return ESP_OK;
 }
 
+// Applies the stored auto_poll setting (default on). Polling still follows the bus. A read error leaves the default (on).
+static void applyStoredAutoPoll()
+{
+    SUPERVISOR::Config cfg;
+    if (const esp_err_t err = Settings::getInstance().getSupervisorConfig(cfg); err != ESP_OK)
+    {
+        ESP_LOGW(TAG, "Auto poll setting not read (%s); using on", esp_err_to_name(err));
+        cfg.power.auto_poll = true;
+    }
+    if (const esp_err_t err = OBD2::getInstance().setAutoPoll(cfg.power.auto_poll); err != ESP_OK)
+    {
+        ESP_LOGW(TAG, "Auto poll not applied: %s", esp_err_to_name(err));
+    }
+}
+
 esp_err_t setupObd(void*)
 {
     auto& obd = OBD2::getInstance();
@@ -331,9 +346,11 @@ esp_err_t setupObd(void*)
     if (ret != ESP_OK)
     {
         ESP_LOGW(TAG, "PID file %s not loaded (%s), core PIDs only", pidPath.c_str(), esp_err_to_name(ret));
+        applyStoredAutoPoll();
         return ESP_OK;  // degrade: the core PIDs stay active, polling still works
     }
 
+    applyStoredAutoPoll();
     ESP_LOGI(TAG, "OBD2 interface initialized");
 
     return ESP_OK;

@@ -11,6 +11,8 @@ struct Stored
 {
   uint32_t awake = 14000, low = 10000;
   uint8_t enabled = 0;
+  uint8_t autoPoll = 1;
+  esp_err_t autoPollError = ESP_OK;
   esp_err_t awakeError = ESP_OK, lowError = ESP_OK, enabledError = ESP_OK;
   esp_err_t load(power_settings::Config& c)
   {
@@ -24,6 +26,11 @@ struct Stored
       },
       [&](const char* key, uint8_t& value)
       {
+        if (strcmp(key, "auto_poll") == 0)
+        {
+          value = autoPoll;
+          return autoPollError;
+        }
         TEST_ASSERT_EQUAL_STRING("p_sleep", key);
         value = enabled;
         return enabledError;
@@ -45,6 +52,72 @@ void test_stored_power_fields_are_loaded_without_losing_integer_precision()
   TEST_ASSERT_EQUAL_UINT32(14999, c.stay_awake_voltage_mv);
   TEST_ASSERT_EQUAL_UINT32(9001, c.low_battery_voltage_mv);
   TEST_ASSERT_FALSE(c.sleep_enabled);
+}
+
+void test_auto_poll_defaults_on_and_follows_a_valid_stored_value()
+{
+  Stored s;
+  power_settings::Config c;
+  s.autoPollError = ESP_ERR_NVS_NOT_FOUND;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+  TEST_ASSERT_TRUE(c.auto_poll);
+  s.autoPollError = ESP_OK;
+  s.autoPoll = 0;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+  TEST_ASSERT_FALSE(c.auto_poll);
+  s.autoPoll = 1;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+  TEST_ASSERT_TRUE(c.auto_poll);
+  s.autoPoll = 7;  // bad value reads as on
+  c.auto_poll = false;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+  TEST_ASSERT_TRUE(c.auto_poll);
+  for (esp_err_t error : {ESP_ERR_NVS_TYPE_MISMATCH, ESP_ERR_NVS_INVALID_LENGTH, ESP_ERR_NO_MEM})
+  {
+    s.autoPollError = error;
+    s.autoPoll = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+    TEST_ASSERT_TRUE(c.auto_poll);
+  }
+  s.autoPollError = ESP_ERR_NVS_CORRUPT_KEY_PART;
+  TEST_ASSERT_EQUAL_INT(ESP_ERR_NVS_CORRUPT_KEY_PART, s.load(c));
+}
+
+void test_auto_poll_is_written_and_patched_and_listed()
+{
+  power_settings::Config c;
+  c.auto_poll = false;
+  bool wrote = false;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, power_settings::write(c, [](const char*, uint32_t) { return ESP_OK; },
+    [&](const char* key, uint8_t value)
+    {
+      if (strcmp(key, "auto_poll") == 0) { wrote = true; TEST_ASSERT_EQUAL_UINT8(0, value); }
+      return ESP_OK;
+    }));
+  TEST_ASSERT_TRUE(wrote);
+  power_settings::Config p;
+  cJSON* json = cJSON_Parse("{\"auto_poll\":false}");
+  auto result = power_settings::patch(json, p);
+  cJSON_Delete(json);
+  TEST_ASSERT_NULL(result.error);
+  TEST_ASSERT_EQUAL_UINT32(1, result.count);
+  TEST_ASSERT_FALSE(p.auto_poll);
+  for (const char* bad : {"{\"auto_poll\":0}", "{\"auto_poll\":\"true\"}", "{\"auto_poll\":null}",
+                          "{\"auto_poll\":true,\"auto_poll\":false}"})
+  {
+    power_settings::Config q;
+    json = cJSON_Parse(bad);
+    result = power_settings::patch(json, q);
+    cJSON_Delete(json);
+    TEST_ASSERT_NOT_NULL_MESSAGE(result.error, bad);
+    TEST_ASSERT_TRUE(q.auto_poll);
+  }
+  cJSON* out = cJSON_CreateObject();
+  TEST_ASSERT_TRUE(power_settings::append(out, p));
+  const cJSON* item = cJSON_GetObjectItemCaseSensitive(out, "auto_poll");
+  TEST_ASSERT_TRUE(cJSON_IsBool(item));
+  TEST_ASSERT_TRUE(cJSON_IsFalse(item));
+  cJSON_Delete(out);
 }
 
 void test_legacy_missing_keys_use_defaults_independently()
@@ -244,13 +317,14 @@ void test_power_storage_writes_typed_keys_and_validates_before_any_write()
   auto set8 = [&](const char* key, uint8_t value)
   {
     ++writes;
+    if (strcmp(key, "auto_poll") == 0) { s.autoPoll = value; return ESP_OK; }
     TEST_ASSERT_EQUAL_STRING("p_sleep", key);
     s.enabled = value;
     return ESP_OK;
   };
   const power_settings::Config c{16000, 9000, false};
   TEST_ASSERT_EQUAL_INT(ESP_OK, power_settings::write(c, set32, set8));
-  TEST_ASSERT_EQUAL_UINT32(3, writes);
+  TEST_ASSERT_EQUAL_UINT32(4, writes);
   power_settings::Config loaded;
   TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(loaded));
   TEST_ASSERT_EQUAL_UINT32(16000, loaded.stay_awake_voltage_mv);
@@ -263,7 +337,7 @@ void test_power_storage_writes_typed_keys_and_validates_before_any_write()
 
 void test_power_storage_failure_stops_further_writes()
 {
-  for (unsigned fail = 1; fail <= 3; ++fail)
+  for (unsigned fail = 1; fail <= 4; ++fail)
   {
     unsigned writes = 0;
     auto error = [&]() { return ++writes == fail ? ESP_FAIL : ESP_OK; };
@@ -277,6 +351,8 @@ void test_power_storage_failure_stops_further_writes()
 extern "C" void run_power_settings_tests()
 {
   RUN_TEST(test_stored_power_fields_are_loaded_without_losing_integer_precision);
+  RUN_TEST(test_auto_poll_defaults_on_and_follows_a_valid_stored_value);
+  RUN_TEST(test_auto_poll_is_written_and_patched_and_listed);
   RUN_TEST(test_legacy_missing_keys_use_defaults_independently);
   RUN_TEST(test_unusable_keys_default_individually_and_inconsistent_pair_defaults_together);
   RUN_TEST(test_operational_power_read_errors_degrade_to_defaults_but_partition_corruption_propagates);

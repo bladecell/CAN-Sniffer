@@ -430,7 +430,7 @@ export interface AccelStatus {
 export type RecorderSettingsPatch = { trigger?: RecorderTrigger; continuous_polling?: boolean };
 export interface RecorderTrips {
   /** `perf` is a 0-100 run (`perf_NNNNNN.csv`), not a trip. */
-  trips: { index: number; name: string; size: number; sidecar: boolean; kind: "trip" | "perf" }[];
+  trips: { index: number; name: string; size: number; sidecar: boolean; kind: "trip" | "perf"; /** Finished 0-100 time for a perf run, null for a trip or an unfinished run. */ result_ms: number | null }[];
   count: number;
   truncated: boolean;
 }

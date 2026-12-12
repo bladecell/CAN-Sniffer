@@ -26,7 +26,9 @@ esp_err_t read(Config& c, GetU32 getU32, GetU8 getU8)
   const esp_err_t a = getU32("p_awake_mv", awake);
   const esp_err_t l = getU32("p_low_mv", low);
   const esp_err_t e = getU8("p_sleep", enabled);
-  for (const esp_err_t error : {a, l, e})
+  uint8_t poll = 1;
+  const esp_err_t p = getU8("auto_poll", poll);
+  for (const esp_err_t error : {a, l, e, p})
   {
     if (error == ESP_ERR_NVS_CORRUPT_KEY_PART) { return error; }
     if (error != ESP_OK && !useDefault(error))
@@ -39,6 +41,7 @@ esp_err_t read(Config& c, GetU32 getU32, GetU8 getU8)
   if (a == ESP_OK && voltageValid(awake)) { candidate.stay_awake_voltage_mv = awake; awakeOk = true; }
   if (l == ESP_OK && voltageValid(low)) { candidate.low_battery_voltage_mv = low; lowOk = true; }
   if (e == ESP_OK && enabled <= 1) { candidate.sleep_enabled = enabled != 0; }
+  if (p == ESP_OK && poll <= 1) { candidate.auto_poll = poll != 0; }  // missing or bad: stays on
   if (check(candidate) != nullptr)
   {
     const Config defaults;
@@ -63,6 +66,8 @@ esp_err_t write(const Config& c, SetU32 setU32, SetU8 setU8)
   if (error != ESP_OK) { return error; }
   error = setU32("p_low_mv", c.low_battery_voltage_mv);
   if (error != ESP_OK) { return error; }
-  return setU8("p_sleep", c.sleep_enabled ? 1 : 0);
+  error = setU8("p_sleep", c.sleep_enabled ? 1 : 0);
+  if (error != ESP_OK) { return error; }
+  return setU8("auto_poll", c.auto_poll ? 1 : 0);
 }
 }

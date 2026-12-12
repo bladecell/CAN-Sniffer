@@ -173,6 +173,9 @@ export class VehicleStore {
 
     getObd2Status = singleFlight(() => this.once("obd2", () => this.readObd2Status(), true, Boolean));
 
+    /** Re-reads GET /obd2 now, for when another setting changed polling (the stored auto poll). */
+    refreshObd2Status = () => this.readObd2Status();
+
     private async readObd2Status(): Promise<boolean> {
         try {
             const response = await firmwareApi.obd2();

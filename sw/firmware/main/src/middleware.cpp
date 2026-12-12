@@ -2321,6 +2321,25 @@ static settings_patch::Outcome patch_section(cJSON* fields, esp_err_t (Settings:
     return Outcome::Saved;
 }
 
+// Saved auto_poll takes effect at once. Off always applies. On respects the mode gate: in Raw mode nothing is applied (the value
+// is stored and used at the next OBD start). OBD stopped (INVALID_STATE) is the same: the stored value is applied at start.
+static bool apply_auto_poll_live(bool on)
+{
+    auto fine = [](esp_err_t e) { return e == ESP_OK || e == ESP_ERR_INVALID_STATE; };
+    if (!on)
+    {
+        return fine(OBD2::getInstance().setAutoPoll(false));
+    }
+    bool       applied = true;
+    const auto gate    = can_mode_service::run(can_mode_service::Requirement::pollOn,
+                                            [&](bool)
+                                            {
+                                                applied = fine(OBD2::getInstance().setAutoPoll(true));
+                                                return false;
+                                            });
+    return gate == can_mode_service::Run::notAllowed || (gate != can_mode_service::Run::busy && applied);
+}
+
 // `liveApplyFailed` is set when a saved system section could not be applied to the running supervisor: the values are in NVS
 // and take effect after a reboot, so the response says restart_required.
 static settings_patch::Outcome patch_one_section(const char* name, cJSON* fields, FixedText<>& reason, bool& liveApplyFailed)
@@ -2355,6 +2374,11 @@ static settings_patch::Outcome patch_one_section(const char* name, cJSON* fields
                     if (applied != ESP_OK)
                     {
                         ESP_LOGW(TAG, "Power policy saved but not applied live: %s", esp_err_to_name(applied));
+                        liveApplyFailed = true;
+                    }
+                    if (cJSON_GetObjectItemCaseSensitive(fields, "auto_poll") != nullptr && !apply_auto_poll_live(stored.power.auto_poll))
+                    {
+                        ESP_LOGW(TAG, "Auto poll saved but not applied live");
                         liveApplyFailed = true;
                     }
                 }
@@ -3004,6 +3028,11 @@ MiddlewareJsonResult m_recorder_trips_get()
              cJSON_AddNumberToObject(item, "size", trips[i].bytes) != nullptr &&
              cJSON_AddBoolToObject(item, "sidecar", trips[i].sidecar) != nullptr &&
              cJSON_AddStringToObject(item, "kind", perf ? "perf" : "trip") != nullptr;
+        if (ok && perf)
+        {
+            ok = (trips[i].hasResult ? cJSON_AddNumberToObject(item, "result_ms", trips[i].resultMs)
+                                     : cJSON_AddNullToObject(item, "result_ms")) != nullptr;
+        }
     }
     ok = ok && cJSON_AddNumberToObject(root, "count", static_cast<double>(count)) != nullptr &&
          cJSON_AddBoolToObject(root, "truncated", truncated) != nullptr;

@@ -89,6 +89,28 @@ inline bool parsePerfIndex(const char* name, uint32_t& index)
   return true;
 }
 
+// Reads "result_ms":<digits> from a perf sidecar (compact JSON written by saveAccel). false for null, a missing key, a
+// non-integer or a value over 32 bits. Never reads past `len`.
+inline bool parsePerfResult(const char* text, size_t len, uint32_t& ms)
+{
+  static constexpr char kKey[] = "\"result_ms\":";
+  constexpr size_t      kKeyLen = sizeof(kKey) - 1;
+  if (text == nullptr) { return false; }
+  for (size_t i = 0; i + kKeyLen <= len; ++i)
+  {
+    if (std::memcmp(text + i, kKey, kKeyLen) != 0) { continue; }
+    uint64_t v = 0;
+    size_t   j = i + kKeyLen;
+    const size_t start = j;
+    for (; j < len && text[j] >= '0' && text[j] <= '9' && j - start < 10; ++j) { v = v * 10 + static_cast<uint64_t>(text[j] - '0'); }
+    if (j == start || v > 0xFFFFFFFFull) { return false; }
+    if (j < len && text[j] != ',' && text[j] != '}') { return false; }  // 1.5, 12x, 99999999999
+    ms = static_cast<uint32_t>(v);
+    return true;
+  }
+  return false;
+}
+
 class AccelTimer
 {
 public:

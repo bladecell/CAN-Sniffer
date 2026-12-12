@@ -12,14 +12,13 @@
   import { fetchReleases, rowState, type ReleaseFeed, type ReleaseTarget, type TargetRelease } from "$lib/releaseCheck";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
-  import { GROUP, ROW, formatUptime, anyShown, rowShown, type RowMeta, type SettingsDoc } from "$lib/settingsModel";
+  import { GROUP, ROW, formatInternalRam, formatUptime, anyShown, rowShown, type RowMeta, type SettingsDoc } from "$lib/settingsModel";
   import SettingRow from "./SettingRow.svelte";
 
   let { q, doc }: { q: string; doc: SettingsDoc | null } = $props();
   const debug = $derived(doc?.can.debug ?? null);
   const show = (row: RowMeta) => rowShown(q, GROUP.device, row);
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const KB = 1024;
 
   // GET /system is open (no login), so the figures load without a session. Only while the device answers.
   const online = $derived(connectionStore.reachable);
@@ -192,8 +191,8 @@
       <SettingRow title={ROW.lastReset.title} inline><span class="st-val">{loaded && sys.restart_reason ? sys.restart_reason : "-"}</span></SettingRow>
     {/if}
     {#if show(ROW.freeMemory)}
-      <SettingRow title={ROW.freeMemory.title} hint="All heaps, PSRAM included." inline>
-        <span class="st-val">{loaded ? `${Math.round(sys.heap_free / KB)} KB` : "-"}</span>
+      <SettingRow title={ROW.freeMemory.title} inline>
+        <span class="st-val">{loaded ? formatInternalRam(sys.heap_internal_free, sys.heap_internal_min) : "-"}</span>
       </SettingRow>
     {/if}
     {#if debug !== null && show(ROW.debugMode)}

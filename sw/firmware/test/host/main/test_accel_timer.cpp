@@ -1,5 +1,7 @@
 // AccelTimer: pure 0-100 km/h state machine (P3-R7.1). No clock, no IDF.
 #include <cmath>
+#include <cstring>
+#include <initializer_list>
 #include <limits>
 
 #include "accel_timer.hpp"
@@ -377,6 +379,30 @@ static void test_perf_file_names(void)
   TEST_ASSERT_FALSE(parsePerfIndex(nullptr, idx));
 }
 
+static void test_perf_result_parse()
+{
+  uint32_t ms = 7;
+  const char* done = "{\"version\":1,\"kind\":\"perf\",\"status\":\"done\",\"reason\":null,\"result_ms\":9876,\"target_kmh\":100}";
+  TEST_ASSERT_TRUE(parsePerfResult(done, std::strlen(done), ms));
+  TEST_ASSERT_EQUAL_UINT32(9876, ms);
+  const char* aborted = "{\"result_ms\":null,\"target_kmh\":100}";
+  TEST_ASSERT_FALSE(parsePerfResult(aborted, std::strlen(aborted), ms));
+  const char* atEnd = "{\"result_ms\":42";  // cut off right after the digits
+  TEST_ASSERT_TRUE(parsePerfResult(atEnd, std::strlen(atEnd), ms));
+  TEST_ASSERT_EQUAL_UINT32(42, ms);
+  for (const char* bad : {"", "garbage", "{\"result_ms\":}", "{\"result_ms\":-5}", "{\"result_ms\":1.5}",
+                          "{\"result_ms\":99999999999}", "{\"result_ms\":\"12\"}", "{\"result_ms\":4294967296}",
+                          "{\"result_ms\":12", "{\"result_ms\""})
+  {
+    // the 12-at-end case above is valid; the next two are the truncated, non-numeric ones
+    const bool expect = std::strcmp(bad, "{\"result_ms\":12") == 0;
+    TEST_ASSERT_EQUAL_MESSAGE(expect, parsePerfResult(bad, std::strlen(bad), ms), bad);
+  }
+  TEST_ASSERT_FALSE(parsePerfResult(nullptr, 5, ms));
+  TEST_ASSERT_FALSE(parsePerfResult(done, 0, ms));
+  TEST_ASSERT_FALSE(parsePerfResult(done, 20, ms));  // length bounds the search: key not inside the first 20 bytes
+}
+
 extern "C" void run_accel_timer_tests(void)
 {
   RUN_TEST(test_arm_needs_a_fresh_zero_speed);
@@ -406,4 +432,5 @@ extern "C" void run_accel_timer_tests(void)
   RUN_TEST(test_elapsed_only_while_running);
   RUN_TEST(test_names);
   RUN_TEST(test_perf_file_names);
+  RUN_TEST(test_perf_result_parse);
 }

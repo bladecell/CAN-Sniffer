@@ -4,6 +4,7 @@
   import { connectionStore } from "$lib/connectionStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { recordingStore } from "$lib/recordingStore.svelte";
+  import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, rowShown, type RowMeta } from "$lib/settingsModel";
   import type { RecorderTrigger } from "$lib/types";
   import SegControl from "./SegControl.svelte";
@@ -11,7 +12,8 @@
 
   let { q }: { q: string } = $props();
   const show = (row: RowMeta) => rowShown(q, GROUP.recorder, row);
-  const canConnected = $derived(connectionStore.wsCanStatus?.state === "CAN Connected");
+  // The stored auto poll (`system.auto_poll`): null until Settings has read it.
+  const autoPoll = $derived(settingsStore.doc?.system.auto_poll ?? null);
   const rec = $derived(recordingStore.status);
   const online = $derived(connectionStore.reachable);
   // Trip controls need a loaded status and a device that answers.
@@ -20,6 +22,11 @@
     { value: "manual", label: "Manual" },
     { value: "auto", label: "Automatic" },
   ];
+
+  // Applied by the firmware at once; the runtime state on the dashboard is re-read after the save.
+  async function saveAutoPoll(on: boolean) {
+    if (await settingsStore.save("system", { auto_poll: on }, false)) void vehicleStore.refreshObd2Status();
+  }
 
   // Trip status is a device read: only while the device answers.
   $effect(() => {
@@ -31,17 +38,12 @@
   <h2>Polling</h2>
   <div class="st-list">
     {#if show(ROW.autoPoll)}
-      <SettingRow
-        title={ROW.autoPoll.title}
-        hint="Keep polling the car and resume after ignition off/on. Recording starts polling on its own."
-        inline
-        disabled={!canConnected}
-      >
+      <SettingRow title={ROW.autoPoll.title} hint="Keep polling the car and resume after ignition off/on." inline disabled={!online || autoPoll === null}>
         <Switch
-          checked={vehicleStore.obd2Status?.auto_poll ?? false}
-          disabled={!canConnected}
+          checked={autoPoll ?? false}
+          disabled={!online || autoPoll === null || settingsStore.saving}
           aria-label={ROW.autoPoll.title}
-          onchange={(on: boolean) => vehicleStore.setAutoPoll(on)}
+          onchange={saveAutoPoll}
         />
       </SettingRow>
     {/if}

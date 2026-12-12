@@ -61,10 +61,13 @@ public:
     uint32_t bytes;  // size of the CSV
     bool     sidecar;
     Kind     kind = Kind::Trip;
+    bool     hasResult = false;  // Perf only: the sidecar holds a finished run's result_ms
+    uint32_t resultMs  = 0;
   };
   // The newest trips (at most kMaxListedTrips, newest first), then the newest 0-100 runs (at most kMaxListedPerf, newest first),
   // all from /logs/trips and at most `max` entries in total. `truncated`: older ones exist. Takes the SD lease for up to 250 ms
-  // and may be called while recording. No directory yet is an empty list.
+  // and may be called while recording. No directory yet is an empty list. Perf items also carry the result read from their
+  // sidecar (small capped read; a missing or corrupt sidecar just leaves hasResult false).
   esp_err_t listTrips(TripInfo* out, size_t max, size_t& count, bool& truncated);
 
   // Automatic trips (P3-R6). The trigger task runs only while the mode is Auto or continuous polling is on, once a second:
@@ -80,10 +83,11 @@ public:
   TriggerConfig getTrigger() const;
 
   // 0-100 km/h timing (P3-R7). Independent of the trip recorder: it works whether or not a trip is recording and needs only
-  // the speed PID (0x0D) to be polled (normal polling, no override). A task exists only between armAccel() and the end of the
+  // the speed PID (0x0D) to be polled (normal polling, no override). armAccel turns auto poll on when it is off (through the mode
+  // gate) and turns it off again when the run ends, is disarmed or aborted, or the arm is refused; deinit waits for that. A task exists only between armAccel() and the end of the
   // save. Arm only at speed 0; a finished run, or one aborted after the start, is saved as /logs/trips/perf_NNNNNN.csv + .json.
   // armAccel: ESP_ERR_INVALID_STATE not initialized (or no memory at init), ESP_ERR_NOT_FINISHED already armed, running or
-  // being saved, ESP_ERR_NOT_FOUND no card mounted, ESP_ERR_INVALID_RESPONSE no fresh valid speed reading,
+  // being saved, ESP_ERR_NOT_FOUND no card mounted, ESP_ERR_INVALID_RESPONSE no fresh valid speed reading (also: polling could not be turned on, or no speed within kAccelPollWaitMs),
   // ESP_ERR_NOT_ALLOWED speed is not 0, ESP_ERR_NO_MEM task not created. Never blocks on the SD card.
   esp_err_t armAccel();
   // Idempotent. Armed: nothing is saved. Running: aborted (reason disarmed) and saved. ESP_ERR_INVALID_STATE when not initialized.
@@ -156,6 +160,7 @@ private:
   SemaphoreHandle_t           accelLock_ = nullptr; // serialises AccelTimer calls; never held across SD access
   recorder_core::CallbackGate accelGate_;           // open between init() and deinit()
   std::atomic<bool>           accelTask_{false};    // the accel task exists (armed, running or saving)
+  std::atomic<bool>           accelOwnsPoll_{false};  // armAccel turned auto poll on; the accel task turns it off at its end
   std::atomic<bool>           accelStop_{false};    // deinit asks the task to finish
   std::atomic<uint32_t>       accelRun_{0};
   std::atomic<esp_err_t>      accelError_{ESP_OK};

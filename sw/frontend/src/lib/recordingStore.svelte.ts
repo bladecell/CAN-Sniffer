@@ -1,7 +1,7 @@
 import { SD_DIRS } from "./sdPaths";
 import { alertStore } from "./alertStore.svelte";
 import { auth } from "./auth.svelte";
-import { parseJsonResponse, parseJsonResponseAllowEmpty } from "./api";
+import { ApiError, parseJsonResponse, parseJsonResponseAllowEmpty } from "./api";
 import { firmwareApi } from "./firmwareApi.svelte";
 import { singleFlight } from "./singleFlight";
 import { createStreamRefCount } from "./streamRefCount";
@@ -17,7 +17,7 @@ import {
 } from "./recorderView";
 import type { RecorderSettingsPatch, RecorderStatus, RecorderTrips } from "./types";
 import type { AccelFrame, WsFrame } from "./wsFrames";
-import { ACCEL_IDLE, mergeAccelFrame } from "./components/recorder/accelView";
+import { ACCEL_IDLE, accelErrorText, mergeAccelFrame } from "./components/recorder/accelView";
 
 const TRIPS_DIR = SD_DIRS.trips;
 const START_COOLDOWN_S = START_COOLDOWN_MS / 1000;
@@ -162,6 +162,16 @@ class RecordingStore {
   /** Arms the 0-100 timer. Throws an ApiError whose `code` is the refusal (docs/api.md). The status is re-read on failure. */
   armAccel = () => this.accelRequest(() => firmwareApi.armAccel());
   disarmAccel = () => this.accelRequest(() => firmwareApi.disarmAccel());
+
+  /** The 0-100 button: arms when `active` is false, cancels when true. A refusal or failure becomes a toast. */
+  async runAccel(active: boolean) {
+    try {
+      if (active) await this.disarmAccel();
+      else await this.armAccel();
+    } catch (e) {
+      alertStore.add(active ? "Could not cancel the timer." : accelErrorText(e instanceof ApiError ? e.code : undefined), "error");
+    }
+  }
 
   private async accelRequest(send: () => Promise<Response>) {
     if (this.accelBusy) return;

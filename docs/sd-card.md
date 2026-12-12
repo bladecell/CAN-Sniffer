@@ -123,7 +123,7 @@ Written by `Recorder` (`saveAccel`) into `/logs/trips/` next to the trips, when 
 
 **CSV.** Header `t_ms,speed`, then one row per speed sample from the first moving sample: `t_ms` is ms since that sample (the first row is 0), `speed` is km/h with two decimals. At most 512 rows are kept (more are counted in `dropped_samples`).
 
-**Sidecar.** `{"version":1,"kind":"perf","file","run","fw","status":"done"|"aborted","reason":null|"<abort reason>","result_ms":null|n,"target_kmh":100,"label":"OBD speed based","samples","dropped_samples","vin"?}`. `result_ms` is the interpolated 0-100 time and is `null` for an aborted run. The CSV is written first, so a CSV without a sidecar is a power cut between the two writes.
+**Sidecar.** `{"version":1,"kind":"perf","file","run","fw","status":"done"|"aborted","reason":null|"<abort reason>","result_ms":null|n,"target_kmh":100,"label":"OBD speed based","samples","dropped_samples","vin"?}`. `result_ms` is the interpolated 0-100 time and is `null` for an aborted run. The CSV is written first, so a CSV without a sidecar is a power cut between the two writes. `GET /recorder/trips` reads `result_ms` from this file (the first 512 bytes at most) for each listed run; no sidecar or an unparsable one reads as `null`.
 
 **Float format caveat.** The firmware links Picolibc. The CSV relies on its `snprintf` handling `%.8g` for floats. This is verified under glibc on the host only; check a real trip file on the device after a firmware or toolchain change.
 

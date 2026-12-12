@@ -299,6 +299,14 @@ static void test_newest_trips_is_bounded_and_reports_truncation(void)
   TEST_ASSERT_EQUAL_UINT32(21, t.at(kMaxListedTrips - 1));
 }
 
+static void test_poll_restore_rule(void)
+{
+  TEST_ASSERT_TRUE(shouldRestorePoll(true, true));    // we turned it on and it is still on: turn it off
+  TEST_ASSERT_FALSE(shouldRestorePoll(true, false));  // someone already turned it off
+  TEST_ASSERT_FALSE(shouldRestorePoll(false, true));  // the user's own polling stays
+  TEST_ASSERT_FALSE(shouldRestorePoll(false, false));
+}
+
 static void test_start_cooldown_window(void)
 {
   TEST_ASSERT_EQUAL_UINT32(10000, kStartCooldownMs);
@@ -340,6 +348,7 @@ extern "C" void run_recorder_core_tests(void)
   RUN_TEST(test_row_queue_create_rejects_zero_depth_and_recreates);
   RUN_TEST(test_newest_trips_keeps_highest_indices_descending);
   RUN_TEST(test_newest_trips_is_bounded_and_reports_truncation);
+  RUN_TEST(test_poll_restore_rule);
   RUN_TEST(test_start_cooldown_window);
   RUN_TEST(test_start_cooldown_survives_tick_wrap);
 }

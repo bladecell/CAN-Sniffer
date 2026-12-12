@@ -152,7 +152,7 @@ inline AccelHttp accelArmHttp(esp_err_t err)
   {
     case ESP_OK: return {200, nullptr, nullptr};
     case ESP_ERR_NOT_FINISHED: return {409, "ACCEL_ACTIVE", "A 0-100 run is already armed, running or being saved"};
-    case ESP_ERR_INVALID_RESPONSE: return {409, "NO_SPEED", "No speed reading; turn polling on and wait for the speed to update"};
+    case ESP_ERR_INVALID_RESPONSE: return {409, "NO_SPEED", "No speed reading yet; wait for the speed to update"};
     case ESP_ERR_NOT_ALLOWED: return {409, "MOVING", "Speed must be 0 to arm"};
     case ESP_ERR_NOT_FOUND: return {503, "NO_SD", "SD card not mounted"};
     case ESP_ERR_INVALID_STATE: return {503, "NOT_RUNNING", "Recorder is not running"};

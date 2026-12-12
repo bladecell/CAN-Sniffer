@@ -483,3 +483,13 @@ Decided by the user in chat. Replaces the "separate mode with a fast speed poll"
 - **Aborts:** disarm, NaN or stale (over 5 s) speed, bus lost, speed back to 0 after the start, 30 s without reaching 100. An aborted run is saved like a finished one; the sidecar has `status` (`done` or `aborted`) and the abort reason, and no result time.
 - **Storage:** with the trips, named `perf_NNNNNN.csv` (`t_ms,speed`) plus a `.json` sidecar with the result.
 - **Built (P3-R7.2, 2026-12-12):** arm and disarm are `POST /recorder/accel/arm|disarm` (gated); state is `accel` in `GET /recorder` (open) and WebSocket frame `0x07`. A bad-data abort covers a first moving sample at or above 100 km/h. 0-100 runs are listed in `GET /recorder/trips` with `kind:"perf"`, 20 newest after the trips. No `api_version` bump.
+
+## 2026-12-12: Auto poll is a persisted setting, default on (OBD-15)
+Decided by the user in chat. Supersedes "autoPoll is RAM only, false after boot or wake" (2026-10-12, B31) and "continuous polling is opt-in" for the poll switch.
+- **Setting:** `auto_poll` is stored in NVS, default on. At OBD start (boot and every wake) the supervisor applies it. Polling then follows the bus as before: connected means polling, lost or asleep means stopped, and it resumes on reconnect.
+- **Settings row applies live:** saving the setting also sets the running state at once (off stops polling and clears the queue, on starts it if the bus is connected). No reboot needed.
+- **As built:** the setting is `system.auto_poll` in `GET`/`PATCH /settings` (NVS key `auto_poll`). A saved `true` in Raw mode is stored and not applied (success answer; the next OBD start applies it). The 0-100 timer also turns polling on when it is off and restores it afterwards.
+- **Runtime toggle:** `PATCH /obd2 {auto_poll}` still changes the running state only. Raw mode and the recorder keep saving and restoring it.
+- **Why it is safe on a Golf 6:** the OBD gateway stops answering PID 01 at ignition off, so the bus health check reports the bus lost and the normal sleep rule fires. Mode 22 requests that keep one ECU alive do not hold the bus up as seen by the heartbeat. Not verified on other cars.
+- **UI:** no Auto poll switch on the Recorder page. Auto poll is set in Settings; automatic trips stay under Settings > Recorder.
+- **Later:** wake and sleep trigger settings (IMU, ignition sense, transceiver RX on HW v2) with D7.

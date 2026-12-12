@@ -67,7 +67,7 @@ export const ROW = {
   update: { title: "Update", kw: "ota firmware app upload file bin" },
   uptime: { title: "Uptime", kw: "up running time" },
   lastReset: { title: "Last reset", kw: "restart reason boot" },
-  freeMemory: { title: "Free memory", kw: "heap ram memory" },
+  freeMemory: { title: "Internal RAM", kw: "heap ram memory internal sram free" },
   debugMode: { title: "Debug mode", kw: "debug loopback simulator fake data test bench" },
   restart: { title: "Restart", kw: "reboot device reset" },
 } satisfies Record<string, RowMeta>;
@@ -174,7 +174,7 @@ export interface HwFilter {
 export interface SettingsDoc {
   wifi: { ssid: string; channel: number; mode: number; sta_ssid: string };
   can: { bitrate: number; rx_queue_size: number; tx_queue_depth: number; hwFilter: HwFilter | null; debug: boolean | null };
-  system: { pid_def_path: string; dtc_desc_path: string | null; dashboards_path: string | null; power: PowerSettings | null };
+  system: { pid_def_path: string; dtc_desc_path: string | null; dashboards_path: string | null; power: PowerSettings | null; auto_poll: boolean | null };
 }
 
 export interface PowerSettings {
@@ -207,7 +207,7 @@ export function parseSettingsDoc(raw: unknown): SettingsDoc | null {
   return {
     wifi: { ssid, channel, mode, sta_ssid },
     can: { bitrate, rx_queue_size, tx_queue_depth, hwFilter: parseHwFilter(c), debug: typeof c.debug === "boolean" ? c.debug : null },
-    system: { pid_def_path, dtc_desc_path: str(s.dtc_desc_path), dashboards_path: str(s.dashboards_path), power: parsePower(s) },
+    system: { pid_def_path, dtc_desc_path: str(s.dtc_desc_path), dashboards_path: str(s.dashboards_path), power: parsePower(s), auto_poll: typeof s.auto_poll === "boolean" ? s.auto_poll : null },
   };
 }
 
@@ -403,6 +403,13 @@ export function formatUptime(seconds: number): string {
   if (h > 0) return `${h} h ${m} min`;
   if (m > 0) return `${m} min`;
   return `${s} s`;
+}
+
+/** Internal RAM in bytes: free now and the low-water mark since boot. "-" when the free figure is unknown. */
+export function formatInternalRam(free: number, low: number): string {
+  if (!(free > 0)) return "-";
+  const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
+  return low > 0 ? `${kb(free)} free · low ${kb(low)}` : `${kb(free)} free`;
 }
 
 export interface ScanNetwork {

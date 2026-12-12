@@ -30,6 +30,7 @@ constexpr uint32_t kStackBytes      = 6144;  // opendir/readdir, cJSON, float sn
 constexpr uint32_t kDefCheckMs      = 10000;  // how often the PID definitions are re-read to spot a change
 constexpr uint32_t kStopWindowMs    = 5000;
 constexpr uint32_t kSdWaitMs        = 250;
+constexpr size_t   kSidecarReadBytes = 512;  // a perf sidecar is about 250 bytes; larger files are skipped
 constexpr uint32_t kStartWaitMs     = 3000;  // start waits this long for the first file; a slower open still counts as started
 constexpr size_t   kMaxScanEntries  = 20000;  // writer: once per boot, a hit refuses to record
 constexpr uint32_t kTriggerStackBytes = 6144;  // start()/stop() and a PidSel[32] on top of the loop
@@ -40,6 +41,7 @@ constexpr uint16_t kPidRpm          = 0x0C;
 constexpr uint16_t kPidSpeed        = 0x0D;
 constexpr uint32_t kAccelStackBytes = 6144;  // SD write, cJSON and float snprintf
 constexpr uint32_t kAccelTickMs     = 200;   // stale, bus-lost and 30 s checks; also how soon a finished run is saved
+constexpr uint32_t kAccelPollWaitMs = 3000;  // after armAccel turned polling on, wait this long for the first speed reading
 constexpr uint32_t kAccelStopWaitMs = 6000;  // deinit waits this long for a save in progress
 constexpr uint32_t kAccelSdWaitMs   = 1000;  // the accel task may wait longer for the SD lease than the 250 ms writer
 constexpr size_t   kAccelCsvBytes   = 8192;  // header + kMaxSamples rows of at most 14 bytes
@@ -479,7 +481,7 @@ esp_err_t Recorder::stopLocked()
   if (!s->finished.load()) { return ESP_ERR_TIMEOUT; }  // the writer still owns the session: retry later
 
   // Only undo what we did: if someone turned auto poll off meanwhile there is nothing to restore.
-  if (s->enabledAutoPoll && OBD2::getInstance().isAutoPoll()) { OBD2::getInstance().setAutoPoll(false); }
+  if (shouldRestorePoll(s->enabledAutoPoll, OBD2::getInstance().isAutoPoll())) { OBD2::getInstance().setAutoPoll(false); }
   session_ = nullptr;
   delete s;
   marked_ = true;
@@ -752,19 +754,38 @@ esp_err_t Recorder::armAccel()
   for (int i = 0; i < 25 && accelTask_.load(); ++i) { vTaskDelay(pdMS_TO_TICKS(20)); }  // a task just told to end may still be exiting
   if (accelTask_.load()) { return ESP_ERR_NOT_FINISHED; }  // armed, running, or still saving the last run
   if (!SDCard::getInstance().is_mounted()) { return ESP_ERR_NOT_FOUND; }
-  accel_timer::ArmResult r = accel_timer::ArmResult::Busy;
-  if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) == pdTRUE)
+  auto& obd         = OBD2::getInstance();
+  bool  enabledPoll = false;  // we turned polling on for this arm
+  if (!obd.isAutoPoll())
   {
-    r = accel_->arm(nowMs());
-    xSemaphoreGive(accelLock_);
+    runGated(gate_fn_.load(), [&] { enabledPoll = obd.setAutoPoll(true) == ESP_OK; });
+    if (!enabledPoll) { return ESP_ERR_INVALID_RESPONSE; }  // Raw mode or OBD not running: there will be no speed
+  }
+  auto undoPoll = [&]
+  {
+    if (recorder_core::shouldRestorePoll(enabledPoll, obd.isAutoPoll())) { obd.setAutoPoll(false); }
+  };
+  accel_timer::ArmResult r = accel_timer::ArmResult::Busy;
+  for (uint32_t waited = 0;; waited += 100)
+  {
+    r = accel_timer::ArmResult::Busy;
+    if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) == pdTRUE)
+    {
+      r = accel_->arm(nowMs());
+      xSemaphoreGive(accelLock_);
+    }
+    // Polling was just turned on: the first speed reading takes a moment.
+    if (r != accel_timer::ArmResult::NoSpeed || !enabledPoll || waited >= kAccelPollWaitMs) { break; }
+    vTaskDelay(pdMS_TO_TICKS(100));
   }
   switch (r)
   {
     case accel_timer::ArmResult::Ok: break;
-    case accel_timer::ArmResult::Busy: return ESP_ERR_NOT_FINISHED;
-    case accel_timer::ArmResult::NoSpeed: return ESP_ERR_INVALID_RESPONSE;
-    case accel_timer::ArmResult::Moving: return ESP_ERR_NOT_ALLOWED;
+    case accel_timer::ArmResult::Busy: undoPoll(); return ESP_ERR_NOT_FINISHED;
+    case accel_timer::ArmResult::NoSpeed: undoPoll(); return ESP_ERR_INVALID_RESPONSE;
+    case accel_timer::ArmResult::Moving: undoPoll(); return ESP_ERR_NOT_ALLOWED;
   }
+  accelOwnsPoll_.store(enabledPoll);
   accelStop_.store(false);
   accelRun_.store(0);
   accelError_.store(ESP_OK);
@@ -772,11 +793,13 @@ esp_err_t Recorder::armAccel()
   if (xTaskCreate(accelEntry, "accel", kAccelStackBytes, this, tskIDLE_PRIORITY, nullptr) != pdPASS)
   {
     accelTask_.store(false);
+    accelOwnsPoll_.store(false);
     if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) == pdTRUE)
     {
       accel_->disarm();
       xSemaphoreGive(accelLock_);
     }
+    undoPoll();
     return ESP_ERR_NO_MEM;
   }
   ESP_LOGI(TAG, "0-100 armed");
@@ -847,6 +870,11 @@ void Recorder::accelLoop()
       break;
     }
     if (st != accel_timer::State::Armed && st != accel_timer::State::Running) { break; }  // aborted before the start: nothing to save
+  }
+  // Run over (saved, aborted or disarmed): give polling back if we were the ones who turned it on.
+  if (accelOwnsPoll_.exchange(false) && recorder_core::shouldRestorePoll(true, OBD2::getInstance().isAutoPoll()))
+  {
+    OBD2::getInstance().setAutoPoll(false);
   }
   accelTask_.store(false);
 }
@@ -1001,6 +1029,12 @@ esp_err_t Recorder::listTrips(TripInfo* out, size_t max, size_t& count, bool& tr
       if (jsonOk && snprintf(path, sizeof(path), "%s/%s", kTripDir, name) < static_cast<int>(sizeof(path)))
       {
         t.sidecar = sd.get_file_stat(path, &st) == ESP_OK;
+        if (t.sidecar && kind == Kind::Perf && st.st_size > 0 && st.st_size < static_cast<off_t>(kSidecarReadBytes))
+        {
+          char   buf[kSidecarReadBytes];
+          size_t got = 0;
+          if (sd.read_file(path, buf, sizeof(buf), &got) == ESP_OK) { t.hasResult = accel_timer::parsePerfResult(buf, got, t.resultMs); }
+        }
       }
       out[count++] = t;
       ++shown;

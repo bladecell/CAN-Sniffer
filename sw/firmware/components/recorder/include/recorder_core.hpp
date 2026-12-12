@@ -32,6 +32,9 @@ enum class State : uint8_t
   Error,
 };
 
+// Auto poll is only turned off again by whoever turned it on, and only if it is still on.
+constexpr bool shouldRestorePoll(bool weEnabledIt, bool stillOn) { return weEnabledIt && stillOn; }
+
 constexpr const char* stateName(State s)
 {
   return s == State::Idle ? "idle" : s == State::Recording ? "recording" : s == State::Stopping ? "stopping" : "error";

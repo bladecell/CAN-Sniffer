@@ -39,6 +39,7 @@ static void test_power_only_system_patch_needs_no_restart(void)
   // system.sleep_enabled and the two voltage thresholds are applied live (Core::setPolicy); nothing else in the system
   // section is, and wifi and can only after a reboot.
   TEST_ASSERT_FALSE(systemKeyNeedsRestart("sleep_enabled"));
+  TEST_ASSERT_FALSE(systemKeyNeedsRestart("auto_poll"));
   TEST_ASSERT_FALSE(systemKeyNeedsRestart("stay_awake_voltage_mv"));
   TEST_ASSERT_FALSE(systemKeyNeedsRestart("low_battery_voltage_mv"));
   TEST_ASSERT_TRUE(systemKeyNeedsRestart("pid_def_path"));

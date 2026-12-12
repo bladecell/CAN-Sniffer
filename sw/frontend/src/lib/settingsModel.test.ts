@@ -19,6 +19,7 @@ import {
   checkPidPath,
   checkSsid,
   formatUptime,
+  formatInternalRam,
   groupShown,
   matches,
   parseIntField,
@@ -36,7 +37,7 @@ import {
 const doc: SettingsDoc = {
   wifi: { ssid: "CAN-Sniffer", channel: 6, mode: 2, sta_ssid: "" },
   can: { bitrate: 500000, rx_queue_size: 20, tx_queue_depth: 20, hwFilter: null, debug: null },
-  system: { pid_def_path: "/sdcard/pids/pid.json", dtc_desc_path: null, dashboards_path: null, power: null },
+  system: { pid_def_path: "/sdcard/pids/pid.json", dtc_desc_path: null, dashboards_path: null, power: null, auto_poll: true },
 };
 
 describe("search", () => {
@@ -145,10 +146,15 @@ describe("wire guards", () => {
     expect(parseSettingsDoc(raw)).toEqual({
       wifi: { ssid: "CAN-Sniffer", channel: 6, mode: 2, sta_ssid: "" },
       can: { bitrate: 500000, rx_queue_size: 20, tx_queue_depth: 20, hwFilter: null, debug: true },
-      system: { pid_def_path: "/sdcard/pid.json", dtc_desc_path: null, dashboards_path: null, power: null },
+      system: { pid_def_path: "/sdcard/pid.json", dtc_desc_path: null, dashboards_path: null, power: null, auto_poll: null },
     });
     expect(parseSettingsDoc({ ...raw, system: { ...raw.system, dtc_desc_path: "/defaults/dtcs.bin" } })?.system.dtc_desc_path).toBe("/defaults/dtcs.bin");
     expect(parseSettingsDoc({ ...raw, system: { ...raw.system, dashboards_path: "/sdcard/ui/d.json" } })?.system.dashboards_path).toBe("/sdcard/ui/d.json");
+  });
+
+  test("parseSettingsDoc reads the stored auto poll flag, null when missing or not a boolean", () => {
+    expect(parseSettingsDoc({ ...raw, system: { ...raw.system, auto_poll: false } })?.system.auto_poll).toBe(false);
+    expect(parseSettingsDoc({ ...raw, system: { ...raw.system, auto_poll: 1 } })?.system.auto_poll).toBeNull();
   });
 
   test("Storage has a Dashboards file row", () => {
@@ -209,6 +215,14 @@ describe("wire guards", () => {
     expect(formatUptime(42 * 60)).toBe("42 min");
     expect(formatUptime(17)).toBe("17 s");
     expect(formatUptime(-4)).toBe("0 s");
+  });
+
+  test("formatInternalRam", () => {
+    expect(formatInternalRam(61 * 1024, 39 * 1024)).toBe("61 KB free · low 39 KB");
+    expect(formatInternalRam(61 * 1024, 0)).toBe("61 KB free");
+    expect(formatInternalRam(0, 39 * 1024)).toBe("-");
+    expect(formatInternalRam(0, 0)).toBe("-");
+    expect(formatInternalRam(Number.NaN, 39 * 1024)).toBe("-");
   });
 });
 

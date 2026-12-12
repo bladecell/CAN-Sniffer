@@ -1,21 +1,20 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
-  import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { recordingStore } from "$lib/recordingStore.svelte";
   import { sdCardStore } from "$lib/sdCardStore.svelte";
   import { tripViewer } from "$lib/tripViewer.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
   import { formatBytes, sidecarName, tripRows, type TripRow } from "$lib/recorderView";
   import Icon from "$lib/Icon.svelte";
-  import Switch from "$lib/components/Switch.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import ViewHeader from "$lib/components/listDetail/ViewHeader.svelte";
   import StatusLine from "$lib/components/listDetail/StatusLine.svelte";
   import StateNote from "$lib/components/listDetail/StateNote.svelte";
   import MasterDetail from "$lib/components/listDetail/MasterDetail.svelte";
   import ListRow from "$lib/components/list/ListRow.svelte";
-  import AccelTimer from "$lib/components/recorder/AccelTimer.svelte";
+  import SpeedRun from "$lib/components/recorder/SpeedRun.svelte";
+  import { accelButton, runBlock } from "$lib/components/recorder/accelView";
   import type { RowCtl } from "$lib/components/listDetail/masterDetail";
 
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -24,13 +23,15 @@
   const recState = $derived(rec?.state ?? "idle");
   const recording = $derived(recState === "recording" || recState === "stopping");
   const trips = $derived(tripRows(recordingStore.trips, rec ? { state: recState, trip: rec.trip, fileBytes: rec.file_bytes } : null));
-  const canConnected = $derived(connectionStore.wsCanStatus?.state === "CAN Connected");
   // Every control here writes to or reads from the device: none while it cannot answer.
   const online = $derived(connectionStore.reachable);
   const sdMissing = $derived(recordingStore.tripsError === "no-sd");
 
   let selected = $state<string | null>(null);
   let pendingDelete = $state<TripRow | null>(null);
+  let mode = $state<"trip" | "zero">("trip");
+  const runBlocked = $derived(runBlock(online, !sdMissing));
+  const run = $derived(accelButton(recordingStore.status?.accel ?? null, online, runBlocked, recordingStore.accelBusy));
 
   const line = $derived.by((): { tone: "crit" | "warn" | "muted"; icon?: string; text: string; rest: string } => {
     if (!online) return { tone: "muted", icon: "link-slash", text: "Not connected", rest: "" };
@@ -123,32 +124,38 @@
 <section class="rv-wrap">
   <ViewHeader title="Recorder">
     {#snippet status()}
-      <StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />
+      {#if mode === "trip"}
+        <StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />
+      {:else}
+        <SpeedRun accel={recordingStore.status?.accel ?? null} blocked={runBlocked} />
+      {/if}
     {/snippet}
 
-    {#snippet meta()}
-      <div class="rv-meta">
-        <Switch
-          label="Auto poll"
-          subLabel="Keep polling the car and resume after ignition off/on"
-          checked={vehicleStore.obd2Status?.auto_poll}
-          onchange={(on: boolean) => vehicleStore.setAutoPoll(on)}
-          disabled={!online || !canConnected}
-        />
+    {#snippet info()}
+      <div class="seg" role="group" aria-label="Recorder mode">
+        <button type="button" aria-pressed={mode === "trip"} onclick={() => (mode = "trip")}>Trip</button>
+        <button type="button" aria-pressed={mode === "zero"} onclick={() => (mode = "zero")}>0-100 km/h</button>
       </div>
     {/snippet}
 
     {#snippet actions()}
-      <button type="button" class="btn pri" disabled={primaryDisabled} onclick={togglePrimary}>
-        <Icon name={recording ? "square" : "circle-solid"} size={16} />
-        {primaryLabel}
-      </button>
+      {#if mode === "trip"}
+        <button type="button" class="btn pri" disabled={primaryDisabled} onclick={togglePrimary}>
+          <Icon name={recording ? "square" : "circle-solid"} size={16} />
+          {primaryLabel}
+        </button>
+      {:else}
+        <button type="button" class="btn pri" disabled={run.disabled} aria-busy={recordingStore.accelBusy} onclick={() => recordingStore.runAccel(run.active)}>
+          <Icon name={run.active ? "square" : "gauge"} size={16} />
+          {run.label}
+        </button>
+      {/if}
     {/snippet}
   </ViewHeader>
 
-  <AccelTimer {online} />
-
-  {#if !online && trips.length === 0}
+  {#if mode === "zero"}
+    <!-- The 0-100 run has no list: its status and result are in the header. -->
+  {:else if !online && trips.length === 0}
     <StateNote title="Not connected" icon="link-slash" role="status" />
   {:else if sdMissing}
     <StateNote title={sdCardStore.unavailable ? "SD card unavailable" : "SD card not available"} icon="alert-circle" tone="warn" role="alert">

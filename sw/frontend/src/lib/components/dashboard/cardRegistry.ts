@@ -9,6 +9,7 @@ import GaugeCard from "./cards/GaugeCard.svelte";
 import OverviewCard from "./cards/OverviewCard.svelte";
 import PollingCard from "./cards/PollingCard.svelte";
 import RecorderCard from "./cards/RecorderCard.svelte";
+import SpeedRunCard from "./cards/SpeedRunCard.svelte";
 import StatusCard from "./cards/StatusCard.svelte";
 import ValueCard from "./cards/ValueCard.svelte";
 
@@ -23,4 +24,5 @@ export const cardBodies: Record<CardType, Component<{ card: Card }>> = {
   status: StatusCard,
   polling: PollingCard,
   recorder: RecorderCard,
+  speedrun: SpeedRunCard,
 };

@@ -14,6 +14,7 @@ export const TYPE_LABELS: Record<CardType, string> = {
   status: "Status",
   polling: "Polling",
   recorder: "Recorder",
+  speedrun: "0-100 km/h",
 };
 
 export const STYLE_LABELS: Record<string, string> = {
@@ -39,6 +40,7 @@ export const STYLE_LABELS: Record<string, string> = {
   chips: "Chips",
   switch: "Switch",
   button: "Button",
+  run: "Run",
 };
 
 /** The PIDs a card takes: [minimum, maximum]. Overview items share the cap with the VIN and DTC count (`extras`). */
