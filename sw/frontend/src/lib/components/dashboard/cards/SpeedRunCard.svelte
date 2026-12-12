@@ -16,7 +16,7 @@
 
 <div class="t">
   <span class="nm">0-100 km/h</span>
-  {#if card.h >= 3 || (accel && accel.state !== "idle")}<SpeedRun {accel} {blocked} />{/if}
+  <SpeedRun {accel} {blocked} />
   <button type="button" class="btn" disabled={run.disabled} aria-busy={recordingStore.accelBusy} onclick={() => recordingStore.runAccel(run.active)}>
     {run.label}
   </button>

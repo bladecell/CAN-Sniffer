@@ -92,7 +92,7 @@ const BASE: Record<CardType, { min: Size; def: Size; max: Size }> = {
   status: { min: [4, 3], def: [6, 3], max: [6, 4] },
   polling: { min: [3, 2], def: [3, 2], max: [6, 3] },
   recorder: { min: [3, 2], def: [3, 2], max: [6, 3] },
-  speedrun: { min: [3, 2], def: [3, 3], max: [6, 4] },
+  speedrun: { min: [3, 4], def: [3, 4], max: [6, 4] },
 };
 
 const GAUGE_MIN_COLS = [2, 2, 3, 4];
