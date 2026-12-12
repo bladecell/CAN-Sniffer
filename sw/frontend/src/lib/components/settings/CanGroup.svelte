@@ -1,6 +1,7 @@
 <script lang="ts">
   import SegControl from "./SegControl.svelte";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import { BITRATES, GROUP, ROW, bitrateLabel, buildCanPatch, buildHwFilterPatch, hwFilterDraft, hwFilterPreview, anyShown, rowShown, type HwFilterDraft, type RowMeta, type SettingsDoc } from "$lib/settingsModel";
@@ -31,6 +32,7 @@
   const built = $derived({ patch: { ...canBuilt.patch, ...hwBuilt.patch }, errors: { ...canBuilt.errors, ...hwBuilt.errors } });
   const count = $derived(Object.keys(built.patch).length);
   const blocked = $derived(Object.keys(built.errors).length > 0);
+  const online = $derived(connectionStore.reachable);
 
   async function apply() {
     if (blocked || count === 0) return;
@@ -122,7 +124,7 @@
 </div>
 {/if}
 
-<ApplyBar {count} busy={settingsStore.saving} {blocked} onRevert={() => {
+<ApplyBar {count} busy={settingsStore.saving} {blocked} offline={!online} onRevert={() => {
   edits = {};
   hwEdits = {};
 }} onApply={apply} />

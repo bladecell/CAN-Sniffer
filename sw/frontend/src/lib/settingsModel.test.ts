@@ -3,6 +3,7 @@ import {
   GROUP,
   ROW,
   GROUP_IDS,
+  settingsLoadDue,
   buildCanPatch,
   buildHwFilterPatch,
   buildSleepPatch,
@@ -272,5 +273,20 @@ describe("hardware filter preview", () => {
     expect(hwFilterPreview("7E8G", "7FF", false)).toBeNull();
     expect(hwFilterPreview("800", "7FF", false)).toBeNull();
     expect(hwFilterPreview("", "7FF", false)).toBeNull();
+  });
+});
+
+describe("settingsLoadDue", () => {
+  const offline = { reachable: false, canUse: true, doc: null, loading: false, loadError: null };
+  test("does not read settings while the device is unreachable", () => {
+    expect(settingsLoadDue(offline)).toBe(false);
+  });
+  test("reads once the device is reachable and a session exists", () => {
+    expect(settingsLoadDue({ ...offline, reachable: true })).toBe(true);
+  });
+  test("does not loop after a failed read, and does not read twice", () => {
+    expect(settingsLoadDue({ ...offline, reachable: true, loadError: "HTTP 500" })).toBe(false);
+    expect(settingsLoadDue({ ...offline, reachable: true, loading: true })).toBe(false);
+    expect(settingsLoadDue({ ...offline, reachable: true, doc: {} })).toBe(false);
   });
 });

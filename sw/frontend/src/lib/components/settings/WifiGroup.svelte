@@ -2,6 +2,7 @@
   import Icon from "$lib/Icon.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { wifiScanStore } from "$lib/wifiScanStore.svelte";
   import {
@@ -32,6 +33,7 @@
   const built = $derived(buildWifiPatch(doc.wifi, draft));
   const count = $derived(Object.keys(built.patch).length);
   const blocked = $derived(Object.keys(built.errors).length > 0);
+  const online = $derived(connectionStore.reachable);
 
   // Clock for the scan age. Ticks once a second while this group is open.
   let now = $state(Date.now());
@@ -119,7 +121,7 @@
     {/if}
     {#if show(ROW.networks)}
       <SettingRow title={ROW.networks.title} hint={scanHint} inline error={wifiScanStore.error ?? undefined}>
-        <button type="button" class="btn sm" onclick={() => wifiScanStore.scan()} disabled={wifiScanStore.scanning}>
+        <button type="button" class="btn sm" onclick={() => wifiScanStore.scan()} disabled={!online || wifiScanStore.scanning}>
           <Icon name="reload" size={16} />{wifiScanStore.scanning ? "Scanning" : age?.stale ? "Scan again" : "Scan"}
         </button>
         {#snippet below()}
@@ -156,7 +158,7 @@
   {/if}
 </div>
 
-<ApplyBar {count} busy={settingsStore.saving} {blocked} onRevert={() => (edits = {})} onApply={apply} />
+<ApplyBar {count} busy={settingsStore.saving} {blocked} offline={!online} onRevert={() => (edits = {})} onApply={apply} />
 
 {#if joining !== null}
   <NetworkPasswordDialog ssid={joining} onJoin={stageJoin} onCancel={() => (joining = null)} />

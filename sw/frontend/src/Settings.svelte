@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Icon from "$lib/Icon.svelte";
   import { auth } from "$lib/auth.svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
@@ -8,7 +8,7 @@
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { trackStuck } from "$lib/layers";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
-  import { GROUP, GROUP_IDS, RAIL, bitrateLabel, groupShown, type GroupId } from "$lib/settingsModel";
+  import { GROUP, GROUP_IDS, RAIL, bitrateLabel, groupShown, settingsLoadDue, type GroupId } from "$lib/settingsModel";
   import AppearanceGroup from "$lib/components/settings/AppearanceGroup.svelte";
   import WifiGroup from "$lib/components/settings/WifiGroup.svelte";
   import ModemGroup from "$lib/components/settings/ModemGroup.svelte";
@@ -36,7 +36,6 @@
   /** Wide: the picked group, or the first match when the picked one is filtered out. */
   const activeId = $derived<GroupId | undefined>(visible.includes(picked) ? picked : visible[0]);
 
-  onMount(() => void auth.refresh());
 
   $effect(() => {
     const mq = matchMedia("(min-width: 860px)");
@@ -46,15 +45,23 @@
     return () => mq.removeEventListener("change", update);
   });
 
-  // Settings are gated: read them once a session exists. A failed read waits for "Try again", not a loop.
+  // Every read here is a device call: none while the device cannot answer. Offline, a failed read is not shown and is retried on reconnect.
   $effect(() => {
-    if (canUse && doc === null && !settingsStore.loading && settingsStore.loadError === null) void settingsStore.load();
+    if (!connectionStore.reachable) {
+      settingsStore.loadError = null;
+      return;
+    }
+    untrack(() => void auth.refresh());
+  });
+  $effect(() => {
+    if (settingsLoadDue({ reachable: connectionStore.reachable, canUse, doc, loading: settingsStore.loading, loadError: settingsStore.loadError })) void settingsStore.load();
   });
 
   const accentLabel = $derived(ACCENTS.find((a) => a.id === appearance.accent)?.label ?? "Orange");
 
   function reading(): string {
-    return canUse ? "Reading settings" : "Log in to change";
+    if (!canUse) return "Log in to change";
+    return connectionStore.reachable ? "Reading settings" : "Not connected";
   }
 
   function summary(id: GroupId): string {
@@ -133,7 +140,7 @@
   {:else if !canUse}
     <div class="st-none">
       <p>Log in to read and change these settings.</p>
-      <button type="button" class="btn pri" onclick={() => auth.ensureLogin()}>Log in</button>
+      <button type="button" class="btn pri" onclick={() => auth.ensureLogin()} disabled={!connectionStore.reachable}>Log in</button>
     </div>
   {:else if doc === null}
     {#if settingsStore.loadError}

@@ -6,9 +6,10 @@
     options: readonly { value: T; label: string }[];
     value: T;
     onChange: (value: T) => void;
+    disabled?: boolean;
   }
 
-  let { label, options, value, onChange }: Props = $props();
+  let { label, options, value, onChange, disabled = false }: Props = $props();
 
   // Radio group keys: arrows move and select, as in the WAI-ARIA radio pattern.
   function onKey(e: KeyboardEvent) {
@@ -33,7 +34,8 @@
       aria-checked={value === o.value}
       tabindex={value === o.value ? 0 : -1}
       onclick={() => onChange(o.value)}
-      onkeydown={onKey}>{o.label}</button
+      onkeydown={onKey}
+      {disabled}>{o.label}</button
     >
   {/each}
 </div>

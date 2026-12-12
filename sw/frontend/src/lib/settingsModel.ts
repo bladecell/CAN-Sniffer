@@ -116,6 +116,11 @@ export function anyShown(query: string, group: GroupMeta, rows: readonly RowMeta
   return rows.some((row) => rowShown(query, group, row));
 }
 
+/** Settings is read once per live connection. A failed read waits for a new connection or "Try again", never a loop. */
+export function settingsLoadDue(s: { reachable: boolean; canUse: boolean; doc: unknown; loading: boolean; loadError: string | null }): boolean {
+  return s.reachable && s.canUse && s.doc === null && !s.loading && s.loadError === null;
+}
+
 export function groupShown(query: string, group: GroupMeta): boolean {
   return matches(query, `${group.title} ${group.kw}`) || group.rows.some((row) => matches(query, `${row.title} ${row.kw}`));
 }
