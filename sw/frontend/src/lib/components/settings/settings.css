@@ -260,6 +260,12 @@
 .st-row.dis {
   opacity: 0.55;
 }
+.st-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
 .st-text {
   display: grid;
   min-width: 0;
