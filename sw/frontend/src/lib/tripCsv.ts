@@ -102,6 +102,40 @@ export function parseTripCsv(text: string, limits: TripLimits = {}): TripParse {
   return { ok: true, series, startMs, endMs, rows, skipped, truncated };
 }
 
+const PERF_HEADER = "t_ms,speed";
+/** Speed PID the 0-100 run samples come from. */
+export const PERF_PID = 0x0d;
+
+/** Reads a 0-100 run CSV (`t_ms,speed`, docs/sd-card.md) as one speed series. Same hostile-input rules as a trip. */
+export function parsePerfCsv(text: string, limits: TripLimits = {}): TripParse {
+  const maxRows = limits.maxRows ?? TRIP_MAX_ROWS;
+  if (text.length === 0) return { ok: false, error: "empty" };
+  const lines = text.charCodeAt(0) === 0xfeff ? text.slice(1).split("\n") : text.split("\n");
+  if (lines[0].trim() !== PERF_HEADER) return { ok: false, error: "bad-header" };
+  const series: TripSeries = { pid: PERF_PID, t: [], v: [] };
+  let skipped = 0;
+  let truncated = false;
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line === "") continue;
+    if (series.t.length >= maxRows) {
+      truncated = true;
+      break;
+    }
+    const f = line.length > MAX_LINE ? [] : line.split(",");
+    const t = f.length === 2 && UINT.test(f[0]) ? Number(f[0]) : -1;
+    const last = series.t.length - 1;
+    if (t < 0 || t > MAX_T || !NUMBER.test(f[1] ?? "") || (last >= 0 && t < series.t[last])) {
+      skipped++;
+      continue;
+    }
+    series.t.push(t);
+    series.v.push(Number(f[1]));
+  }
+  if (series.t.length === 0) return { ok: false, error: "no-data" };
+  return { ok: true, series: [series], startMs: series.t[0], endMs: series.t[series.t.length - 1], rows: series.t.length, skipped, truncated };
+}
+
 /** Reads a response body as text, refusing more than maxBytes (the header is not trusted: the stream is counted). */
 export async function readTextLimited(response: Response, maxBytes = TRIP_MAX_BYTES): Promise<string> {
   const tooLarge = () => new Error("Trip file too large");

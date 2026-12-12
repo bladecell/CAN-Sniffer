@@ -131,15 +131,12 @@
       {#if mode === "trip" && line}<StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />{/if}
     {/snippet}
 
-    {#snippet info()}
+    {#snippet actions()}
       <div class="seg" role="group" aria-label="Recorder mode">
         <button type="button" aria-pressed={mode === "trip"} onclick={() => (mode = "trip")}>Trip</button>
         <button type="button" aria-pressed={mode === "zero"} onclick={() => (mode = "zero")}>0-100 km/h</button>
       </div>
       {#if !online}<StatusLine tone="muted" icon="link-slash" text="Not connected" />{/if}
-    {/snippet}
-
-    {#snippet actions()}
       {#if mode === "trip"}
         <button type="button" class="btn pri" disabled={primaryDisabled} onclick={togglePrimary}>
           <Icon name={recording ? "square" : "circle-solid"} size={16} />
@@ -175,6 +172,10 @@
             <dd class="rv-num">{formatBytes(t.size)}</dd>
           </dl>
           <div class="rv-acts">
+            <a class="btn pri" href="#telemetry" onclick={() => tripViewer.request(t.name)}>
+              <Icon name="chart" size={16} />
+              Open in Telemetry
+            </a>
             <button type="button" class="btn" onclick={() => download(t)} disabled={!online}>
               <Icon name="save" size={16} />
               Download

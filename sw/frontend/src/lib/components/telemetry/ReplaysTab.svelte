@@ -6,6 +6,7 @@
   import { recordingStore } from "$lib/recordingStore.svelte";
   import { tripViewer } from "$lib/tripViewer.svelte";
   import { formatBytes, replayRows } from "$lib/recorderView";
+  import { formatSeconds } from "$lib/components/recorder/accelView";
   import SidebarHint from "./SidebarHint.svelte";
   import SidebarPanel from "./SidebarPanel.svelte";
   import { SIDEBAR_HINTS } from "./sidebarHints";
@@ -18,14 +19,20 @@
   let { onPick, phone = false }: Props = $props();
 
   const rec = $derived(recordingStore.status);
-  const rows = $derived(replayRows(recordingStore.trips, rec ? { state: rec.state, trip: rec.trip, fileBytes: rec.file_bytes } : null));
+  let kind = $state<"trip" | "perf">("trip");
+  const rows = $derived(
+    kind === "perf"
+      ? recordingStore.runs.map((r) => ({ key: r.name, name: r.name, size: r.size, sidecar: r.sidecar, resultMs: r.result_ms }))
+      : replayRows(recordingStore.trips, rec ? { state: rec.state, trip: rec.trip, fileBytes: rec.file_bytes } : null).map((r) => ({ ...r, resultMs: null })),
+  );
+  const noun = $derived(kind === "perf" ? "run" : "recording");
   const open = $derived(tripViewer.trip?.name ?? null);
   const counts = $derived(
     recordingStore.tripsError === "no-sd"
       ? "No SD card"
       : rows.length === 0
-        ? "No recordings"
-        : `${rows.length} ${rows.length === 1 ? "recording" : "recordings"}${recordingStore.tripsTruncated ? ", newest 100" : ""}`,
+        ? `No ${noun}s`
+        : `${rows.length} ${noun}${rows.length === 1 ? "" : "s"}${kind === "trip" && recordingStore.tripsTruncated ? ", newest 100" : ""}`,
   );
 
   // Trip reads only while the device answers, and again on reconnect.
@@ -45,6 +52,10 @@
     <SidebarHint text={SIDEBAR_HINTS.replays} />
     <h2>Replays</h2>
     <p class="sb-counts num">{counts}</p>
+    <div class="seg eq" role="group" aria-label="Replay kind">
+      <button type="button" aria-pressed={kind === "trip"} onclick={() => (kind = "trip")}>Trips</button>
+      <button type="button" aria-pressed={kind === "perf"} onclick={() => (kind = "perf")}>0-100 runs</button>
+    </div>
   {/snippet}
 
   {#if !online && rows.length === 0}
@@ -59,12 +70,12 @@
   {:else if rows.length === 0 && recordingStore.tripsLoading}
     <div class="sb-empty" role="status"><b>Loading trips</b></div>
   {:else if rows.length === 0}
-    <div class="sb-empty"><b>No recordings yet</b>Record a trip on the Recorder page. It shows up here once it is stopped.</div>
+    <div class="sb-empty"><b>No {noun}s yet</b>{kind === "perf" ? "Run a 0-100 km/h timing on the Recorder page." : "Record a trip on the Recorder page. It shows up here once it is stopped."}</div>
   {:else}
-    <ListGroup title="Recorded trips" bare>
+    <ListGroup title={kind === "perf" ? "0-100 runs" : "Recorded trips"} bare>
       {#each rows as t (t.key)}
         <ListRow mono title={t.name} sub={t.sidecar ? "Summary saved" : "No summary file"} selected={open === t.name} disabled={tripViewer.loading} dim={tripViewer.loading} onpress={() => onPick(t.name)}>
-          {#snippet value()}<span class="sb-val num">{formatBytes(t.size)}</span>{/snippet}
+          {#snippet value()}<span class="sb-val num">{t.resultMs !== null ? formatSeconds(t.resultMs) : formatBytes(t.size)}</span>{/snippet}
         </ListRow>
       {/each}
     </ListGroup>

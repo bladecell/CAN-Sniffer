@@ -1,10 +1,10 @@
 import { SD_DIRS } from "./sdPaths";
 import { firmwareApi } from "./firmwareApi.svelte";
-import { isTripCsvName, sidecarName } from "./recorderView";
+import { isRunCsvName, isTripCsvName, sidecarName } from "./recorderView";
 import { createChartBuffer, type ChartBuffer } from "./chartBuffer";
 import type { SeriesSource } from "./telemetryChart/feed.svelte";
 import { tripBuffers } from "./telemetryChart/tripBuffers";
-import { parseTripCsv, readTextLimited } from "./tripCsv";
+import { parsePerfCsv, parseTripCsv, readTextLimited } from "./tripCsv";
 import { parseSidecarPids, SIDECAR_MAX_BYTES, type SidecarPid } from "./tripPids";
 
 const TRIPS_DIR = SD_DIRS.trips;
@@ -25,7 +25,7 @@ export interface LoadedTrip {
 
 const PARSE_ERRORS = {
   empty: "The trip file is empty.",
-  "bad-header": "This is not a recorder trip file (header is not t_ms,pid,value,valid).",
+  "bad-header": "This is not a recorder file (header is not t_ms,pid,value,valid or t_ms,speed).",
   "no-data": "The trip file has no readable rows.",
 } as const;
 
@@ -68,10 +68,12 @@ class TripViewer {
     this.loading = true;
     this.error = null;
     try {
-      if (!isTripCsvName(name)) throw new Error("Not a trip file");
+      const perf = isRunCsvName(name);
+      if (!perf && !isTripCsvName(name)) throw new Error("Not a trip file");
       const response = await firmwareApi.downloadSdFile(`${TRIPS_DIR}/${name}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const parsed = parseTripCsv(await readTextLimited(response));
+      const text = await readTextLimited(response);
+      const parsed = perf ? parsePerfCsv(text) : parseTripCsv(text);
       if (token !== this.#token) return;
       if (!parsed.ok) throw new Error(PARSE_ERRORS[parsed.error]);
       const sidecar = await loadSidecar(name);

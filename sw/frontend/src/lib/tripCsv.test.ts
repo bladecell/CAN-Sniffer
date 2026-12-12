@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseTripCsv, readTextLimited, TRIP_MAX_BYTES } from "./tripCsv";
+import { parsePerfCsv, parseTripCsv, readTextLimited, TRIP_MAX_BYTES } from "./tripCsv";
 
 const H = "t_ms,pid,value,valid\n";
 
@@ -91,5 +91,24 @@ describe("readTextLimited", () => {
 
   test("the default limit holds a full 8 MiB trip file", () => {
     expect(TRIP_MAX_BYTES).toBeGreaterThan(8 * 1024 * 1024);
+  });
+});
+
+describe("parsePerfCsv", () => {
+  test("reads a run as one speed series on PID 0x0D", () => {
+    const r = parsePerfCsv("t_ms,speed\n0,1.50\n200,12.00\n400,25.25\n");
+    expect(r).toMatchObject({ ok: true, rows: 3, skipped: 0, startMs: 0, endMs: 400 });
+    if (r.ok) expect(r.series).toEqual([{ pid: 13, t: [0, 200, 400], v: [1.5, 12, 25.25] }]);
+  });
+  test("refuses a trip header, an empty file and a file without rows", () => {
+    expect(parsePerfCsv("t_ms,pid,value,valid\n1,2,3,1\n")).toEqual({ ok: false, error: "bad-header" });
+    expect(parsePerfCsv("")).toEqual({ ok: false, error: "empty" });
+    expect(parsePerfCsv("t_ms,speed\n")).toEqual({ ok: false, error: "no-data" });
+  });
+  test("skips bad, backwards and over-long rows and caps the row count", () => {
+    const r = parsePerfCsv(`t_ms,speed\n0,1\nx,2\n5,abc\n300,4\n100,5\n${"9".repeat(200)},1\n400,6\n`, { maxRows: 3 });
+    expect(r).toMatchObject({ ok: true, rows: 3, truncated: false });
+    const small = parsePerfCsv("t_ms,speed\n0,1\n1,2\n2,3\n", { maxRows: 2 });
+    expect(small).toMatchObject({ ok: true, rows: 2, truncated: true });
   });
 });
