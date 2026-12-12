@@ -281,8 +281,9 @@
 
 <style>
   /* Same width in both modes, so the label change does not move the switch. */
-  .rv-actions > .rv-primary {
+  .rv-primary.btn {
     flex: 0 0 11.5rem;
+    width: 11.5rem;
   }
   .rv-run {
     padding: var(--pad-card);
