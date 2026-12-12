@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Icon from "$lib/Icon.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
@@ -39,6 +39,7 @@
   let holding = $state(false);
   // The last answer is stale once the device says it is going to sleep (WS notice).
   const asleep = $derived(connectionStore.sleeping);
+  const online = $derived(connectionStore.reachable);
   async function refresh() {
     try {
       live = await parseJsonResponse<SystemStatus>(await firmwareApi.system());
@@ -47,8 +48,13 @@
       live = null;
     }
   }
-  onMount(() => {
-    void refresh();
+  // Polls only while the device answers. Offline the last answer is dropped, so the status reads "No answer".
+  $effect(() => {
+    if (!online) {
+      live = null;
+      return;
+    }
+    untrack(() => void refresh());
     const timer = setInterval(() => !document.hidden && void refresh(), 2000);
     return () => clearInterval(timer);
   });
@@ -143,7 +149,7 @@
     {/if}
     {#if show(ROW.sleepNow)}
       <SettingRow inline title={ROW.sleepNow.title} hint="One sleep cycle, not power off. Wi-Fi drops; the device wakes every 10 s (60 s on a low battery) and comes back only when the CAN bus is live.">
-        <button type="button" class="btn" onclick={() => (confirmSleep = true)} disabled={sleeping}>
+        <button type="button" class="btn" onclick={() => (confirmSleep = true)} disabled={!online || sleeping}>
           <Icon name="zzz" size={16} />Sleep now
         </button>
       </SettingRow>
@@ -161,4 +167,4 @@
   onCancel={() => (confirmSleep = false)}
 />
 
-<ApplyBar {count} busy={settingsStore.saving} {blocked} onRevert={() => (edits = {})} onApply={apply} />
+<ApplyBar {count} busy={settingsStore.saving} {blocked} offline={!online} onRevert={() => (edits = {})} onApply={apply} />

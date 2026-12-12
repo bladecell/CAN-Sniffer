@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Icon from "$lib/Icon.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { parseJsonResponse } from "$lib/api";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
   import { otaUpdate } from "$lib/otaUpdate.svelte";
@@ -20,8 +21,17 @@
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const KB = 1024;
 
-  // GET /system is open (no login), so the figures load without a session.
-  onMount(() => void vehicleStore.requestSystem());
+  // GET /system is open (no login), so the figures load without a session. Only while the device answers.
+  const online = $derived(connectionStore.reachable);
+  $effect(() => {
+    if (online) untrack(() => void vehicleStore.requestSystem());
+    else {
+      // Dialogs that would send a file or restart the device close with the link.
+      confirmRestart = false;
+      pending = null;
+      installPending = null;
+    }
+  });
   const sys = $derived(vehicleStore.system);
   const loaded = $derived(sys.api_version > 0);
 
@@ -121,7 +131,7 @@
 
 {#snippet uploadRow(target: OtaTarget, title: string)}
   <SettingRow inline boxed {title} error={otaTarget === target ? otaError : undefined} below={otaTarget === target && otaLine ? progress : undefined}>
-    <button type="button" class="btn" onclick={() => { pickTarget = target; fileInput?.click(); }} disabled={otaBusy}>
+    <button type="button" class="btn" onclick={() => { pickTarget = target; fileInput?.click(); }} disabled={otaBusy || !online}>
       <Icon name="upload" size={16} />Choose file
     </button>
   </SettingRow>
@@ -137,7 +147,7 @@
   {/snippet}
   <SettingRow inline boxed {title} {hint} {badge} error={errorRow === target ? releaseError : undefined}>
     {#if state === "update" && rel}
-      <button type="button" class="btn pri" onclick={() => (installPending = rel)} disabled={otaBusy}>Update</button>
+      <button type="button" class="btn pri" onclick={() => (installPending = rel)} disabled={otaBusy || !online}>Update</button>
     {:else}
       <button type="button" class="btn" onclick={() => checkRelease(target)} disabled={checking !== null || otaBusy}>
         <Icon name="reload" size={16} />{checking === target ? "Checking" : "Check for updates"}
@@ -151,7 +161,7 @@
   <h2>Firmware</h2>
   <div class="st-list">
     {#if show(ROW.firmware)}
-      {@render versionRow("firmware", ROW.firmware.title, loaded ? `${sys.app_version || "Unknown"} · API ${sys.api_version}` : "Reading the device")}
+      {@render versionRow("firmware", ROW.firmware.title, loaded ? `${sys.app_version || "Unknown"} · API ${sys.api_version}` : online ? "Reading the device" : "Not connected")}
     {/if}
     {#if show(ROW.webUi)}
       {@render versionRow("web", ROW.webUi.title, __WEB_VERSION__ || "Unknown")}
@@ -188,12 +198,12 @@
     {/if}
     {#if debug !== null && show(ROW.debugMode)}
       <SettingRow inline title={ROW.debugMode.title} hint="Loopback and a simulated bus instead of the car: fake data, and the device never sleeps. Takes effect after a restart.">
-        <Checkbox aria-label={ROW.debugMode.title} checked={debug} disabled={settingsStore.saving} onchange={(v) => settingsStore.save("can", { debug: v })} />
+        <Checkbox aria-label={ROW.debugMode.title} checked={debug} disabled={settingsStore.saving || !online} onchange={(v) => settingsStore.save("can", { debug: v })} />
       </SettingRow>
     {/if}
     {#if show(ROW.restart)}
       <SettingRow inline title={ROW.restart.title} hint="Keeps all settings. The page reconnects when the device is back." boxed>
-        <button type="button" class="btn" onclick={() => (confirmRestart = true)} disabled={restarting || otaBusy}>
+        <button type="button" class="btn" onclick={() => (confirmRestart = true)} disabled={!online || restarting || otaBusy}>
           <Icon name="reload" size={16} />Restart device
         </button>
       </SettingRow>

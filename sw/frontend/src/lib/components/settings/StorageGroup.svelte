@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Icon from "$lib/Icon.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
+  import { connectionStore } from "$lib/connectionStore.svelte";
   import { parseJsonResponse } from "$lib/api";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
   import { SD_UNAVAILABLE_TEXT, sdCardStore } from "$lib/sdCardStore.svelte";
@@ -17,9 +18,10 @@
   let { q, doc, canUse }: { q: string; doc: SettingsDoc | null; canUse: boolean } = $props();
   const show = (row: RowMeta) => rowShown(q, GROUP.storage, row);
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const online = $derived(connectionStore.reachable);
 
   // GET /sd_card/info is open. 503 means the card is busy (the recorder or a format holds it): retry, not an error.
-  type CardState = { kind: "loading" } | { kind: "busy" } | { kind: "error"; message: string } | { kind: "ok"; info: SdInfoWire };
+  type CardState = { kind: "idle" } | { kind: "loading" } | { kind: "busy" } | { kind: "error"; message: string } | { kind: "ok"; info: SdInfoWire };
   let card = $state<CardState>({ kind: "loading" });
 
   async function loadCard() {
@@ -36,18 +38,31 @@
       card = { kind: "error", message: errorText(e) };
     }
   }
-  onMount(() => void loadCard());
+  // Read only while the device answers. Offline the card shows its idle state, not an error.
+  $effect(() => {
+    if (online) untrack(() => void loadCard());
+    else card = { kind: "idle" };
+  });
   // The live frame says when the card was inserted, removed or given up: re-read the usage then.
   let lastMounted: boolean | undefined;
   $effect(() => {
     const mounted = sdCardStore.frame?.mounted;
-    if (mounted !== undefined && lastMounted !== undefined && mounted !== lastMounted) void loadCard();
+    if (mounted !== undefined && lastMounted !== undefined && mounted !== lastMounted && online) void loadCard();
     lastMounted = mounted;
+  });
+  // A sheet or dialog that would call the device closes when the link goes.
+  $effect(() => {
+    if (!online) {
+      browsing = false;
+      confirmFormat = false;
+    }
   });
 
   const view = $derived(card.kind === "ok" ? sdView(card.info) : null);
   const cardHint = $derived.by(() => {
     switch (card.kind) {
+      case "idle":
+        return "Not connected";
       case "loading":
         return "Reading the card";
       case "busy":
@@ -75,7 +90,7 @@
     }
   }
   $effect(() => {
-    if (canUse && dtcPath !== null) void loadDtcDb();
+    if (online && canUse && dtcPath !== null) void loadDtcDb();
   });
   const dtcText = $derived(
     dtcPath === null
@@ -143,7 +158,7 @@
             <i style="width: {view.percent}%"></i>
           </div>
         {:else if card.kind === "busy" || card.kind === "error"}
-          <button type="button" class="btn sm" onclick={loadCard}><Icon name="reload" size={16} />Check again</button>
+          <button type="button" class="btn sm" onclick={loadCard} disabled={!online}><Icon name="reload" size={16} />Check again</button>
         {/if}
       </SettingRow>
     {/if}
@@ -158,25 +173,25 @@
     {#if show(ROW.dtcFile)}
       <SettingRow title={ROW.dtcFile.title} hint={dtcText} help={dtcHelp}>
         {#if dtcDb?.problem}<span class="chip c-warn"><Icon name="triangle-exclamation" size={14} />{dtcDb.problem.label}</span>{/if}
-        <button type="button" class="btn sm" onclick={() => settingsStore.save("system", { dtc_desc_path: DTC_BUILTIN })} disabled={dtcPath === null || dtcPath === DTC_BUILTIN || settingsStore.saving}>Use built-in</button>
+        <button type="button" class="btn sm" onclick={() => settingsStore.save("system", { dtc_desc_path: DTC_BUILTIN })} disabled={!online || dtcPath === null || dtcPath === DTC_BUILTIN || settingsStore.saving}>Use built-in</button>
       </SettingRow>
     {/if}
     {#if show(ROW.dashboardsFile)}
       <SettingRow title={ROW.dashboardsFile.title} hint={dashText} help="Stores your dashboards and their cards. The copy on the device is used unless a .json on the card is chosen in Browse files below.">
         {#if dashPath === DASHBOARDS_DEVICE}
-          <button type="button" class="btn sm" onclick={saveDashboardsToCard} disabled={view?.kind !== "ok" || sdCardStore.unavailable || savingToCard || settingsStore.saving}>Save to SD card</button>
+          <button type="button" class="btn sm" onclick={saveDashboardsToCard} disabled={!online || view?.kind !== "ok" || sdCardStore.unavailable || savingToCard || settingsStore.saving}>Save to SD card</button>
         {/if}
-        <button type="button" class="btn sm" onclick={useDeviceDashboards} disabled={dashPath === null || dashPath === DASHBOARDS_DEVICE || settingsStore.saving}>Use device</button>
+        <button type="button" class="btn sm" onclick={useDeviceDashboards} disabled={!online || dashPath === null || dashPath === DASHBOARDS_DEVICE || settingsStore.saving}>Use device</button>
       </SettingRow>
     {/if}
     {#if show(ROW.sdBrowse) && view?.kind === "ok"}
       <SettingRow title={ROW.sdBrowse.title}>
-        <button type="button" class="btn" onclick={() => (browsing = true)}><Icon name="folder-open" size={16} />Browse…</button>
+        <button type="button" class="btn" onclick={() => (browsing = true)} disabled={!online}><Icon name="folder-open" size={16} />Browse…</button>
       </SettingRow>
     {/if}
     {#if show(ROW.sdFormat)}
       <SettingRow title={ROW.sdFormat.title} hint="Erases every file on the card. Trips and PID files are lost.">
-        <button type="button" class="btn danger" onclick={() => (confirmFormat = true)} disabled={formatting}>
+        <button type="button" class="btn danger" onclick={() => (confirmFormat = true)} disabled={!online || formatting}>
           <Icon name="trash" size={16} />Format…
         </button>
       </SettingRow>

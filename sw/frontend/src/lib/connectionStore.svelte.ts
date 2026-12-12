@@ -24,6 +24,10 @@ export class ConnectionStore {
     connected = $state(false);
     /** The device said it is going to sleep (0x05). Stays set through the drop until the socket opens again. */
     sleeping = $state(false);
+    /** The device can answer requests. Sleeping and disconnected both mean it cannot, so Settings gates device calls on this. */
+    get reachable() {
+      return this.connected && !this.sleeping;
+    }
     pids = livePids;
     listeners = new Set<MessageListener>();
     isStreaming = $state(false);

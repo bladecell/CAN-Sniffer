@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
@@ -13,12 +13,18 @@
   const show = (row: RowMeta) => rowShown(q, GROUP.recorder, row);
   const canConnected = $derived(connectionStore.wsCanStatus?.state === "CAN Connected");
   const rec = $derived(recordingStore.status);
+  const online = $derived(connectionStore.reachable);
+  // Trip controls need a loaded status and a device that answers.
+  const tripsOff = $derived(!rec || !online);
   const TRIGGERS: readonly { value: RecorderTrigger; label: string }[] = [
     { value: "manual", label: "Manual" },
     { value: "auto", label: "Automatic" },
   ];
 
-  onMount(() => void recordingStore.refreshIfStale());
+  // Trip status is a device read: only while the device answers.
+  $effect(() => {
+    if (online) untrack(() => void recordingStore.refreshIfStale());
+  });
 </script>
 
 <div class="st-sec">
@@ -50,13 +56,14 @@
         <SettingRow
           title={ROW.recTrigger.title}
           hint="Automatic starts a trip when the engine runs or the car moves, and stops it 60 s after both stop. Manual trips are never stopped automatically."
-          disabled={!rec}
+          disabled={tripsOff}
         >
           <SegControl
             label={ROW.recTrigger.title}
             options={TRIGGERS}
             value={rec?.trigger ?? "manual"}
             onChange={(v) => void recordingStore.saveSettings({ trigger: v })}
+            disabled={tripsOff}
           />
         </SettingRow>
       {/if}
@@ -65,11 +72,11 @@
           title={ROW.recContinuous.title}
           hint="Keep polling while the bus is connected, so Automatic sees RPM and speed. Costs battery while parked."
           inline
-          disabled={!rec}
+          disabled={tripsOff}
         >
           <Switch
             checked={rec?.continuous_polling ?? false}
-            disabled={!rec}
+            disabled={tripsOff}
             aria-label={ROW.recContinuous.title}
             onchange={(on: boolean) => void recordingStore.saveSettings({ continuous_polling: on })}
           />
