@@ -22,7 +22,7 @@
       <Icon name={run.active ? "square" : accel?.state === "idle" || !accel ? "play" : "reload"} size={20} />
     </button>
   </div>
-  <SpeedRun {accel} {blocked} />
+  <div class="body"><SpeedRun {accel} {blocked} /></div>
 </div>
 
 <style>
@@ -34,6 +34,12 @@
     min-width: 0;
     padding: 8px 12px 10px;
     color: var(--text);
+  }
+  .body {
+    display: grid;
+    flex: 1;
+    align-content: center;
+    min-width: 0;
   }
   .hd {
     display: flex;

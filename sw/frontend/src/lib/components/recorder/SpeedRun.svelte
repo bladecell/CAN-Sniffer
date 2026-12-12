@@ -65,6 +65,9 @@
     gap: 8px;
     min-width: 0;
     container-type: inline-size;
+    width: 100%;
+    max-width: 32rem;
+    margin-inline: auto;
   }
   .sr-status {
     display: flex;
