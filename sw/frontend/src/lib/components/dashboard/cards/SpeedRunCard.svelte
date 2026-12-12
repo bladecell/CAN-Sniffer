@@ -32,7 +32,7 @@
     gap: 6px;
     height: 100%;
     min-width: 0;
-    padding: 8px 12px 10px;
+    padding: 8px 12px 16px;
     color: var(--text);
   }
   .body {
