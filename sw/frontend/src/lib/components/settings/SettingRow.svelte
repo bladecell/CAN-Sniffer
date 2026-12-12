@@ -9,7 +9,7 @@
     help?: string;
     /** Small pill next to the title, e.g. "HW v2". */
     tag?: string;
-    /** Status pill next to the title, e.g. Up to date. */
+    /** Status pill beside the title and subtitle, centered on both, e.g. Up to date. */
     badge?: Snippet;
     disabled?: boolean;
     /** Control goes under the text (text fields, segmented controls). */
@@ -42,10 +42,13 @@
 </script>
 
 <div class="st-row" class:stack class:dis={disabled} class:inl={inline} class:boxed aria-disabled={disabled || undefined}>
-  <div class="st-text">
-    <span class="st-lab">{title}{#if tag}<span class="tag">{tag}</span>{/if}{#if badge}{@render badge()}{/if}{#if help}<SidebarHint inline text={help} label="About {title}" />{:else if hint && over}<SidebarHint inline text={hint} label="About {title}" />{/if}</span>
-    {#if hint}<span class="st-hint" class:over bind:this={hintEl}>{hint}</span>{/if}
-    {#if error}<span class="st-bad" role="alert">{error}</span>{/if}
+  <div class="st-head">
+    <div class="st-text">
+      <span class="st-lab">{title}{#if tag}<span class="tag">{tag}</span>{/if}{#if help}<SidebarHint inline text={help} label="About {title}" />{:else if hint && over}<SidebarHint inline text={hint} label="About {title}" />{/if}</span>
+      {#if hint}<span class="st-hint" class:over bind:this={hintEl}>{hint}</span>{/if}
+      {#if error}<span class="st-bad" role="alert">{error}</span>{/if}
+    </div>
+    {#if badge}{@render badge()}{/if}
   </div>
   {#if children}<div class="st-ctl">{@render children()}</div>{/if}
   {#if below}<div class="st-below">{@render below()}</div>{/if}
