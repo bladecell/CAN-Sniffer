@@ -138,12 +138,12 @@
       </div>
       {#if !online}<StatusLine tone="muted" icon="link-slash" text="Not connected" />{/if}
       {#if mode === "trip"}
-        <button type="button" class="btn pri" disabled={primaryDisabled} onclick={togglePrimary}>
+        <button type="button" class="btn pri rv-primary" disabled={primaryDisabled} onclick={togglePrimary}>
           <Icon name={recording ? "square" : "circle-solid"} size={16} />
           {primaryLabel}
         </button>
       {:else}
-        <button type="button" class="btn pri" disabled={run.disabled} aria-busy={recordingStore.accelBusy} onclick={() => recordingStore.runAccel(run.active)}>
+        <button type="button" class="btn pri rv-primary" disabled={run.disabled} aria-busy={recordingStore.accelBusy} onclick={() => recordingStore.runAccel(run.active)}>
           <Icon name={run.active ? "square" : "gauge"} size={16} />
           {run.label}
         </button>
@@ -280,6 +280,10 @@
 />
 
 <style>
+  /* Same width in both modes, so the label change does not move the switch. */
+  .rv-actions > .rv-primary {
+    flex: 0 0 11.5rem;
+  }
   .rv-run {
     padding: var(--pad-card);
   }
