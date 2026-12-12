@@ -81,6 +81,15 @@ IDF 6.1 lives in `~/.espressif/v6.1/esp-idf` (installed by eim, tools and venv u
 - Crash dump: `idf.py -C sw/firmware -p /dev/ttyACM0 coredump-info`
 - Frontend: run in `sw/frontend/` with bun. `bun install --frozen-lockfile`, `bun run dev` (long-running, not a completion check), `bun run build` (writes `dist/index.html.gz`), `bun run check` (svelte-check). No lint script.
 
+## Releasing
+Firmware and web are released separately, with their own tags and versions (details: `docs/ota.md`, Releases). The device updates from GitHub releases through the browser, which fetches the files from the `release-mirror` branch. Tag, push and publish only when the user asks.
+1. Bump the version and commit with `tools/ci.sh` green. Firmware: `APP_VERSION_*` in `sw/firmware/main/include/utilities.h` (and `API_VERSION` on a breaking change; release the firmware before a web bundle that needs it). Web: `version` in `sw/frontend/package.json`.
+2. Tag the commit: `git tag fw-vX.Y.Z` or `git tag web-vX.Y.Z`. The tree must be clean and the tag must be at HEAD.
+3. Build the assets: `tools/release.sh fw X.Y.Z` or `tools/release.sh web X.Y.Z` (source IDF first for `fw`). It writes `can-sniffer-<fw|web>-X.Y.Z.bin` and `SHA256SUMS`, never pushes, and prints the commands.
+4. Publish: `git push origin <tag>`, then the printed `gh release create ...`.
+5. Mirror: `tools/release.sh mirror <tag> --from <assets dir>`, then run the `git -C <dir> push origin release-mirror` it prints. Raw files are cached up to 5 minutes.
+6. Check: Settings > Device > Check for updates on a device running the older version.
+
 ## Verifying on hardware
 - After a firmware change that affects the device's behaviour, flash it and capture the monitor output with `timeout`. Read the log for errors, the reset reason (logged at boot), the free heap and panics.
 - If the reset reason is a panic or watchdog, read the core dump with `coredump-info` before changing anything.
