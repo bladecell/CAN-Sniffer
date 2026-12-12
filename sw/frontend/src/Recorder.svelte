@@ -36,12 +36,8 @@
   const runBlocked = $derived(runBlock(online, !sdMissing));
   const run = $derived(accelButton(recordingStore.status?.accel ?? null, online, runBlocked, recordingStore.accelBusy));
 
-  // The recorder reports trip 0 until it records after a boot, so fall back to the newest trip on the card.
-  const lastTrip = $derived(rec && rec.trip > 0 ? rec.trip : (recordingStore.trips[0]?.index ?? 0));
-
-  const line = $derived.by((): { tone: "crit" | "warn" | "muted"; icon?: string; text: string; rest: string } => {
-    if (!online) return { tone: "muted", icon: "link-slash", text: "Not connected", rest: "" };
-    if (!rec) return { tone: "muted", text: "Checking recorder…", rest: "" };
+  const line = $derived.by((): { tone: "crit" | "warn" | "muted"; icon?: string; text: string; rest: string } | null => {
+    if (!online || !rec) return null;
     switch (recState) {
       case "recording":
         return {
@@ -55,12 +51,7 @@
       case "error":
         return { tone: "warn", icon: "alert-circle", text: "Recorder error", rest: rec.last_error ?? "" };
       default:
-        return {
-          tone: "muted",
-          icon: "circle",
-          text: "Not recording",
-          rest: lastTrip > 0 ? `Last trip ${lastTrip}` : "No trips recorded yet",
-        };
+        return null;
     }
   });
 
@@ -137,7 +128,7 @@
 <section class="rv-wrap">
   <ViewHeader title="Recorder">
     {#snippet status()}
-      {#if mode === "trip"}<StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />{/if}
+      {#if mode === "trip" && line}<StatusLine tone={line.tone} icon={line.icon} text={line.text} rest={line.rest} />{/if}
     {/snippet}
 
     {#snippet info()}
@@ -145,6 +136,7 @@
         <button type="button" aria-pressed={mode === "trip"} onclick={() => (mode = "trip")}>Trip</button>
         <button type="button" aria-pressed={mode === "zero"} onclick={() => (mode = "zero")}>0-100 km/h</button>
       </div>
+      {#if !online}<StatusLine tone="muted" icon="link-slash" text="Not connected" />{/if}
     {/snippet}
 
     {#snippet actions()}
