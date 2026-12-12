@@ -102,23 +102,19 @@
   </div>
 {/snippet}
 
+{#snippet link()}
+  {@const label = connectionStore.connected ? "Connected" : connectionStore.sleeping ? "Sleeping" : "Not connected"}
+  <span class="st-link" class:ok={connectionStore.connected} role="img" aria-label={label} title={label}>
+    <Icon name={connectionStore.connected ? "link" : connectionStore.sleeping ? "moon" : "link-slash"} size={20} />
+  </span>
+{/snippet}
+
 {#snippet chips()}
-  <div class="st-chips">
-    {#if connectionStore.connected}
-      <span class="chip c-ok"><Icon name="circle-check" size={14} />Connected</span>
-    {:else if connectionStore.sleeping}
-      <span class="chip"><Icon name="circle" size={14} />Sleeping</span>
-    {:else}
-      <span class="chip"><Icon name="circle" size={14} />Not connected</span>
-    {/if}
-    {#if vehicleStore.system.app_version}
-      <span class="chip">Firmware {vehicleStore.system.app_version}</span>
-    {/if}
-    <span class="chip">Web {__WEB_VERSION__}</span>
-    {#if settingsStore.restartRequired}
+  {#if settingsStore.restartRequired}
+    <div class="st-chips">
       <span class="chip c-warn"><Icon name="triangle-exclamation" size={14} />Restart required</span>
-    {/if}
-  </div>
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet body(id: GroupId)}
@@ -161,7 +157,7 @@
   {#if wide}
     <section class="st-card st-head">
       <div>
-        <h1>Settings</h1>
+        <h1>Settings{@render link()}</h1>
         {@render chips()}
       </div>
       {@render search()}
@@ -203,7 +199,7 @@
     {/if}
   {:else if openId === null}
     <div class="st-phone">
-      <h1>Settings</h1>
+      <h1>Settings{@render link()}</h1>
       {@render search()}
       <div class="st-phone-list">
         {#each RAIL as section (section.label)}

@@ -17,6 +17,15 @@
   line-height: 1.15;
   letter-spacing: -0.01em;
 }
+.st-link {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 12px;
+  color: var(--ctl-sub);
+}
+.st-link.ok {
+  color: var(--ok);
+}
 .st-root h2 {
   margin: 0;
   font-size: 1.15rem;
@@ -260,7 +269,7 @@
 .st-row.dis {
   opacity: 0.55;
 }
-.st-head {
+.st-rowhead {
   display: flex;
   align-items: center;
   gap: 10px;

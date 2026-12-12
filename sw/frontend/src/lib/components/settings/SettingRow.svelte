@@ -42,7 +42,7 @@
 </script>
 
 <div class="st-row" class:stack class:dis={disabled} class:inl={inline} class:boxed aria-disabled={disabled || undefined}>
-  <div class="st-head">
+  <div class="st-rowhead">
     <div class="st-text">
       <span class="st-lab">{title}{#if tag}<span class="tag">{tag}</span>{/if}{#if help}<SidebarHint inline text={help} label="About {title}" />{:else if hint && over}<SidebarHint inline text={hint} label="About {title}" />{/if}</span>
       {#if hint}<span class="st-hint" class:over bind:this={hintEl}>{hint}</span>{/if}
