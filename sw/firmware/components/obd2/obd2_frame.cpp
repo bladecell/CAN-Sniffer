@@ -291,6 +291,15 @@ bool shouldRestoreQueue(bool autoPoll, bool busUp, bool pidsReady, bool queueHas
     return autoPoll && busUp && pidsReady && !queueHasRecurring;
 }
 
+PollMissStep pollMissStep(uint8_t retriesLeft, uint8_t retriesMax, uint32_t intervalMs)
+{
+    if (retriesLeft > 0)
+    {
+        return {static_cast<uint8_t>(retriesLeft - 1), intervalMs, false};
+    }
+    return {retriesMax, intervalMs > POLL_PARK_INTERVAL_MS ? intervalMs : POLL_PARK_INTERVAL_MS, true};
+}
+
 uint32_t nextDiscoveryBackoffMs(uint32_t currentMs)
 {
     if (currentMs == 0)

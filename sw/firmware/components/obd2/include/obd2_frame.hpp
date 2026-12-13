@@ -286,6 +286,17 @@ VinAction planOnVinConfirmed(const char* vin, const char* knownVin, bool pidsRea
 // Health probe answered: refill the queue only if the user wants polling, the bus is up, discovery finished and the queue lost its recurring entries.
 bool shouldRestoreQueue(bool autoPoll, bool busUp, bool pidsReady, bool queueHasRecurring);
 
+// A recurring PID that got no reply. Retries run at its own interval; once they are spent the PID is marked invalid
+// and parked at a slow interval instead of leaving the queue, so it recovers when the ECU answers again.
+constexpr uint32_t POLL_PARK_INTERVAL_MS = 5000;
+struct PollMissStep
+{
+    uint8_t  retriesLeft;
+    uint32_t nextIntervalMs;
+    bool     invalidate;
+};
+PollMissStep pollMissStep(uint8_t retriesLeft, uint8_t retriesMax, uint32_t intervalMs);
+
 constexpr uint32_t DISCOVERY_BACKOFF_FIRST_MS = 2000;
 constexpr uint32_t DISCOVERY_BACKOFF_MAX_MS   = 30000;
 

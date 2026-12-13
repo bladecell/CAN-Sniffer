@@ -257,6 +257,23 @@ static void test_restore_queue_after_health_clear(void)
     TEST_ASSERT_FALSE(shouldRestoreQueue(true, true, false, false));  // discovery not finished
 }
 
+static void test_poll_miss_parks_instead_of_dropping(void)
+{
+    uint8_t retries = 3;
+    for (int i = 0; i < 3; i++)
+    {
+        PollMissStep s = pollMissStep(retries, 3, 100);
+        TEST_ASSERT_FALSE(s.invalidate);
+        TEST_ASSERT_EQUAL_UINT32(100, s.nextIntervalMs);
+        retries = s.retriesLeft;
+    }
+    PollMissStep s = pollMissStep(retries, 3, 100);  // retries spent: stays queued, invalid, slow
+    TEST_ASSERT_TRUE(s.invalidate);
+    TEST_ASSERT_EQUAL_UINT8(3, s.retriesLeft);
+    TEST_ASSERT_EQUAL_UINT32(POLL_PARK_INTERVAL_MS, s.nextIntervalMs);
+    TEST_ASSERT_EQUAL_UINT32(9000, pollMissStep(0, 3, 9000).nextIntervalMs);  // never faster than its own interval
+}
+
 static void test_discovery_backoff_doubles_and_caps(void)
 {
     uint32_t b = nextDiscoveryBackoffMs(0);
@@ -550,6 +567,7 @@ extern "C" void run_obd2_frame_tests(void)
     RUN_TEST(test_vin_validation);
     RUN_TEST(test_simulator_vin_frames_decode_to_a_valid_vin);
     RUN_TEST(test_restore_queue_after_health_clear);
+    RUN_TEST(test_poll_miss_parks_instead_of_dropping);
     RUN_TEST(test_vin_confirmed_by_api_decides_recovery);
     RUN_TEST(test_discovery_backoff_doubles_and_caps);
     RUN_TEST(test_exhaustive_first_bytes_and_lengths);

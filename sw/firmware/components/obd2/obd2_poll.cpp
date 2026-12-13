@@ -467,6 +467,7 @@ void OBD2::pollTask()
 
         // 2. Take the most urgent appointment
         PollRequest current = {};
+        uint32_t    waitMs  = 0;  // 0: use the request's own interval
         if (!pollQueue.tryPopDue(current))
         {
             continue;
@@ -503,14 +504,13 @@ void OBD2::pollTask()
 
                         if (last_updated == 0 || (now_ms - last_updated > threshold))
                         {
-                            if (current.retries_left > 0)
-                            {
-                                current.retries_left--;
-                            }
-                            else
+                            const obd2frame::PollMissStep miss = obd2frame::pollMissStep(current.retries_left, DEFAULT_NUMER_OF_RETRIES,
+                                                                              current.interval);
+                            current.retries_left    = miss.retriesLeft;
+                            waitMs                   = miss.nextIntervalMs;
+                            if (miss.invalidate)
                             {
                                 _setDataField(pid, &PIDData_t::isValid, false);
-                                current.isRecurring = false;
                             }
                         }
                         else
@@ -569,15 +569,29 @@ void OBD2::pollTask()
             }
             else if (err == ESP_ERR_TIMEOUT || err == ESP_FAIL)
             {
-                if (current.retries_left > 0)
+                const obd2frame::PollMissStep miss =
+                    obd2frame::pollMissStep(current.retries_left, DEFAULT_NUMER_OF_RETRIES, current.interval);
+                current.retries_left = miss.retriesLeft;
+                if (current.isRecurring && !current.isRaw)
                 {
-                    current.retries_left--;
+                    waitMs = miss.nextIntervalMs;
+                    if (miss.invalidate)
+                    {
+                        withPidMapLock(
+                            [&]()
+                            {
+                                if (_pidExists(current.payload.obd.pid))
+                                {
+                                    _setDataField(current.payload.obd.pid, &PIDData_t::isValid, false);
+                                }
+                                return ESP_OK;
+                            });
+                    }
+                }
+                else if (!miss.invalidate)
+                {
                     current.nextWake = xTaskGetTickCount() + pdMS_TO_TICKS(current.interval);
                     schedule(current, "retry");
-                }
-                else
-                {
-                    current.isRecurring = false;
                 }
             }
 
@@ -586,7 +600,7 @@ void OBD2::pollTask()
         // 4. Reschedule recurring tasks
         if (!stopRequested_ && !scheduled && current.isRecurring && autoPoll)
         {
-            current.nextWake = xTaskGetTickCount() + pdMS_TO_TICKS(current.interval);
+            current.nextWake = xTaskGetTickCount() + pdMS_TO_TICKS(waitMs != 0 ? waitMs : current.interval);
             schedule(current, "recurring");
         }
 
