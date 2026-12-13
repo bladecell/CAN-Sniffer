@@ -149,7 +149,7 @@ explicit command admission, durable external NVS backup/recovery, proof limits
 and the separately approved correct-slot **app-only** installation procedure.
 
 The app starts no tests or NVS initialization automatically. `unity` enters the
-five retained CAN/OBD regressions; `lifecycle` runs P2.8's three simulator
+five retained CAN/OBD regressions; `canfaults` runs the B53 TX saturation, TX-done order, cooperative-shutdown and drain-timeout cases (no NVS); `lifecycle` runs P2.8's three simulator
 lifecycle/fault cases. The NVS case requires `backup` followed by an explicit
 external-backup acknowledgment. Recovery is available before any Unity menu.
 No full-flash command is appropriate: the test image uses the production

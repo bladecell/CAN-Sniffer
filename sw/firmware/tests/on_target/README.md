@@ -97,6 +97,15 @@ The far-future test observes scheduler state and available locks, not the kernel
 wait-object identity. Token/event resets, receive-owned multiframe cleanup,
 diagnostic-wait cancellation and self-worker shutdown remain unclaimed.
 
+### `canfaults`: B53 cases
+
+Runs in debug (self-test loopback) with the simulator; no NVS access, bench only, vehicle disconnected. Parks the TX
+task and a sender task with `vTaskSuspend`; no production controls. Cases: `tx-saturation-order` (11th `transmit`
+fails after its timeout, urgent on a full queue drops, TX-done order is urgent first then submit order),
+`cooperative-shutdown` (deinit with a sender blocked on a full queue returns OK inside 3 s), `drain-timeout`
+(sender parked inside `transmit()`: deinit returns `ESP_ERR_TIMEOUT` after the drain bound, retains storage, rejects
+new calls and reinit, recovers once the sender is released). Prints `P28 CANFAULTS PASS|FAIL`.
+
 ### `lifecycle`: P2.8 cases 1–3
 
 Warm up once, then ten real simulator init/deinit cycles plus double-deinit.

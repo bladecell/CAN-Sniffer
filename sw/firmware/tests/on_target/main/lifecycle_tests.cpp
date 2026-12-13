@@ -122,6 +122,13 @@ struct CanDriverLifecycleTestAccess {
             vTaskResume(d.healthCheckTaskHandle);
     }
     static void restoreState(CanDriver& d, CanDriver::STATE state) { d.canState.store(state); }
+    static bool suspendTx(CanDriver& d, bool on) {
+        if (!d.txTaskHandle) return false;
+        if (!on) { if (eTaskGetState(d.txTaskHandle) == eSuspended) vTaskResume(d.txTaskHandle); return true; }
+        vTaskSuspend(d.txTaskHandle);
+        return waitTaskSuspended(d.txTaskHandle, kWatchdog);
+    }
+    static uint32_t inFlight(const CanDriver& d) { return d.opGate_.inFlight(); }
     static p28::CanSnapshot snapshot(const CanDriver& d) {
         return {d.rxQueue, d.txQueue, d.txRing_, d.txRingSize_, d.nodeHdl, canConnectedSemaphore,
                 d.txTaskHandle, d.healthCheckTaskHandle, d.hasResources(), d.txRunning_.load(), d.healthRunning_.load()};
@@ -129,6 +136,14 @@ struct CanDriverLifecycleTestAccess {
 };
 
 p28::CanSnapshot p28::snapshotCan(const CanDriver& d) { return CanDriverLifecycleTestAccess::snapshot(d); }
+// Bench fault helpers for p28_can_faults.cpp: force CONNECTED (health task parked) and park/release the TX task.
+bool p28::canHold(bool on) {
+    if (on) { CanDriverLifecycleTestAccess::holdConnectedForPollWait(can, fixture); return can.isBusConnected(); }
+    CanDriverLifecycleTestAccess::resumeHealthForPollWait(can);
+    return true;
+}
+bool p28::canTxSuspended(bool on) { return CanDriverLifecycleTestAccess::suspendTx(can, on); }
+uint32_t p28::canInFlight() { return CanDriverLifecycleTestAccess::inFlight(can); }
 
 namespace {
 void dispatchTaskEntry(void*) {

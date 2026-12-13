@@ -21,6 +21,8 @@ void command(char* line) {
     runUnityMenu();
   } else if (std::strcmp(line, "lifecycle") == 0 && !p28::restorationPending()) {
     std::printf("P28 LIFECYCLE %s\n", p28::runLifecycle() ? "PASS" : "FAIL");
+  } else if (std::strcmp(line, "canfaults") == 0 && !p28::restorationPending()) {
+    std::printf("P28 CANFAULTS %s\n", p28::runCanFaults() ? "PASS" : "FAIL");
   } else if (std::strcmp(line, "backup") == 0) {
     std::printf("P28 BACKUP %s\n", p28::saveBackup() ? "READY" : "REFUSED");
   } else if (std::strcmp(line, "recover") == 0) {
@@ -40,14 +42,14 @@ void command(char* line) {
       *split = '\0';
       std::printf("P28 RECOVERY %s\n", p28::restoreExternal(rx, split + 1) ? "PASS" : "FAIL/REFUSED");
     } else std::puts("P28 REFUSED: restore <rx: absent|u32:N> <tx: absent|u32:N>");
-  } else std::puts("P28 Commands: unity | lifecycle | backup | nvs <8hex-token> | recover | restore <rx> <tx>");
+  } else std::puts("P28 Commands: unity | lifecycle | canfaults | backup | nvs <8hex-token> | recover | restore <rx> <tx>");
   std::fflush(stdout);
 }
 }
 extern "C" void app_main() {
   std::printf("P28 BENCH ONLY reset_reason=%d; no automatic tests, NVS init/write or reboot\n", static_cast<int>(esp_reset_reason()));
   std::puts("P28 Physically disconnect vehicle/CAN; obtain operator approval before commands.");
-  std::puts("P28 Commands: unity | lifecycle | backup | nvs <8hex-token> | recover | restore <rx> <tx>");
+  std::puts("P28 Commands: unity | lifecycle | canfaults | backup | nvs <8hex-token> | recover | restore <rx> <tx>");
   std::fflush(stdout);
   char line[128];
   size_t used = 0;
