@@ -10,6 +10,7 @@
 #include "async_web_server.hpp"
 #include "heap_admission.hpp"
 #include "log_gate.hpp"
+#include "header_deadline.hpp"
 #include "socket_reclaim.hpp"
 #include "ws_broadcast_dispatch.hpp"
 #include "ws_session.hpp"
@@ -43,6 +44,7 @@ static std::atomic<bool> sockBusy[FD_SETSIZE];
 static bool              sockClosing[FD_SETSIZE];
 static bool              sockServed[FD_SETSIZE];
 static uint32_t          sockLastUseMs[FD_SETSIZE];
+static uint32_t          sockHeadStartMs[FD_SETSIZE];  // header_deadline.hpp; 0 = no request head in progress
 static std::atomic<int>  openSockets{0};
 static std::atomic<bool> reclaimQueued{false};  // at most one reclaim job in httpd's small control queue
 static constexpr uint64_t kReclaimRetryUs = 1000ULL * 1000;
@@ -244,6 +246,7 @@ esp_err_t AsyncWebServer::start(Config config)
         sockClosing[fd]   = false;
         sockServed[fd]    = false;
         sockLastUseMs[fd] = 0;
+        sockHeadStartMs[fd] = 0;
     }
     config.httpd_config.stack_size       = 8192;
 
@@ -271,7 +274,7 @@ esp_err_t AsyncWebServer::start(Config config)
     return ESP_OK;
 }
 
-esp_err_t AsyncWebServer::openSocket(httpd_handle_t, int sockfd)
+esp_err_t AsyncWebServer::openSocket(httpd_handle_t server, int sockfd)
 {
     if (validFd(sockfd))
     {
@@ -279,10 +282,35 @@ esp_err_t AsyncWebServer::openSocket(httpd_handle_t, int sockfd)
         sockClosing[sockfd]   = false;
         sockServed[sockfd]    = false;
         sockLastUseMs[sockfd] = nowMs();
+        sockHeadStartMs[sockfd] = 0;
+        httpd_sess_set_recv_override(server, sockfd, &AsyncWebServer::recvWithHeadDeadline);
     }
     openSockets.fetch_add(1);
     getInstance().reclaimIfFull(sockfd);
     return ESP_OK;
+}
+
+// B27: httpd reads a request head in blocking blocks on its one task, and each received byte restarts the recv timeout,
+// so a client trickling bytes would hold every other socket. Fail the socket once a head has been arriving for longer
+// than header_deadline::kMaxHeadMs. Bodies (a worker reads them while the socket is busy) and WebSocket frames pass.
+int AsyncWebServer::recvWithHeadDeadline(httpd_handle_t server, int sockfd, char* buf, size_t len, int flags)
+{
+    const int n = recv(sockfd, buf, len, flags);
+    if (n < 0)
+    {
+        return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? HTTPD_SOCK_ERR_TIMEOUT : HTTPD_SOCK_ERR_FAIL;
+    }
+    if (!validFd(sockfd) || sockBusy[sockfd].load() || (flags & MSG_PEEK) != 0)
+    {
+        return n;
+    }
+    if (n > 0 && httpd_ws_get_fd_info(server, sockfd) != HTTPD_WS_CLIENT_WEBSOCKET &&
+        header_deadline::expired(sockHeadStartMs[sockfd], true, nowMs()))
+    {
+        ESP_LOGW(TAG, "Request head on #%d too slow, closing", sockfd);
+        return HTTPD_SOCK_ERR_FAIL;
+    }
+    return n;
 }
 
 // httpd task. Read side only: httpd then reads EOF and deletes the session through its normal close path, after the
@@ -521,6 +549,7 @@ esp_err_t AsyncWebServer::async_handler(httpd_req_t* req)
     {
         sockLastUseMs[fd] = nowMs();
         sockServed[fd]    = true;
+        sockHeadStartMs[fd] = 0;  // the head is complete
     }
 
     // First netconn call of this thread allocates its lwIP semaphore from internal RAM; NULL there crashes inside IDF.

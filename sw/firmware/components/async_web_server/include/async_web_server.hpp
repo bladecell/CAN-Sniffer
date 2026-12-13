@@ -153,6 +153,8 @@ private:
     static void closeSocket(httpd_handle_t hd, int sockfd);
     // Full socket table: close the oldest idle HTTP socket, never the WebSocket or a busy one (socket_reclaim.hpp).
     static esp_err_t openSocket(httpd_handle_t hd, int sockfd);
+    // Fails a socket whose request head trickles in (header_deadline.hpp, B27).
+    static int recvWithHeadDeadline(httpd_handle_t hd, int sockfd, char* buf, size_t len, int flags);
     static void      reclaimWork(void* arg);
     void             reclaimIfFull(int newFd);
     void             queueReclaim();  // any task; at most one reclaim job waits in httpd's control queue

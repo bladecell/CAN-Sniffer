@@ -540,3 +540,7 @@ Decided by the user (card 323, option "v1.2 trigger settings").
 - **Why:** the PID JSON already lives on flash (`/defaults`, `/userdata`, FLASHDEF-1..6), so the dedicated flash partition in FW-FLASHPID is not needed. One call is a simpler contract than a dirty flag that every client must read.
 - **Superseded:** FW-SYNC (card 0067, `pid_dirty` flag) and FW-FLASHPID. A failed save must be returned in the PUT response. Batch edits through one Apply to limit flash wear.
 - **Built:** card 0325. The frontend Apply makes one call.
+
+## 2026-12-13: Request head deadline of 3 s (card 0041, B27)
+- **Cause:** IDF httpd reads a request head in blocking 128-byte blocks on its single task, and each received byte restarts `recv_wait_timeout` (1 s). A client sending a byte every second or so held accept, WebSocket frames and every other request.
+- **Choice:** a per-socket recv override fails a socket whose head has been arriving for more than 3 s (`header_deadline.hpp`, host-tested). Bodies, `MSG_PEEK` reads and WebSocket frames are exempt. Alternatives rejected: shorter `recv_wait_timeout` alone (each byte restarts it), leaving it.
