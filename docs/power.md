@@ -76,6 +76,7 @@ The cycle is about `sleep time + 1 s` (supervisor loop delay) plus the wake work
 - 60 s after boot: `CAN disconnected for 60s (Voltage 1.00V), transitioning to SLEEP`, one second later `Shutting down modules for sleep...` (Wi-Fi goes down), then `Entering Light Sleep...`.
 - The voltage read 0.9 to 1.0 V (no supply on the OBD pin), which is below 11.4 V, so every cycle is 60 s with `Battery low ... Sleeping aggressively...`. Cycles seen: sleep at 64.3 s, wake at 124.3 s (`CAN driver initialized`, `Bus is dead. Going back to sleep.`), sleep at 125.3 s, wake at 185.3 s, and again. So a cycle is the sleep time plus about 1 s, as written above. No panic, no reset loop in 220 s.
 - While it sleeps the board has no Wi-Fi and no API, and the USB serial port does not answer `esptool` until the next wake window; reflashing needs several `--connect-attempts` (or a power cycle).
+- B46: the USB Serial/JTAG port drops off the host during every light sleep and re-enumerates on wake, so the host log shows disconnects ("disabled by hub") each cycle. A 500 s run saw 7 clean cycles with no panic or reset; the one earlier loss was the host not re-enumerating, not a firmware hang. After a lost port, replug the cable. Don't read the disconnects as a crash: check the reset reason after wake.
 - Sleep current was not measured (software cannot measure it).
 
 ### Deinit and init order
