@@ -51,7 +51,7 @@ export const ROW = {
   buttonWake: { title: "BOOT button wakes", kw: "button gpio0 wake source press" },
   canWake: { title: "CAN activity wakes", kw: "can bus traffic wake source rx transceiver battery drain" },
   sleepState: { title: "State", kw: "status supervisor running waiting sleeping live" },
-  batteryNow: { title: "Battery now", kw: "voltage status live car" },
+  batteryNow: { title: "Battery voltage", kw: "voltage status live car" },
   keepAwake: { title: "Keep awake", kw: "stay awake hold 30 minutes prevent sleep" },
   sleepNow: { title: "Sleep now", kw: "sleep now suspend standby" },
   hwFilter: { title: "Hardware filter", kw: "filter mask acceptance id can controller" },
