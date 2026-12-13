@@ -528,3 +528,9 @@ Decided by the user (card 323, option "v1.2 trigger settings").
 - **Not built:** CAN-RX wake mode, and the HW v2 sources (IMU, ignition sense, transceiver RX). D7 stays open for those until the v2 board and pinout exist.
 
 - **Addendum (user, 2026-12-13):** CAN RX wake built too, as `system.can_wake` (default off, NVS `p_canwk`). Arms GPIO4 low-level wake; the SN65HVD233 receiver stays active in standby, so RS stays high and there is no extra sleep current. The bus probe still decides whether to start. Not verified on a bus.
+
+## 2026-12-13: cJSON allocates from PSRAM first (card 0230)
+- **Cause:** cJSON builds trees of small nodes, each under `SPIRAM_MALLOC_ALWAYSINTERNAL` (4096), so they land in internal RAM. `GET /pid_def` (3.5 KB body) took about 24 KB of internal RAM while it ran. A page load or reconnect burst drove `heap_internal_min` to 6.5 KB (below the 8 KiB admission floor), which is when lwIP's per-thread semaphore malloc fails.
+- **Choice:** `app_main` installs `cJSON_InitHooks` with `heap_caps_malloc_prefer` (PSRAM, then internal) and `heap_caps_free`. Trees are only built and freed in tasks.
+- **Measured (V1_1, simulator, one browser tab reconnecting):** `GET /pid_def` transient 24 KB to 1.2 KB; `heap_internal_min` 25 s after boot 6468 to 39804 B.
+- **Not done:** the 8 KiB admission floor is unchanged. Other small-allocation sources (std::string, vectors) still use internal RAM.

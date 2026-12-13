@@ -1,6 +1,8 @@
 // main.cpp
 #include "application_components.hpp"
+#include "cJSON.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
@@ -105,9 +107,19 @@ static void runOtaSelfTest()
     supervisor.set_sleep_hold(supervisor::kHoldOta, false);
 }
 
+// cJSON builds a tree of tiny nodes (under SPIRAM_MALLOC_ALWAYSINTERNAL), so a 3.5 KB GET /pid_def took 24 KB of internal RAM
+// and page-load bursts dropped it under the 8 KiB admission floor (card 0230). Trees are only built and freed from tasks, so
+// PSRAM first; without PSRAM the second choice is internal. heap_caps_free releases either.
+static void* cjsonAlloc(size_t size)
+{
+    return heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 // ----- app_main --------------------------------------------------------------
 extern "C" void app_main(void)
 {
+    cJSON_Hooks cjsonHooks = {cjsonAlloc, heap_caps_free};
+    cJSON_InitHooks(&cjsonHooks);
     const esp_reset_reason_t reason = esp_reset_reason();
     ESP_LOGI(TAG, "Reset reason: %s (%d), free heap %u, min free heap %u", resetReasonName(reason), (int)reason,
              (unsigned)esp_get_free_heap_size(), (unsigned)esp_get_minimum_free_heap_size());
