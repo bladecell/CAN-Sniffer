@@ -7,6 +7,7 @@
   import { safeHexColor } from "$lib/color";
     import Sheet from "$lib/components/Sheet.svelte";
   import PidSidebar from "$lib/components/telemetry/PidSidebar.svelte";
+  import Icon from "$lib/Icon.svelte";
   import PidTabs, { type PhoneTab, type PidPanel } from "$lib/components/telemetry/PidTabs.svelte";
   import PidEditorForm from "$lib/components/telemetry/PidEditorForm.svelte";
   import EditorTabs from "$lib/components/telemetry/EditorTabs.svelte";
@@ -227,6 +228,9 @@
   function pressEnd() {
     clearTimeout(pressTimer);
   }
+  const loadedRows = $derived(telemetryStore.local_piddef.filter((r) => r.loaded));
+  let stepIdx = $state(0);
+  const stepPid = (d: number) => (stepIdx = (Math.min(stepIdx, loadedRows.length - 1) + d + loadedRows.length) % loadedRows.length);
   function chipClick(pid: number) {
     if (pressFired) pressFired = false;
     else toggleChip(pid);
@@ -353,29 +357,41 @@
       {#key rec ? tripViewer.trip : "live"}
       <ContextScope view={activeView} source={rec ? tripViewer.source : undefined} defs={rec ? () => replayDefs : undefined}>
       {#if !rec}
-      <div class="chips" role="group" aria-label="PIDs on the active plot">
-        {#each telemetryStore.local_piddef.filter((r) => r.loaded) as row (row)}
-          {@const pid = parseInt(row.pid, 16)}
-          {@const on = activeChartPids.includes(pid)}
-          <button
-            type="button"
-            class="tel-pchip"
-            aria-pressed={on}
-            aria-keyshortcuts="Shift+F10"
-            title="Tap to chart it, or select it when no plot is selected. Hold to edit."
-            onclick={() => chipClick(pid)}
-            onpointerdown={(e) => pressStart(e, row)}
-            onpointermove={pressMove}
-            onpointerup={pressEnd}
-            onpointercancel={pressEnd}
-            onpointerleave={pressEnd}
-            oncontextmenu={(e) => e.preventDefault()}
-            onkeydown={(e) => (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && (e.preventDefault(), editPid(telemetryStore.local_piddef.indexOf(row)))}
-          >
-            <i style="--sw: {safeHexColor('#' + Number(row.def.color).toString(16).padStart(6, '0'))}"></i>{row.name}
-          </button>
-        {/each}
+      {#if loadedRows.length}
+      {@const row = loadedRows[Math.min(stepIdx, loadedRows.length - 1)]}
+      {@const pid = parseInt(row.pid, 16)}
+      {@const on = activeChartPids.includes(pid)}
+      <div class="chips card" role="group" aria-label="PIDs on the active plot">
+        <button type="button" class="tel-step" aria-label="Previous PID" onclick={() => stepPid(-1)}><Icon name="chevron-right" size={20} class="flip" /></button>
+        <button
+          type="button"
+          class="tel-pchip"
+          aria-pressed={on}
+          aria-keyshortcuts="Shift+F10"
+          title="Tap to chart it, or select it when no plot is selected. Hold to edit."
+          onclick={() => chipClick(pid)}
+          onpointerdown={(e) => pressStart(e, row)}
+          onpointermove={pressMove}
+          onpointerup={pressEnd}
+          onpointercancel={pressEnd}
+          onpointerleave={pressEnd}
+          oncontextmenu={(e) => e.preventDefault()}
+          onkeydown={(e) => (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && (e.preventDefault(), editPid(telemetryStore.local_piddef.indexOf(row)))}
+        >
+          <i style="--sw: {safeHexColor('#' + Number(row.def.color).toString(16).padStart(6, '0'))}"></i>{row.name}
+        </button>
+        <button type="button" class="tel-step" aria-label="Next PID" onclick={() => stepPid(1)}><Icon name="chevron-right" size={20} /></button>
+        {#if loadedRows.length <= 12}
+        <div class="pips" aria-hidden="true">
+          {#each loadedRows as r, i (r)}
+            <i class:cur={i === stepIdx} class:on={activeChartPids.includes(parseInt(r.pid, 16))} style="--sw: {safeHexColor('#' + Number(r.def.color).toString(16).padStart(6, '0'))}"></i>
+          {/each}
+        </div>
+        {:else}
+        <div class="pips count num" aria-hidden="true">{Math.min(stepIdx, loadedRows.length - 1) + 1} / {loadedRows.length}{activeChartPids.length ? ` · ${activeChartPids.length} on plot` : ""}</div>
+        {/if}
       </div>
+      {/if}
       {/if}
 
       <div class="cgrid" style="--cols: {gridColumns(count)}">
@@ -588,33 +604,68 @@
     overflow: hidden;
   }
   .chips {
-    display: flex;
+    display: grid;
+    grid-template-columns: var(--ctl-h) minmax(0, 1fr) var(--ctl-h);
     gap: 8px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    touch-action: pan-x;
-    -webkit-overflow-scrolling: touch;
-    padding: 2px 2px 6px;
-    scrollbar-width: none;
-    /* Fade the right edge: there is more to scroll to. */
-    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  }
-  .chips::-webkit-scrollbar {
-    display: none;
+    align-items: center;
+    padding: 8px;
+    border-radius: var(--r-ctl);
+    touch-action: pan-y;
   }
   @media (min-width: 860px) {
     .chips {
       display: none;
     }
   }
+  .tel-step {
+    display: grid;
+    place-items: center;
+    height: var(--ctl-h);
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-ctl);
+    background: var(--ctl);
+    color: var(--ctl-sub);
+    cursor: pointer;
+  }
+  .tel-step :global(.flip) {
+    transform: scaleX(-1);
+  }
+  .pips {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+  }
+  .pips.count {
+    color: var(--ctl-sub);
+    font-size: 0.85rem;
+  }
+  .pips i {
+    width: 18px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--sw);
+    opacity: 0.35;
+  }
+  .pips i.on {
+    opacity: 1;
+  }
+  .pips i.cur {
+    height: 6px;
+    margin-top: -1px;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   .tel-pchip {
     position: relative;
     user-select: none;
     -webkit-touch-callout: none;
-    flex: none;
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
+    min-width: 0;
     min-height: var(--ctl-h);
     margin: 0;
     padding: 0 14px;

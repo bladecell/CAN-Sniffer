@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone PID tabs: 5 variants</title>
+<style>
+  :root {
+    --text: #f3ede6; --muted: rgb(243 237 230 / .62);
+    --card: rgb(30 22 16 / .5); --row: rgb(255 235 215 / .07); --ctl: rgb(255 235 215 / .18); --hov: rgb(255 235 215 / .28);
+    --accent: oklch(.72 .15 55); --accent-text: oklch(.78 .13 55); --on-accent: #1a120c;
+    --r-card: 24px; --r-ctl: 16px; --r-sm: 12px; --h: 48px;
+    --shadow: 0 4px 18px rgb(0 0 0 / .3);
+  }
+  :root.light {
+    --text: #1e1a16; --muted: rgb(30 26 22 / .66);
+    --card: rgb(255 255 255 / .58); --row: rgb(255 255 255 / .5); --ctl: rgb(80 58 36 / .16); --hov: rgb(80 58 36 / .26);
+    --accent: oklch(.54 .17 55); --accent-text: oklch(.36 .17 55); --on-accent: #fff;
+    --shadow: 0 4px 18px rgb(80 40 10 / .16);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font: 500 15px/1.3 system-ui, sans-serif; color: var(--text); padding: 24px; min-height: 100vh;
+    background: radial-gradient(1200px 600px at 20% 0, #4a2a1e, transparent), #1d1310;
+  }
+  :root.light body { background: radial-gradient(1200px 600px at 20% 0, #f6d9bd, transparent), #efe3d6; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  h1 { font-size: 20px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  figure { width: 360px; display: grid; gap: 8px; }
+  figcaption b { display: block; font-size: 15px; }
+  figcaption span { font-size: 12px; color: var(--muted); }
+  .phone { height: 640px; overflow: hidden; border-radius: 28px; padding: 14px; display: flex; flex-direction: column; gap: 12px; background: rgb(0 0 0 / .18); position: relative; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  .card { border-radius: var(--r-card); background: var(--card); box-shadow: var(--shadow); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  .head { padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
+  .head h2 { font-size: 22px; }
+  .plot { padding: 14px 16px; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .plot .t { display: flex; justify-content: space-between; align-items: center; color: var(--accent-text); font-weight: 700; }
+  .chart { flex: 1; border-radius: var(--r-sm); background: var(--row);
+    background-image: linear-gradient(var(--hov) 1px, transparent 1px); background-size: 100% 25%; display: grid; place-items: center; color: var(--muted); font-size: 13px; min-height: 90px; }
+  .dot { display: inline-block; width: 10px; height: 4px; border-radius: 2px; background: var(--c); flex: none; }
+  .tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: var(--h); padding: 0 14px; border-radius: var(--r-ctl); background: var(--ctl); white-space: nowrap; }
+  .tab[aria-pressed=true] { color: var(--text); }
+  .tab[aria-pressed=true]::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 5px; height: 3px; border-radius: 3px; background: var(--accent); }
+  .val { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .ic { width: 44px; height: 44px; border-radius: var(--r-ctl); background: var(--ctl); display: grid; place-items: center; font-size: 18px; }
+
+  /* A: wrap */
+  .wrap { padding: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .wrap .tab { height: 44px; padding: 0 12px; font-size: 14px; }
+  /* B: tiles */
+  .tiles { padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tiles .tab { height: 56px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 0 12px; }
+  .tiles .tab .n { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+  .tiles .tab .val { font-size: 17px; color: var(--text); font-weight: 700; }
+  .tiles .tab[aria-pressed=true] { background: var(--row); }
+  .tiles .tab[aria-pressed=true]::after { left: 12px; right: auto; width: 36px; bottom: 4px; }
+  /* C: stepper */
+  .step { display: grid; grid-template-columns: 44px 1fr 44px; gap: 8px; padding: 8px; align-items: center; }
+  .step .cur { height: 44px; border-radius: var(--r-ctl); background: var(--ctl); display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; }
+  .pips { display: flex; justify-content: center; gap: 6px; padding: 0 0 6px; grid-column: 1 / -1; }
+  .pips i { width: 18px; height: 4px; border-radius: 2px; background: var(--c); opacity: .35; }
+  .pips i.on { opacity: 1; }
+  /* D: legend inside plot */
+  .legend { display: flex; flex-direction: column; gap: 2px; }
+  .legend button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; border-radius: var(--r-sm); text-align: left; }
+  .legend button .val { margin-left: auto; }
+  .legend button[aria-pressed=true] { background: var(--row); font-weight: 700; }
+  .legend button[aria-pressed=false] { color: var(--muted); }
+  .chk { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--muted); display: grid; place-items: center; font-size: 14px; line-height: 1; flex: none; }
+  .legend [aria-pressed=true] .chk { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  /* E: bottom dock */
+  .dock { position: absolute; left: 14px; right: 14px; bottom: 14px; padding: 8px; display: grid; gap: 6px; }
+  .dock .name { text-align: center; font-weight: 700; display: flex; justify-content: center; gap: 8px; align-items: center; }
+  .dock .bars { display: flex; gap: 6px; }
+  .dock .bars button { flex: 1; height: 44px; border-radius: 12px; background: var(--ctl); position: relative; }
+  .dock .bars button::before { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--c); opacity: .6; }
+  .dock .bars button[aria-pressed=true]::before { opacity: 1; height: 6px; margin-top: -3px; }
+  .dock .bars button[aria-pressed=true]::after { content: ''; position: absolute; left: 30%; right: 30%; bottom: 5px; height: 3px; border-radius: 3px; background: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Phone PID tabs: 5 variants (card #133)</h1>
+  <button class="tab" id="theme" type="button">Light / dark</button>
+</header>
+
+<div class="row" id="row"></div>
+
+<script>
+  const pids = [
+    ['Engine Load', '#e8a33d', '42 %'], ['Coolant Temp', '#d9534f', '88 °C'], ['Engine RPM', '#4f86f7', '2 140'],
+    ['Odometer', '#3aa0e0', '84 210'], ['Fuel Amount', '#34b36b', '31 L'], ['Intake Temp', '#a272d6', '24 °C'],
+  ];
+  const sel = 2;
+  const dot = (i) => `<span class="dot" style="--c:${pids[i][1]}"></span>`;
+  const head = `<div class="card head"><h2>Telemetry</h2><span class="ic" aria-hidden="true">☰</span></div>`;
+  const plot = (inner = '') => `<div class="card plot"><div class="t">Plot 1<span class="ic" aria-hidden="true">‹</span></div>${inner}<div class="chart">Waiting for data…</div></div>`;
+  const pressed = (i) => `aria-pressed="${i === sel}"`;
+
+  const variants = [
+    ['A. Wrapping chips', 'No sideways scroll. Every PID visible, wraps to rows. Costs height with many PIDs.',
+      head + `<div class="card wrap">${pids.map((p, i) => `<button class="tab" type="button" ${pressed(i)}>${dot(i)}${p[0]}</button>`).join('')}</div>` + plot()],
+    ['B. Live value tiles', '2-column grid. Each tile shows name and current value, so tabs double as readout.',
+      head + `<div class="card tiles">${pids.map((p, i) => `<button class="tab" type="button" ${pressed(i)}><span class="n">${dot(i)}${p[0]}</span><span class="val">${p[2]}</span></button>`).join('')}</div>` + plot()],
+    ['C. Stepper', 'One slot: prev / current / next. Swipe the chart too. Strip of colour pips shows position. Smallest.',
+      head + `<div class="card step"><button class="ic" type="button" aria-label="Previous PID">‹</button><div class="cur">${dot(sel)}${pids[sel][0]}</div><button class="ic" type="button" aria-label="Next PID">›</button><div class="pips">${pids.map((p, i) => `<i class="${i === sel ? 'on' : ''}" style="--c:${p[1]}"></i>`).join('')}</div></div>` + plot()],
+    ['D. Checklist in plot', 'No tab row. The plot owns a list: tap a row to plot it, selected rows are filled. Doubles as the tick list.',
+      head + plot(`<div class="legend">${pids.slice(0, 5).map((p, i) => `<button type="button" ${pressed(i)}><span class="chk">${i === sel ? '✓' : ''}</span>${dot(i)}${p[0]}<span class="val">${p[2]}</span></button>`).join('')}</div>`)],
+    ['E. Thumb dock', 'Colour segments in a bottom dock within thumb reach. Name of the selected PID above. Fixed, never scrolls.',
+      head + plot() + `<div class="card dock"><div class="name">${dot(sel)}${pids[sel][0]}<span class="val">${pids[sel][2]}</span></div><div class="bars">${pids.map((p, i) => `<button type="button" aria-label="${p[0]}" ${pressed(i)} style="--c:${p[1]}"></button>`).join('')}</div></div>`],
+  ];
+  document.getElementById('row').innerHTML = variants.map(([t, d, h]) => `<figure><div class="phone">${h}</div><figcaption><b>${t}</b><span>${d}</span></figcaption></figure>`).join('');
+
+  document.querySelectorAll('[aria-pressed]').forEach((b) => b.addEventListener('click', () => {
+    const g = b.parentElement; if (!g.classList.contains('legend') && !g.classList.contains('wrap') && !g.classList.contains('tiles') && !g.classList.contains('bars')) return;
+    g.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  }));
+  document.getElementById('theme').onclick = () => document.documentElement.classList.toggle('light');
+</script>
+</body>
+</html>
