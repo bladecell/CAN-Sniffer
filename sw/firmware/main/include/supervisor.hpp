@@ -12,7 +12,7 @@
 #include "storage_paths.hpp"
 #include "supervisor_core.hpp"
 
-#define SUPERVISOR_TASK_STACK_SIZE 4096
+#define SUPERVISOR_TASK_STACK_SIZE 5120
 #define SUPERVISOR_TASK_CORE_ID 1
 #define PID_DEF_DB_PATH "/defaults/pid_def.json"
 #define DTC_DESC_DB_PATH "/sdcard/config/dtcs.bin"

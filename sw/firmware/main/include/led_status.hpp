@@ -54,7 +54,7 @@ public:
         active_low_ = active_low;
         stop_.store(false);
         exited_.store(false);
-        if (xTaskCreate(runWrapper, "led_worker", 1536, this, 2, &task_handle_) != pdPASS)
+        if (xTaskCreate(runWrapper, "led_worker", 2048, this, 2, &task_handle_) != pdPASS)
         {
             task_handle_ = nullptr;
             return ESP_ERR_NO_MEM;

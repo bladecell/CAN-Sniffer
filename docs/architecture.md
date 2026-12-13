@@ -47,8 +47,8 @@ Priorities are absolute FreeRTOS numbers (`tskIDLE_PRIORITY` is 0). "Core" is th
 | Task | Owner | Core | Stack | Priority | Blocks on |
 |---|---|---|---|---|---|
 | `main` (`app_main`) | ESP-IDF | 0 | 8192 (`CONFIG_ESP_MAIN_TASK_STACK_SIZE`) | 1 (IDF default) | `vTaskDelay` 250 ms until the supervisor reports RUNNING, then `vTaskDelay(1000)` forever |
-| `SupervisorTask` | `main/src/supervisor.cpp` | 1 | 4096 | 1 | `vTaskDelay(1000 ms)` at the end of every loop (at loop 3 and every 60 loops it logs internal heap free, minimum and largest block, at loop 60 once a per-task stack high-water dump, and every 60 loops it also restarts async workers that exited for want of an lwIP semaphore); in SLEEPING also `vTaskDelay` of the sleep time |
-| `led_worker` | `main/include/led_status.hpp` | any | 1536 | 2 | binary semaphore with timeout |
+| `SupervisorTask` | `main/src/supervisor.cpp` | 1 | 5120 | 1 | `vTaskDelay(1000 ms)` at the end of every loop (at loop 3 and every 60 loops it logs internal heap free, minimum and largest block, at loop 60 once a per-task stack high-water dump, and every 60 loops it also restarts async workers that exited for want of an lwIP semaphore); in SLEEPING also `vTaskDelay` of the sleep time |
+| `led_worker` | `main/include/led_status.hpp` | any | 2048 | 2 | binary semaphore with timeout |
 | `WSDataStreamTask` | `main/src/webserver.cpp` | 1 | 4096 | 1 | `vTaskDelayUntil` 1000 ms; when no WebSocket session is connected, `xSemaphoreTake(WSDataStreamSemaphore, portMAX_DELAY)` |
 | `button` | `components/button/` | any | 4096 | 2 | `ulTaskNotifyTake` forever while idle (woken by the GPIO0 ISR); while BOOT is held, with a timeout until the 10 s hold. Exists only while the web server is up |
 | `httpd` | ESP-IDF HTTP server (`httpd_start`) | any | 8192 (set in `async_web_server.cpp`) | 5 (`HTTPD_DEFAULT_CONFIG`) | `select()` on sockets. Also runs the WebSocket send work queued by `wsBroadcast` |
