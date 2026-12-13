@@ -1,0 +1,3 @@
+# HW v1.1 overlay. Layered after sdkconfig.defaults, which selects v1.2 (pin differences only; same flash, PSRAM and partitions).
+# Select: -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v1_1" (see docs/hardware.md).
+CONFIG_SNIFFER_HW_REV_V1_1=y
