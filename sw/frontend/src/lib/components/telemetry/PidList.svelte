@@ -45,8 +45,6 @@
   let pendingCount = $derived(telemetryStore.local_piddef.filter((r) => r.pendingChanges === "Yes").length);
   let supportedCount = $derived(loaded.filter((r) => r.isSupported).length);
   let selectedCount = $derived((replay ? groups.flatMap((g) => g.items) : loaded).filter((r) => r.selected).length);
-  // Built-in PIDs are read-only: they are never edited or removed.
-  let removableCount = $derived(loaded.filter((r) => r.selected && !r.builtin).length);
 
   // Groups and sections the user has toggled. Not supported starts collapsed: it is most of the list on a real car.
   let toggled = $state<Record<string, boolean>>({});
@@ -78,8 +76,8 @@
   }
 
   function removeSelected() {
-    if (removableCount === 0) return;
-    removeWhere((r) => r.selected && !r.builtin, removableCount);
+    if (selectedCount === 0) return;
+    removeWhere((r) => r.selected, selectedCount);
   }
 
   function editSelected() {
@@ -103,10 +101,10 @@
         sub={hex}
         {phone}
         onpress={() => pressPid(row)}
-        swipe={replay || row.builtin ? undefined : swipeRow({ left: () => onEdit(index), right: () => removeOne(row) })}
+        swipe={replay ? undefined : swipeRow({ left: () => onEdit(index), right: () => removeOne(row) })}
       >
         {#snippet behind()}
-          {#if phone && !replay && !row.builtin}
+          {#if phone && !replay}
             <div class="sb-lay sb-lay-l sb-lay-del" aria-hidden="true">Delete</div>
             <div class="sb-lay sb-lay-r sb-lay-apply" aria-hidden="true">Edit</div>
           {/if}
@@ -135,7 +133,7 @@
           {/if}
         {/snippet}
         {#snippet kbd()}
-          {#if phone && !replay && !row.builtin}
+          {#if phone && !replay}
             <!-- Keyboard path to the swipe actions. Hidden until focused, then the card slides to show the action. -->
             <button type="button" class="sb-sra sb-sra-l" onclick={() => removeOne(row)}>Delete {row.name}</button>
             <button type="button" class="sb-sra sb-sra-r" onclick={() => onEdit(index)}>Edit {row.name}</button>
@@ -159,9 +157,6 @@
     <div class="sb-selrow">
       <span class="num">
         {#if noPlot}{selectedCount ? `${selectedCount} selected` : "No plot selected"}{:else}{selectedCount ? `${selectedCount} on chart` : "None on chart"}{/if}
-        {#if !replay && selectedCount > 0 && removableCount === 0}
-          <span title="Built-in PIDs cannot be edited or removed">&middot; Built-in</span>
-        {/if}
       </span>
       <span class="sb-acts">
         {#if !noPlot && selectedCount < (replay ? shownCount : loaded.length)}
@@ -209,13 +204,13 @@
     {#if replay}
       <button type="button" class="btn pri" disabled><Icon name="plus" size={18} />New PID</button>
     {/if}
-    {#each replay ? [] : footerActions(selectedCount, removableCount) as action (action)}
+    {#each replay ? [] : footerActions(selectedCount) as action (action)}
       {#if action === "new"}
         <button type="button" class="btn pri" onclick={onNew}><Icon name="plus" size={18} />New PID</button>
       {:else if action === "edit"}
         <button type="button" class="btn" onclick={editSelected}><Icon name="edit" size={18} />Edit</button>
       {:else}
-        <button type="button" class="btn rm" onclick={removeSelected}><Icon name="trash" size={18} />Remove {removableCount}</button>
+        <button type="button" class="btn rm" onclick={removeSelected}><Icon name="trash" size={18} />Remove {selectedCount}</button>
       {/if}
     {/each}
   {/snippet}

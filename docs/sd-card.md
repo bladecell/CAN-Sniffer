@@ -26,7 +26,7 @@ The recorder (`components/recorder/`) is the only writer under `/logs/trips/`; t
 
 ## Behaviour without a card
 No card, or a card that is unreadable, never stops the boot: the SD step succeeds even with an empty slot, and mounting is retried by the 1 s card-detect loop. Per feature:
-- PID database: the default file is on flash (`/defaults/pid_def.json`), so it loads without a card. Only a `pid_def_path` under `/sdcard` needs the card: its load fails, the core PIDs stay and OBD2 runs. A PID set that was loaded earlier stays in RAM if the card is removed later.
+- PID database: the default file is on flash (`/defaults/pid_def.json`), so it loads without a card. Only a `pid_def_path` under `/sdcard` needs the card: its load fails, the PID database stays empty and OBD2 runs. A PID set that was loaded earlier stays in RAM if the card is removed later.
 - `POST /pid_def/save` and `/pid_def/load`: 503 only for a path under `/sdcard`. `/defaults` and `/userdata` work without a card.
 - DTC descriptions (`GET /dtc/descriptions?codes=`): the `dtc_desc_path` file is tried first, then `/defaults/dtcs.bin`, so they work with no card. 503 or 404 only when neither file can answer. DTC codes themselves still work, they just have no text.
 - Trips, captures and the other logs stay SD-only: no card, no recording.
@@ -44,7 +44,7 @@ No card, or a card that is unreadable, never stops the boot: the SD step succeed
 Two LittleFS partitions beside the web bundle slots (`partitions.csv`, `ota.md`), mounted by the `FLASH_FILESYSTEM` startup step and never unmounted (retained, `decisions.md` 2026-12-04).
 - `/defaults` (`defaults`, 1 MB, read-only): built by CMake from `sw/firmware/default_storage/` (`dtcs.bin`, `pid_def.json`, `obd2_standard.json` placeholder) and rewritten by every full flash. Not writable at runtime.
 - `/userdata` (`userdata`, 1 MB, read-write): PID JSON files, made by save-as (`api.md`, `POST /pid_def/save`) or by `PUT /pid_files/userdata/<name>`; at most 32, read and delete through `/pid_files/…` (the active file cannot be deleted). Also `/userdata/ui/dashboards.json`, the dashboards layout document (`GET`/`PUT /dashboards`, at most 64 KiB, at least 8 KiB of flash kept free); `/userdata/ui` is a subfolder, so the flat PID file listing never shows it. Formatted on its first mount (an erased partition); the build never flashes it, so normal flashes keep it. A failed mount disables only that feature.
-- A failed `/defaults` mount leaves the core PIDs and no DTC text from flash; the rest runs.
+- A failed `/defaults` mount leaves no default PIDs and no DTC text from flash; the rest runs.
 
 ## DTC description database
 - Files: the `dtc_desc_path` file (`/sdcard/config/dtcs.bin` by default, `DTC_DESC_DB_PATH`) is tried first, then the built-in `/defaults/dtcs.bin`. A missing or unreadable override falls through to the built-in copy.

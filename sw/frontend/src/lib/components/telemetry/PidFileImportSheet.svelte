@@ -58,13 +58,12 @@
   });
 
   /** Status tag: the same tag classes the PIDs tab uses (sb-tag, k-ok, k-warn). Identical is the muted default. */
-  const STATUS: Record<Exclude<PidImportStatus, "builtin">, { label: string; tone: string }> = {
+  const STATUS: Record<PidImportStatus, { label: string; tone: string }> = {
     new: { label: "New", tone: "k-ok" },
     changed: { label: "Changed", tone: "k-warn" },
     identical: { label: "Identical", tone: "" },
   };
-  /** Only these can be ticked: a built-in PID is kept as it is. */
-  const selectable = $derived(pick ? defs : items.filter((item) => item.status !== "builtin").map((item) => item.def));
+  const selectable = $derived(pick ? defs : items.map((item) => item.def));
 
   const colorHex = (color: number) => safeHexColor("#" + Number(color).toString(16).padStart(6, "0"));
   const hexByte = (value: number) => `0x${value.toString(16).toUpperCase().padStart(2, "0")}`;
@@ -120,14 +119,11 @@
           title={def.name}
           sub={pidHex(def.pid, def.mode)}
           open={isOpen}
-          disabled={!pick && item.status === "builtin"}
           onpress={() => toggle(def.pid)}
         >
           {#snippet tags()}
             {#if pick}
               <!-- Choosing only: no status. -->
-            {:else if item.status === "builtin"}
-              <span class="muted" role="img" title="Built-in PID: cannot be edited or removed" aria-label="Built-in PID: cannot be edited or removed"><Icon name="lock" size={14} /></span>
             {:else}
               <span class="sb-tag {STATUS[item.status].tone}"><i class="dot"></i>{STATUS[item.status].label}</span>
             {/if}

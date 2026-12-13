@@ -10,7 +10,6 @@
 #include "../../../main/include/http_parse.hpp"
 #include "../../../main/include/storage_paths.hpp"
 #include "input_limits.hpp"
-#include "pid_core.hpp"
 #include "pid_json.hpp"
 #include "unity.h"
 
@@ -188,10 +187,20 @@ void test_shipped_pid_files_parse_and_fit(void)
     const pidjson::ParseResult parsed = pidjson::parse(root, defs);
     TEST_ASSERT_TRUE_MESSAGE(parsed.ok, parsed.ok ? name : parsed.reason);
     cJSON_Delete(root);
-    std::vector<uint16_t> replaced;
-    pidcore::overrideChanged(defs, replaced);  // the boot path
-    std::vector<PIDDefinitionData> full;
-    TEST_ASSERT_EQUAL_INT_MESSAGE(ESP_OK, pidcore::merged(defs, full, 256), name);
+    TEST_ASSERT_TRUE_MESSAGE(defs.size() <= 256, name);
+    if (std::string(name) == "pid_def.json")
+    {
+      // The six former core PIDs live only in this file.
+      for (uint16_t pid : {0x04, 0x05, 0x0C, 0x0D, 0x0F, 0x10})
+      {
+        bool found = false;
+        for (const auto& d : defs)
+        {
+          found = found || d.pid == pid;
+        }
+        TEST_ASSERT_TRUE_MESSAGE(found, "former core pid missing from default pid_def.json");
+      }
+    }
   }
 }
 

@@ -22,7 +22,7 @@ export function sdCardFileEndpoint(path: string, isDirectory = false): string {
   return `/api/v1/sd_card/file${encodedPath}`;
 }
 
-/** A firmware refusal. `code` is the firmware's machine code (for example PID_BUILTIN), when it sent one. */
+/** A firmware refusal. `code` is the firmware's machine code (for example BAD_NAME), when it sent one. */
 export class ApiError extends Error {
   readonly code?: string;
 

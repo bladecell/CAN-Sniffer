@@ -332,22 +332,15 @@ esp_err_t setupObd(void*)
         return ret;
     }
 
-    // The core PIDs exist with or without an SD card or a PID file.
-    const esp_err_t coreRet = obd.replacePIDDefinitions({});
-    if (coreRet != ESP_OK)
-    {
-        ESP_LOGE(TAG, "Failed to install the core PIDs: %s", esp_err_to_name(coreRet));
-    }
-
     // The active file is the NVS pid_def_path: flash (/defaults, /userdata) or the SD card. A failed or missing load
-    // leaves the core PIDs installed above; nothing is written or created.
+    // leaves an empty database; nothing is written or created.
     const auto pidPath = SUPERVISOR::getInstance().get_pid_def_path();
-    ret                = SUPERVISOR::getInstance().load_pid_def_from_json(pidPath.c_str(), true);
+    ret                = SUPERVISOR::getInstance().load_pid_def_from_json(pidPath.c_str());
     if (ret != ESP_OK)
     {
-        ESP_LOGW(TAG, "PID file %s not loaded (%s), core PIDs only", pidPath.c_str(), esp_err_to_name(ret));
+        ESP_LOGW(TAG, "PID file %s not loaded (%s), no PIDs defined", pidPath.c_str(), esp_err_to_name(ret));
         applyStoredAutoPoll();
-        return ESP_OK;  // degrade: the core PIDs stay active, polling still works
+        return ESP_OK;  // degrade: empty database, the rest keeps running
     }
 
     applyStoredAutoPoll();

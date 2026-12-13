@@ -123,8 +123,6 @@ export interface PidDefinitionWire {
   color: number;
   icon: string;
   formula: string;
-  /** A core PID the firmware built in: read-only, cannot be edited or removed. */
-  builtin?: boolean;
 }
 
 export type CanBusState = "not_initialized" | "bus_off" | "not_connected" | "connected";
@@ -273,8 +271,6 @@ export interface PidDefinition {
   color: number; // Decimal color representation
   priority: number;
   icon: string;
-  /** A core PID the firmware built in: read-only. Never sent back to the device. Missing means false. */
-  builtin?: boolean;
 }
 
 export interface PidDataMetrics {

@@ -515,3 +515,9 @@ Decided by the user (card 319).
 - **How it closes:** `shutdown(SHUT_RD)` from the httpd task, then httpd's own EOF path. Rejected: `httpd_sess_trigger_close` (the queued delete does not re-check for a request that arrived meanwhile, and IDF's session delete does not guard one in flight) and `shutdown(SHUT_RDWR)` (the first build with it wedged the httpd task under 8 clients: no request completed and its control queue stayed full).
 - **Measured (V1_1 simulator, 7 runs of 1/2/4/8 clients):** the WebSocket stayed connected in every run, live PID rate 10.1-11.4/s, no HTTP connection errors (was 4-27 at 4 clients plus the dropped stream; 1-3 timeouts in some levels remain), no watchdog or wedge. 6 silent connections no longer lock the server out (next GET answered in 1.7 s); with 6 keep-alive connections open a new one is answered at once.
 - **Cost:** a connection that sends nothing for 2 s while the table is full is closed, and at most 4 idle keep-alive sockets stay open next to the WebSocket.
+
+## 2026-12-13: All PIDs editable, defaults in flash JSON
+Decided by the user (option 1).
+- **Choice:** the hardcoded core PID set (`pid_core.cpp`, `PID_BUILTIN` 403s, the `builtin` JSON key) is removed. The six former core PIDs (0x04, 0x05, 0x0C, 0x0D, 0x0F, 0x10) are ordinary items of `default_storage/pid_def.json`.
+- **Consequence:** every PID can be changed or removed. A missing or failed file load leaves an empty database, which is valid. The 256-item cap counts only real items. The boot load is as strict as `PUT`: an invalid file loads nothing.
+- **Supersedes:** the "core PIDs only" fallback in the entry on the NVS `pid_def_path`.
