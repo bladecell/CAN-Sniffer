@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import Icon from "$lib/Icon.svelte";
   import { auth } from "$lib/auth.svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
@@ -18,6 +18,7 @@
   import StorageGroup from "$lib/components/settings/StorageGroup.svelte";
   import AccessGroup from "$lib/components/settings/AccessGroup.svelte";
   import DeviceGroup from "$lib/components/settings/DeviceGroup.svelte";
+  import { settingsNav } from "$lib/settingsNav.svelte";
   import "$lib/components/settings/settings.css";
 
   const THEME_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
@@ -43,6 +44,19 @@
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
+  });
+
+  // A link from elsewhere (the crash alert): open the group, then scroll to its row.
+  $effect(() => {
+    const group = settingsNav.group;
+    if (!group) return;
+    const target = settingsNav.target;
+    settingsNav.group = null;
+    settingsNav.target = null;
+    query = "";
+    picked = group;
+    openId = group;
+    if (target) void tick().then(() => document.getElementById(target)?.scrollIntoView({ block: "center" }));
   });
 
   // Every read here is a device call: none while the device cannot answer. Offline, a failed read is not shown and is retried on reconnect.

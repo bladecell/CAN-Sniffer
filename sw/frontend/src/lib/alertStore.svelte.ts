@@ -34,7 +34,8 @@ export const alertStore = {
   add(message: string, type: Alert["type"] = "info", duration = TOAST_MS, action?: Alert["action"]) {
     // Date.now() instead of crypto.randomUUID(): the UI is served over plain HTTP, where randomUUID is unavailable.
     const id = Date.now() + Math.random();
-    for (const old of evictOldest(alerts.map((a) => a.id), MAX_TOASTS)) alertStore.remove(old);
+    const sticky = new Set([...timers].filter(([, t]) => t.leftMs === Infinity).map(([key]) => key));
+    for (const old of evictOldest(alerts.map((a) => a.id), MAX_TOASTS, sticky)) alertStore.remove(old);
     alerts.push({ id, message, type, action });
     timers.set(id, { handle: null, leftMs: duration, startedAt: 0 });
     start(id);

@@ -67,6 +67,7 @@ export const ROW = {
   update: { title: "Update", kw: "ota firmware app upload file bin" },
   uptime: { title: "Uptime", kw: "up running time" },
   lastReset: { title: "Last reset", kw: "restart reason boot" },
+  crashReport: { title: "Crash report", kw: "crash panic watchdog core dump report email" },
   freeMemory: { title: "Internal RAM", kw: "heap ram memory internal sram free" },
   debugMode: { title: "Debug mode", kw: "debug loopback simulator fake data test bench" },
   restart: { title: "Restart", kw: "reboot device reset" },
@@ -87,7 +88,7 @@ export const GROUP: Record<GroupId, GroupMeta> = {
   recorder: { id: "recorder", title: "Recorder", icon: "route", kw: "recorder trip start polling trigger automatic", rows: [ROW.autoPoll, ROW.recTrigger, ROW.recContinuous] },
   storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.dtcFile, ROW.dashboardsFile, ROW.sdBrowse, ROW.sdFormat] },
   access: { id: "access", title: "Access", icon: "lock", kw: "pin login log out password", rows: [ROW.session, ROW.savedPin, ROW.changePin] },
-  device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.update, ROW.uptime, ROW.lastReset, ROW.freeMemory, ROW.debugMode, ROW.restart] },
+  device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.update, ROW.uptime, ROW.lastReset, ROW.crashReport, ROW.freeMemory, ROW.debugMode, ROW.restart] },
 };
 
 export const GROUP_IDS: readonly GroupId[] = ["look", "wifi", "modem", "can", "sleep", "recorder", "storage", "access", "device"];

@@ -6,6 +6,11 @@ describe("evictOldest", () => {
     expect(evictOldest([1, 2, 3], 3)).toEqual([1]);
   });
 
+  test("keeps toasts that stay until closed while timed ones can go", () => {
+    expect(evictOldest([1, 2, 3], 3, new Set([1]))).toEqual([2]);
+    expect(evictOldest([1, 2, 3], 3, new Set([1, 2, 3]))).toEqual([1]);
+  });
+
   test("evicts nothing while there is room", () => {
     expect(evictOldest([1, 2], 3)).toEqual([]);
     expect(evictOldest([], 3)).toEqual([]);

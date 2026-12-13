@@ -9,6 +9,7 @@
   import { otaUpdate } from "$lib/otaUpdate.svelte";
   import type { OtaTarget } from "$lib/types";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
+  import { crashReport } from "$lib/crashReportStore.svelte";
   import { fetchReleases, rowState, type ReleaseFeed, type ReleaseTarget, type TargetRelease } from "$lib/releaseCheck";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
@@ -27,11 +28,14 @@
     else {
       // Dialogs that would send a file or restart the device close with the link.
       confirmRestart = false;
+      confirmErase = false;
       pending = null;
       installPending = null;
     }
   });
   const sys = $derived(vehicleStore.system);
+  const crash = $derived(sys.crash?.present ? sys.crash : null);
+  let confirmErase = $state(false);
   const loaded = $derived(sys.api_version > 0);
 
   let pickTarget: OtaTarget = "firmware";
@@ -180,7 +184,7 @@
 </div>
 {/if}
 
-{#if anyShown(q, GROUP.device, [ROW.uptime, ROW.lastReset, ROW.freeMemory, ROW.debugMode, ROW.restart])}
+{#if anyShown(q, GROUP.device, [ROW.uptime, ROW.lastReset, ROW.crashReport, ROW.freeMemory, ROW.debugMode, ROW.restart])}
 <div class="st-sec">
   <h2>System</h2>
   <div class="st-list">
@@ -189,6 +193,24 @@
     {/if}
     {#if show(ROW.lastReset)}
       <SettingRow title={ROW.lastReset.title} inline><span class="st-val">{loaded && sys.restart_reason ? sys.restart_reason : "-"}</span></SettingRow>
+    {/if}
+    {#if show(ROW.crashReport)}
+      {#if crash}
+        <SettingRow stack boxed title={ROW.crashReport.title} hint="Crash reason, firmware, build ID and a memory copy. Sent only by you.">
+          {#snippet badge()}<span class="chip c-crit"><Icon name="triangle-exclamation" size={14} />Stored</span>{/snippet}
+          <button type="button" class="btn" id="crash-report" aria-disabled={crashReport.busy} onclick={() => void crashReport.download()}>
+            <Icon name="download" size={16} />Download
+          </button>
+          <button type="button" class="btn" aria-disabled={crashReport.busy} onclick={() => void crashReport.email()}>
+            <Icon name="paper-plane" size={16} />Email
+          </button>
+          <button type="button" class="btn danger" aria-disabled={crashReport.busy || !online} onclick={() => !crashReport.busy && online && (confirmErase = true)}>
+            <Icon name="trash" size={16} />Erase
+          </button>
+        </SettingRow>
+      {:else}
+        <SettingRow title={ROW.crashReport.title} inline><span class="st-val" id="crash-report">{loaded ? "None" : "-"}</span></SettingRow>
+      {/if}
     {/if}
     {#if show(ROW.freeMemory)}
       <SettingRow title={ROW.freeMemory.title} inline>
@@ -218,6 +240,19 @@
   confirmLabel="Restart"
   onConfirm={restart}
   onCancel={() => (confirmRestart = false)}
+/>
+
+<Dialog
+  open={confirmErase}
+  title="Erase the crash data?"
+  message="The device forgets this crash. Download the report first if you want to keep it."
+  confirmLabel="Erase"
+  danger
+  onConfirm={() => {
+    confirmErase = false;
+    void crashReport.erase();
+  }}
+  onCancel={() => (confirmErase = false)}
 />
 
 <Dialog

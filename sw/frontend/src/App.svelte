@@ -13,7 +13,7 @@ import { connectionStore } from "$lib/connectionStore.svelte";
   import Toast from "./lib/components/Toast.svelte";
   import AuthDialog from "./lib/components/AuthDialog.svelte";
   import ApOpenBanner from "./lib/components/ApOpenBanner.svelte";
-  import CrashNotice from "./lib/components/CrashNotice.svelte";
+  import CrashAlert from "./lib/components/CrashAlert.svelte";
   import DevBypassBanner from "./lib/components/DevBypassBanner.svelte";
   import SessionDialog from "./lib/components/SessionDialog.svelte";
   import { auth } from "$lib/auth.svelte";
@@ -55,7 +55,6 @@ import { connectionStore } from "$lib/connectionStore.svelte";
 <main class="main-content">
   <DevBypassBanner />
   <ApOpenBanner />
-  <CrashNotice />
   {#if activeTab === "dashboard"}
     <DashboardPage />
   {:else if activeTab === "recorder"}
@@ -73,6 +72,7 @@ import { connectionStore } from "$lib/connectionStore.svelte";
 </main>
 
 <Toast />
+<CrashAlert />
 <AuthDialog />
 
 <style>

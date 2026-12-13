@@ -3,9 +3,12 @@ export const MAX_TOASTS = 3;
 /** Auto-dismiss delay. Paused while the pointer or focus is on the toast. */
 export const TOAST_MS = 5000;
 
-/** Ids to drop so that `max - 1` remain, leaving room for one incoming toast. Oldest first. */
-export function evictOldest(ids: readonly number[], max = MAX_TOASTS): number[] {
-  return ids.slice(0, Math.max(0, ids.length - (max - 1)));
+/** Ids to drop so that `max - 1` remain, leaving room for one incoming toast. Oldest first; toasts in `keep` (the ones that
+ * stay until closed) go only when nothing else is left to drop. */
+export function evictOldest(ids: readonly number[], max = MAX_TOASTS, keep: ReadonlySet<number> = new Set()): number[] {
+  const excess = ids.length - (max - 1);
+  if (excess <= 0) return [];
+  return [...ids.filter((id) => !keep.has(id)), ...ids.filter((id) => keep.has(id))].slice(0, excess);
 }
 
 /** The toast Esc dismisses: the newest. Null while a dialog or popover is open, since they own Esc. */
