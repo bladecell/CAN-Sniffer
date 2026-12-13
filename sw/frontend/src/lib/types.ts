@@ -88,6 +88,23 @@ export interface SystemStatus {
   /** Free internal RAM (bytes) and its low-water mark. Below 32 KiB REST routes answer 503 BUSY. */
   heap_internal_free: number;
   heap_internal_min: number;
+  /** The stored core dump (CRASH-REP2). Absent on older firmware. `id` changes with every dump, `""` when none. */
+  crash?: { present: boolean; size: number; id: string };
+}
+
+/** `GET /system/coredump` (gated). The optional fields come only with `present`. */
+export interface CoredumpSummary {
+  present: boolean;
+  id?: string;
+  size?: number;
+  valid?: boolean;
+  panic_reason?: string;
+  task?: string;
+  pc?: string;
+  elf_sha256?: string;
+  app_version: string;
+  app_elf_sha256: string;
+  restart_reason: string;
 }
 
 /** Wire response of GET /pid_def; optional bounds are serialized as null when unset. */

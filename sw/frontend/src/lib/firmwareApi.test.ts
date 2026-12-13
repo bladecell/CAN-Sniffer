@@ -24,7 +24,11 @@ describe("firmware API client", () => {
     await api.getSettings(); await api.patchSettings({ can: {} }); await api.startWifiScan(); await api.wifiScan();
     await api.recorder(); await api.startRecorder(); await api.stopRecorder(); await api.recorderTrips(); await api.patchRecorder({ trigger: "auto" });
     await api.armAccel(); await api.disarmAccel();
-    expect(calls).toHaveLength(53);
+    await api.coredump(); await api.coredumpRaw(); await api.eraseCoredump();
+    expect(calls).toHaveLength(56);
+    expect(calls).toContain("GET /api/v1/system/coredump");
+    expect(calls).toContain("GET /api/v1/system/coredump/raw");
+    expect(calls).toContain("DELETE /api/v1/system/coredump");
     expect(calls).toContain("GET /api/v1/dtc/db");
     expect(calls).toContain("GET /api/v1/dtc/db?path=%2Fsdcard%2Fa%20b.bin");
     expect(calls).toContain("POST /api/v1/recorder/accel/arm");
