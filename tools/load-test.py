@@ -16,7 +16,7 @@ session (that disconnects any open web page); without it a busy device is report
 The tool never sends the 0xA1 stop command. The default legacy mode retains its historical PATCH /obd2 polling
 behavior and also uses one WS client.
 Per level it prints success / 429 / 503 / other-status / timeout / error counts, latency p50 and p95, the WebSocket
-packet rate, and heap and the lowest task stack from GET /system (heap_free, heap_min_free, tasks).
+packet rate, and uptime, reset reason and heap from GET /system.
 Never calls clear_dtc, SD format or delete, OTA, or any pid_def write.
 """
 import argparse
@@ -338,14 +338,8 @@ def system_diagnostics(base_url: str, timeout: float) -> dict[str, Any]:
         data = json.loads(body)
         if not isinstance(data, dict):
             return {"system_status": "invalid_response"}
-        diag = {key: data[key] for key in ("uptime_s", "heap_free", "heap_min_free") if key in data}
-        tasks = data.get("tasks", [])
-        if not isinstance(tasks, list):
-            tasks = []
-        tasks = sorted((task for task in tasks if isinstance(task, dict)),
-                       key=lambda task: task.get("stack_free", 0))[:3]
-        diag["lowest_stacks"] = [(task.get("name"), task.get("stack_free")) for task in tasks]
-        return diag
+        keys = ("uptime_s", "restart_reason", "heap_free", "heap_min_free", "heap_internal_free", "heap_internal_min")
+        return {key: data[key] for key in keys if key in data}
     except (OSError, ValueError, TypeError, AttributeError):
         return {"system_status": "unavailable"}
     finally:
@@ -815,8 +809,7 @@ def diag(host):
         c.request("GET", "/api/v1/system")
         import json
         d = json.loads(c.getresponse().read())
-        tasks = sorted(d.get("tasks", []), key=lambda t: t["stack_free"])[:3]
-        return d.get("uptime_s"), d.get("heap_free"), d.get("heap_min_free"), [(t["name"], t["stack_free"]) for t in tasks]
+        return d.get("uptime_s"), d.get("heap_free"), d.get("heap_min_free"), d.get("heap_internal_min")
     except Exception as e:
         return None, None, None, repr(e)
 
@@ -866,7 +859,7 @@ def main():
     c = http.client.HTTPConnection(host, 80, timeout=5)
     c.request("PATCH", "/api/v1/obd2", '{"auto_poll": true}', {"Content-Type": "application/json"})
     print("poll start", c.getresponse().status)
-    print("start   uptime/heap_free/heap_min/lowest stacks:", diag(host))
+    print("start   uptime/heap_free/heap_min/internal_min:", diag(host))
     ws = [WsClient(host)]  # the firmware serves one WebSocket session
     for w in ws:
         w.start()
@@ -912,7 +905,7 @@ def main():
                   f"{sum(1 for s in st if isinstance(s, int) and s not in (200, 429, 503)):>5} {st.count('timeout'):>4} "
                   f"{st.count('error'):>4} {pct(ok, 50) * 1000:>6.0f} {pct(ok, 95) * 1000:>6.0f} {wsr:>8.1f}")
             print(f"    large GET / : {[b[0] for b in big]} latencies ms {[round(b[1] * 1000) for b in big][:6]}")
-            print("    after level uptime/heap_free/heap_min/lowest stacks:", diag(host))
+            print("    after level uptime/heap_free/heap_min/internal_min:", diag(host))
             time.sleep(3)
     finally:
         slow_stop.set()
@@ -923,7 +916,7 @@ def main():
         print("poll stop", c.getresponse().status)
         print("slow clients:", {k: slow_counts.count(k) for k in set(slow_counts)})
         print("ws clients:", [(w.packets, w.pongs, w.error) for w in ws])
-        print("end     uptime/heap_free/heap_min/lowest stacks:", diag(host))
+        print("end     uptime/heap_free/heap_min/internal_min:", diag(host))
 
 
 if __name__ == "__main__":

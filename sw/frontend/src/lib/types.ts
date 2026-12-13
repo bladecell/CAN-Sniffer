@@ -88,7 +88,6 @@ export interface SystemStatus {
   /** Free internal RAM (bytes) and its low-water mark. Below 32 KiB REST routes answer 503 BUSY. */
   heap_internal_free: number;
   heap_internal_min: number;
-  tasks: TaskStack[];
 }
 
 /** Wire response of GET /pid_def; optional bounds are serialized as null when unset. */
@@ -109,11 +108,6 @@ export interface PidDefinitionWire {
   formula: string;
   /** A core PID the firmware built in: read-only, cannot be edited or removed. */
   builtin?: boolean;
-}
-
-export interface TaskStack {
-  name: string;
-  stack_free: number;
 }
 
 export type CanBusState = "not_initialized" | "bus_off" | "not_connected" | "connected";

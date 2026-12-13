@@ -876,15 +876,15 @@ class ReadOnlyLoadTest(unittest.TestCase):
       load_test.http.client.HTTPConnection = original
     self.assertEqual(diagnostics, {"system_status": 503})
 
-  def test_system_diagnostics_extracts_heap_and_lowest_stacks(self) -> None:
+  def test_system_diagnostics_extracts_uptime_and_heap(self) -> None:
     class FakeResponse:
       status = 200
 
       def read(self, limit: int) -> bytes:
         if limit != load_test.MAX_DIAGNOSTIC_BYTES + 1:
           raise AssertionError("diagnostic read was not size-limited")
-        return (b'{"uptime_s":9,"heap_free":42,"tasks":['
-                b'{"name":"worker","stack_free":8},{"name":"idle","stack_free":3}]}')
+        return (b'{"uptime_s":9,"restart_reason":"USB reset","heap_free":42,"heap_internal_min":7,'
+                b'"component_status":[]}')
 
     class FakeConnection:
       def __init__(self, *_: Any, **__: Any) -> None:
@@ -909,8 +909,8 @@ class ReadOnlyLoadTest(unittest.TestCase):
     finally:
       load_test.http.client.HTTPConnection = original
     self.assertEqual(diagnostics["uptime_s"], 9)
-    self.assertEqual(diagnostics["heap_free"], 42)
-    self.assertEqual(diagnostics["lowest_stacks"], [("idle", 3), ("worker", 8)])
+    self.assertEqual(diagnostics, {"uptime_s": 9, "restart_reason": "USB reset", "heap_free": 42,
+                                   "heap_internal_min": 7})
 
   def test_handshake_timeout_reports_live_worker_and_returns_boundedly(self) -> None:
     release = threading.Event()
@@ -945,7 +945,7 @@ class ReadOnlyLoadTest(unittest.TestCase):
         duration=2.0,
         ws_packets=4,
         ws_pongs=2,
-        diagnostics={"uptime_s": 12, "heap_free": 1000, "tasks": []},
+        diagnostics={"uptime_s": 12, "heap_free": 1000},
     )
     self.assertIn("'timeout': 1", report)
     self.assertIn("packet_rate=2.0/s", report)

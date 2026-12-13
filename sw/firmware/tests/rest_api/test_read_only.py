@@ -37,11 +37,14 @@ def test_system_schema(api, device_reachable):
         "battery_voltage",
         "sd_card_detected",
         "component_status",
+        "keep_awake",
+        "sd_card_unavailable",
         "heap_free",
         "heap_min_free",
-        "tasks",
+        "heap_internal_free",
+        "heap_internal_min",
     }
-    for field in ("api_version", "heap_free", "heap_min_free"):
+    for field in ("api_version", "heap_free", "heap_min_free", "heap_internal_free", "heap_internal_min"):
         assert isinstance(payload[field], int) and not isinstance(payload[field], bool)
     assert isinstance(payload["app_version"], str)
     assert isinstance(payload["uptime_s"], int)
@@ -57,12 +60,6 @@ def test_system_schema(api, device_reachable):
         assert set(component) == {"name", "status"}
         assert isinstance(component["name"], str)
         assert isinstance(component["status"], str)
-    assert isinstance(payload["tasks"], list)
-    for task in payload["tasks"]:
-        assert isinstance(task, dict)
-        assert set(task) == {"name", "stack_free"}
-        assert isinstance(task["name"], str)
-        assert isinstance(task["stack_free"], int) and not isinstance(task["stack_free"], bool)
 
 
 def test_can_bus_schema(api, device_reachable):

@@ -33,7 +33,6 @@ export class VehicleStore {
         heap_min_free: 0,
         heap_internal_free: 0,
         heap_internal_min: 0,
-        tasks: [],
     });
 
     // Every read the page makes shares two slots, so mount-time loads and the open reload never burst the device's HTTP server.
