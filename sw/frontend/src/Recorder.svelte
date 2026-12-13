@@ -5,7 +5,12 @@
   import { sdCardStore } from "$lib/sdCardStore.svelte";
   import { tripViewer } from "$lib/tripViewer.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
-  import { formatBytes, sidecarName, tripRows, type TripRow } from "$lib/recorderView";
+  import { elapsedClock, formatBytes, sidecarName, tripRows, type TripRow } from "$lib/recorderView";
+  import { parseTripMeta, type TripMeta } from "$lib/tripMeta";
+  import { firmwareApi } from "$lib/firmwareApi.svelte";
+  import { SD_DIRS } from "$lib/sdPaths";
+  import { readTextLimited } from "$lib/tripCsv";
+  import { SIDECAR_MAX_BYTES } from "$lib/tripPids";
   import Icon from "$lib/Icon.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import ViewHeader from "$lib/components/listDetail/ViewHeader.svelte";
@@ -33,6 +38,32 @@
   let mode = $state<"trip" | "zero">("trip");
   type RunRow = TripRow & { resultMs: number | null };
   const runs = $derived<RunRow[]>(recordingStore.runs.map((r) => ({ key: r.name, name: r.name, size: r.size, sidecar: r.sidecar, live: false, resultMs: r.result_ms })));
+  const metaCache = new Map<string, TripMeta | null>();
+  let meta = $state<{ name: string; value: TripMeta | null } | null>(null);
+  const selectedName = $derived.by(() => {
+    const t = mode === "zero" ? (runs.find((x) => x.key === selectedRun) ?? runs[0]) : (trips.find((x) => x.key === selected) ?? trips[0]);
+    return t && !t.live && t.sidecar ? t.name : null;
+  });
+  // The sidecar of a finished trip never changes, so it is read once per name.
+  $effect(() => {
+    const name = selectedName;
+    if (!name || !online) return;
+    if (metaCache.has(name)) {
+      meta = { name, value: metaCache.get(name) ?? null };
+      return;
+    }
+    let stale = false;
+    void (async () => {
+      let value: TripMeta | null = null;
+      try {
+        const r = await firmwareApi.downloadSdFile(`${SD_DIRS.trips}/${sidecarName(name)}`);
+        if (r.ok) value = parseTripMeta(await readTextLimited(r, SIDECAR_MAX_BYTES));
+      } catch {}
+      metaCache.set(name, value);
+      if (!stale) meta = { name, value };
+    })();
+    return () => (stale = true);
+  });
   const runBlocked = $derived(runBlock(online, !sdMissing));
   const run = $derived(accelButton(recordingStore.status?.accel ?? null, online, runBlocked, recordingStore.accelBusy));
 
@@ -174,6 +205,30 @@
             <dd class="rv-num">{t.resultMs === null ? "Aborted before 100 km/h" : formatSeconds(t.resultMs)}</dd>
             <dt>CSV size</dt>
             <dd class="rv-num">{formatBytes(t.size)}</dd>
+            {#if t.sidecar}
+              <dt>Summary</dt>
+              <dd>{sidecarName(t.name)}</dd>
+            {/if}
+            <dt>Data file</dt>
+            <dd>{t.name}</dd>
+            {#if meta && meta.name === t.name && !meta.value}
+              <dt>Details</dt>
+              <dd>Couldn't read the summary file</dd>
+            {:else if meta && meta.name === t.name && meta.value}
+              {@const m = meta.value}
+              {#if m.rows !== null}
+                <dt>Samples</dt>
+                <dd class="rv-num">{m.rows.toLocaleString("en")}{m.dropped ? `, ${m.dropped.toLocaleString("en")} dropped` : ""}</dd>
+              {/if}
+              {#if m.vin}
+                <dt>VIN</dt>
+                <dd class="rv-num">{m.vin}</dd>
+              {/if}
+              {#if m.fw}
+                <dt>Firmware</dt>
+                <dd class="rv-num">{m.fw}</dd>
+              {/if}
+            {/if}
           </dl>
           <div class="rv-acts">
             <a class="btn pri" href="#telemetry" onclick={() => tripViewer.request(t.name)}>
@@ -249,6 +304,40 @@
           <dd class="rv-num">{t.live ? "Writing" : formatBytes(t.size)}</dd>
           <dt>Summary</dt>
           <dd>{t.sidecar ? sidecarName(t.name) : "Missing. Power was cut or the card was removed mid-trip."}</dd>
+          {#if !t.live}
+            <dt>Data file</dt>
+            <dd>{t.name}</dd>
+          {/if}
+          {#if meta && meta.name === t.name && !meta.value}
+            <dt>Details</dt>
+            <dd>Couldn't read the summary file</dd>
+          {:else if meta && meta.name === t.name && meta.value}
+            {@const m = meta.value}
+            {#if m.pidCount !== null}
+              <dt>PIDs</dt>
+              <dd class="rv-num">{m.pidCount}</dd>
+            {/if}
+            {#if m.durationMs !== null}
+              <dt>Time span</dt>
+              <dd class="rv-num">{elapsedClock(m.durationMs)}</dd>
+            {/if}
+            {#if m.rows !== null}
+              <dt>Rows</dt>
+              <dd class="rv-num">{m.rows.toLocaleString("en")}{m.dropped ? `, ${m.dropped.toLocaleString("en")} dropped` : ""}</dd>
+            {/if}
+            {#if !m.complete}
+              <dt>Ended</dt>
+              <dd>Not closed cleanly (power cut or card removed)</dd>
+            {/if}
+            {#if m.vin}
+              <dt>VIN</dt>
+              <dd class="rv-num">{m.vin}</dd>
+            {/if}
+            {#if m.fw}
+              <dt>Firmware</dt>
+              <dd class="rv-num">{m.fw}</dd>
+            {/if}
+          {/if}
         </dl>
         {#if t.live}
           <p class="rv-muted">Still writing. Stop the recording to download or delete.</p>
