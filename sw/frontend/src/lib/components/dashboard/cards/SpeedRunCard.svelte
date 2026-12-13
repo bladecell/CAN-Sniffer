@@ -34,26 +34,6 @@
     min-width: 0;
     padding: 8px 12px 16px;
     color: var(--text);
-    container-type: size;
-    overflow: hidden;
-  }
-  /* Small card heights (3 rows is 192 px): tighten the body so nothing is cut off. */
-  @container (max-height: 215px) {
-    .hd {
-      margin-bottom: -4px;
-    }
-    .body :global(.sr) {
-      gap: 4px;
-    }
-    .body :global(.sr-rest) {
-      display: none;
-    }
-    .body :global(.sr-bar i) {
-      height: 14px;
-    }
-    .body :global(.sr-v) {
-      font-size: clamp(1.1rem, 8cqi, 1.5rem);
-    }
   }
   .body {
     display: grid;
