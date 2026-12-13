@@ -385,6 +385,7 @@ User-approved firmware-wide change.
 - **Choice:** 3 async workers (was 6) and `max_open_sockets` 5 (was 7). One phone or laptop uses the frontend, so REST concurrency is low; the PID and raw streams run on WebSockets. Queue depth follows (2 x workers = 6).
 - **Measured (V1_1, 8 MB PSRAM, one client):** internal free at +4 s 40407 -> 68583 B, at +61 s 40379 -> 68519 B, minimum 9820 -> 34636 B. Worker stack free at about 88 s: 6476, 5792, 4116 of 8192 B, so stacks stay at 8 KiB.
 - **Cost:** a fourth simultaneous connection is refused, and parallel REST requests queue behind 3 workers.
+- **Correction (2026-12-13, card 317):** a new connection to a full table is not refused. `lru_purge_enable` closes the least recently used socket that holds no async request, and with 4 or more requests in flight that is the WebSocket. Measured: 4 concurrent HTTP clients drop the PID stream every time.
 - **Not done:** 8 KiB admission threshold unchanged (raise later), Wi-Fi buffer counts unchanged. `WS broadcast dropped` (about 4 per 5 s) is unchanged by this and tracked on WS-DROP1.
 
 ## 2026-12-04: Flash defaults and user data, 16 MB on v2 (card 0248, FLASHDEF-1..6)
