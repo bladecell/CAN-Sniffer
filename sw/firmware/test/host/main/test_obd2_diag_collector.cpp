@@ -676,6 +676,24 @@ static void test_diag_duplicate_and_wrong_sequence_variants(void)
     TEST_ASSERT_EQUAL_UINT32(0, c.responders());
 }
 
+static void test_diag_extra_consecutive_frame_after_a_complete_message_is_harmless(void)
+{
+    DiagCollector c;
+    startDtc(c);
+    const auto a = segment(dtcPayload(0x43, {0x0101, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106, 0x0107}));  // FF + 2 CF
+    feedAll(c, 0x7E8, a, 0);
+    const DiagFrameResult dup = feed(c, 0x7E8, a[2], 5);  // surplus CF with the next sequence number
+    TEST_ASSERT_EQUAL_INT(ESP_OK, dup.err);
+    TEST_ASSERT_FALSE(dup.sendFlowControl);
+    RawFrame next = a[2];
+    next.data[0]  = 0x23;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, feed(c, 0x7E8, next, 6).err);
+    TEST_ASSERT_EQUAL_UINT32(0, c.activeSessions());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(DiagStatus::Complete), static_cast<int>(c.poll(6 + T.quietGapMs)));
+    TEST_ASSERT_EQUAL_UINT32(7, c.dtcCount());
+    TEST_ASSERT_TRUE(hasDtc(c, 0x0107));
+}
+
 static void test_diag_foreign_ids_and_degenerate_input_are_ignored(void)
 {
     DiagCollector c;
@@ -952,6 +970,7 @@ extern "C" void run_obd2_diag_collector_tests(void)
     RUN_TEST(test_diag_hostile_first_frame_lengths);
     RUN_TEST(test_diag_bad_sequence_drops_only_that_ecus_session);
     RUN_TEST(test_diag_duplicate_and_wrong_sequence_variants);
+    RUN_TEST(test_diag_extra_consecutive_frame_after_a_complete_message_is_harmless);
     RUN_TEST(test_diag_foreign_ids_and_degenerate_input_are_ignored);
     RUN_TEST(test_diag_flow_control_targets_the_physical_id_never_functional);
     RUN_TEST(test_diag_first_response_wait_runs_from_the_request);
