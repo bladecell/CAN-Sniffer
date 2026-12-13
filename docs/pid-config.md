@@ -1,6 +1,6 @@
 # PID configuration
 
-The PID database is loaded from a JSON file on flash or the SD card when OBD2 starts, and can be changed at runtime (add, replace, remove). Runtime changes live in RAM only until `POST /api/v1/pid_def/save` writes them to a file. There is no automatic persistence.
+The PID database is loaded from a JSON file on flash or the SD card when OBD2 starts, and can be changed at runtime (add, replace, remove). `PUT /api/v1/pid_def` replaces the set and saves it to the active file in the same call. Add (`POST /pid_def`) and delete change RAM only until `POST /api/v1/pid_def/save` writes them to a file.
 
 - Active file: the NVS value `pid_def_path` (`system` section of `/api/v1/settings`) is the source of truth. Default `/defaults/pid_def.json` (`PID_DEF_DB_PATH` in `supervisor.hpp`), the read-only flash copy built from `sw/firmware/default_storage/pid_def.json`. Allowed roots: `/sdcard`, `/defaults`, `/userdata` (`sd-card.md`, Flash storage). A device that already stores `/sdcard/config/pid_def.json` keeps it: there is no migration. `GET /api/v1/pid_files` lists the selectable files.
 - Load: `setup_obd()` in the supervisor reads the active file at boot and again on every wake from sleep. It goes through the same code as `PUT /api/v1/pid_def`, so the file must pass the validation below, and an invalid file loads nothing (all or nothing). A missing, unreadable or invalid file (or no SD card for an `/sdcard` path) is not an error: the database is empty. Nothing is written or seeded.

@@ -355,7 +355,7 @@ export class VehicleStore {
         this.setClearState(clearCancel(this.clearState));
     };
 
-    /** Apply, step 1: PUT the whole set to the device, then reload it. Returns the failure reason, or null. */
+    /** Apply: PUT the whole set to the device, which also saves it to its file, then reload it. Returns the failure reason, or null. */
     async writePidDefinitions(definitions: PidDefinition[]): Promise<string | null> {
         try {
             const normalized = definitions.map((definition) => normalizePidDefinition(definition));
@@ -377,17 +377,6 @@ export class VehicleStore {
             return null;
         } catch (e) {
             console.error("Failed to replace PIDs:", e);
-            return e instanceof Error ? e.message : "Unknown error";
-        }
-    }
-
-    /** Apply, step 2: POST /pid_def/save writes the device's set to its configured file. Returns the failure reason, or null. */
-    async saveConfiguredPids(): Promise<string | null> {
-        try {
-            const result = await parseJsonResponse<{ status?: string; reason?: string }>(await firmwareApi.savePidDefinitions());
-            return result.status === "success" ? null : result.reason || "Unknown error";
-        } catch (e) {
-            console.error("Failed to save PIDs:", e);
             return e instanceof Error ? e.message : "Unknown error";
         }
     }

@@ -220,7 +220,7 @@ Decided by the user ("recommended" on all points).
 ## 2026-10-29: Telemetry SD tab and Apply (UI13b)
 - **Open file** merges the file's PIDs into the list as drafts (reviewed in Changes); the device is not touched.
 - **SD folder** is a frontend-only setting kept in this browser's localStorage, default `/sdcard/configs`. Files are opened from the listed folder, so the folder of the last opened file is the current folder.
-- **Apply** is two steps until FW-FLASHPID lands: `PUT /pid_def` for the chosen rows, then `POST /pid_def/save`. If only the save fails, Retry repeats only the save.
+- **Apply** is one call: `PUT /pid_def` for the chosen rows also saves the active file (changed 2026-12-13, see below). A failed save answers an error and Retry repeats the whole call.
 
 ## 2026-11-02: Dashboard redesign (UI-DASH-4..10)
 Decided by the user in a design interview.
@@ -534,3 +534,9 @@ Decided by the user (card 323, option "v1.2 trigger settings").
 - **Choice:** `app_main` installs `cJSON_InitHooks` with `heap_caps_malloc_prefer` (PSRAM, then internal) and `heap_caps_free`. Trees are only built and freed in tasks.
 - **Measured (V1_1, simulator, one browser tab reconnecting):** `GET /pid_def` transient 24 KB to 1.2 KB; `heap_internal_min` 25 s after boot 6468 to 39804 B.
 - **Not done:** the 8 KiB admission floor is unchanged. Other small-allocation sources (std::string, vectors) still use internal RAM.
+
+## 2026-12-13: Apply is one call, no out-of-sync flag (cards 0324, 0067)
+- **Choice:** `PUT /pid_def` will also save to the active PID file, so the live set and the file cannot differ. The two-step Apply (`PUT`, then `POST /pid_def/save`) goes away.
+- **Why:** the PID JSON already lives on flash (`/defaults`, `/userdata`, FLASHDEF-1..6), so the dedicated flash partition in FW-FLASHPID is not needed. One call is a simpler contract than a dirty flag that every client must read.
+- **Superseded:** FW-SYNC (card 0067, `pid_dirty` flag) and FW-FLASHPID. A failed save must be returned in the PUT response. Batch edits through one Apply to limit flash wear.
+- **Built:** card 0325. The frontend Apply makes one call.

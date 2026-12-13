@@ -34,3 +34,4 @@ target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/.
 target_sources(${COMPONENT_LIB} PRIVATE "test_ota_core.cpp")
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../components/ota/include")
 target_sources(${COMPONENT_LIB} PRIVATE "test_ota_policy.cpp")
+target_sources(${COMPONENT_LIB} PRIVATE "test_pid_apply.cpp")

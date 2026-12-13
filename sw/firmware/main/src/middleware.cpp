@@ -48,6 +48,7 @@
 #include "raw_tx_policy.hpp"
 #include "recorder.hpp"
 #include "recorder_http.hpp"
+#include "pid_apply.hpp"
 #include "pid_file_store.hpp"
 #include "pid_json.hpp"
 #include "response_rules.hpp"
@@ -1462,6 +1463,42 @@ static cJSON* pid_put_error(const char* reason)
     return root;
 }
 
+static auto pid_save_step(SUPERVISOR& sup)
+{
+    return [&sup](const char* path) {
+        const SUPERVISOR::PidDefinitionSaveResult r = sup.save_pid_def_to_json(path);
+        return pid_apply::SaveOutcome{r.error, r.sd_card_busy};
+    };
+}
+
+static auto pid_persist_step(SUPERVISOR& sup)
+{
+    return [&sup](const char* path) { return sup.set_active_pid_def_path(path); };
+}
+
+// Error answer of a failed pid save, shared by POST /pid_def/save and PUT /pid_def. Only call when r.error != ESP_OK or
+// r.pathNotPersisted.
+static MiddlewareJsonResult pid_save_failure(const pid_apply::Result& r)
+{
+    cJSON* root = cJSON_CreateObject();
+    if (root == nullptr)
+    {
+        return json_result(nullptr, 500);
+    }
+    cJSON_AddStringToObject(root, "status", "error");
+    if (r.error == ESP_OK)
+    {
+        // The copy is on flash, but NVS still names the read-only file.
+        cJSON_AddStringToObject(root, "reason", "Saved, but pid_def_path was not updated");
+        cJSON_AddStringToObject(root, "pid_def_path", r.target);
+        return json_result(root, 500);
+    }
+    cJSON_AddStringToObject(root, "reason", r.sdBusy ? "SD card busy" : esp_err_to_name(r.error));
+    const int status =
+        r.sdBusy || r.error == ESP_ERR_INVALID_STATE ? 503 : status_for_error(r.error, 400);
+    return json_result(root, status);
+}
+
 cJSON* m_pid_def_put(cJSON* data, int* http_status)
 {
     if (http_status != nullptr)
@@ -1480,19 +1517,32 @@ cJSON* m_pid_def_put(cJSON* data, int* http_status)
         return pid_put_error(parsed.reason);
     }
 
-    esp_err_t result = OBD2::getInstance().replacePIDDefinitions(definitions);
-    if (result != ESP_OK)
+    SUPERVISOR&             sup   = SUPERVISOR::getInstance();
+    const pid_apply::Result saved = pid_apply::replaceAndSave(
+        sup.get_pid_def_path().c_str(), [&]() { return OBD2::getInstance().replacePIDDefinitions(definitions); },
+        pid_save_step(sup), pid_persist_step(sup));
+
+    if (!saved.replaced)
     {
-        const int status = status_for_error(result, 422);
         if (http_status != nullptr)
         {
-            *http_status = status;
+            *http_status = status_for_error(saved.error, 422);
         }
-        return pid_put_error(esp_err_to_name(result));
+        return pid_put_error(esp_err_to_name(saved.error));
     }
 
-    // There is deliberately no success JSON tree. The model commit is the
-    // final fallible operation performed by this path.
+    // The live set is replaced. A failed save leaves it live and answers like POST /pid_def/save.
+    if (saved.error != ESP_OK || saved.pathNotPersisted)
+    {
+        MiddlewareJsonResult failure = pid_save_failure(saved);
+        if (http_status != nullptr)
+        {
+            *http_status = failure.http_status;
+        }
+        return failure.body;
+    }
+
+    // There is deliberately no success JSON tree.
     if (http_status != nullptr)
     {
         *http_status = 204;
@@ -1619,8 +1669,8 @@ static constexpr const char* kPidPathReason = "pid_def_path must be under /sdcar
 // written as a copy under /userdata (storage_paths::saveAsTarget) and that copy becomes the active pid_def_path.
 MiddlewareJsonResult m_pid_def_save(cJSON* payload)
 {
-    SUPERVISOR::PidDefinitionSaveResult result = {ESP_OK, false};
-    FixedText<256>                      target = SUPERVISOR::getInstance().get_pid_def_path();
+    SUPERVISOR&    sup    = SUPERVISOR::getInstance();
+    FixedText<256> target = sup.get_pid_def_path();
 
     if (payload != nullptr)
     {
@@ -1641,24 +1691,16 @@ MiddlewareJsonResult m_pid_def_save(cJSON* payload)
         target.set(obj->valuestring);
     }
 
-    bool saveAs = false;
-    if (storage_paths::readOnly(target.c_str()))
+    pid_apply::Result r;
+    if (!pid_apply::resolveTarget(target.c_str(), r.target, sizeof(r.target), r.saveAs))
     {
-        char copy[256];
-        if (!storage_paths::saveAsTarget(target.c_str(), copy, sizeof(copy)))
-        {
-            return json_result(json_error_body("Cannot derive a /userdata name for the read-only file"), 400);
-        }
-        target.set(copy);
-        saveAs = true;
+        return json_result(json_error_body("Cannot derive a /userdata name for the read-only file"), 400);
     }
+    pid_apply::saveTarget(r, pid_save_step(sup), pid_persist_step(sup));
 
-    result = SUPERVISOR::getInstance().save_pid_def_to_json(target.c_str());
-
-    esp_err_t persisted = ESP_OK;
-    if (result.error == ESP_OK && saveAs)
+    if (r.error != ESP_OK || r.pathNotPersisted)
     {
-        persisted = SUPERVISOR::getInstance().set_active_pid_def_path(target.c_str());
+        return pid_save_failure(r);
     }
 
     cJSON* root = cJSON_CreateObject();
@@ -1666,31 +1708,10 @@ MiddlewareJsonResult m_pid_def_save(cJSON* payload)
     {
         return json_result(nullptr, 500);
     }
-
-    if (result.error == ESP_OK && persisted == ESP_OK)
-    {
-        cJSON_AddStringToObject(root, "status", "success");
-        cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
-        cJSON_AddBoolToObject(root, "saved_as", saveAs);
-        return json_result(root, 200);
-    }
-
-    cJSON_AddStringToObject(root, "status", "error");
-    if (result.error != ESP_OK)
-    {
-        cJSON_AddStringToObject(root, "reason", result.sd_card_busy ? "SD card busy" : esp_err_to_name(result.error));
-    }
-    else
-    {
-        // The copy is on flash, but NVS still names the read-only file.
-        cJSON_AddStringToObject(root, "reason", "Saved, but pid_def_path was not updated");
-        cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
-        return json_result(root, 500);
-    }
-
-    const int status = result.sd_card_busy || result.error == ESP_ERR_INVALID_STATE ? 503
-                                                                                     : status_for_error(result.error, 400);
-    return json_result(root, status);
+    cJSON_AddStringToObject(root, "status", "success");
+    cJSON_AddStringToObject(root, "pid_def_path", r.target);
+    cJSON_AddBoolToObject(root, "saved_as", r.saveAs);
+    return json_result(root, 200);
 }
 
 constexpr size_t kMaxPidFiles = 48;

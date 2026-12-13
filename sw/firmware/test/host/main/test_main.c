@@ -29,6 +29,7 @@ void run_can_mode_tests(void);
 void run_raw_tx_policy_tests(void);
 void run_raw_flow_control_tests(void);
 void run_keep_awake_http_tests(void);
+void run_pid_apply_tests(void);
 void run_power_settings_tests(void);
 void run_manual_sleep_http_tests(void);
 void run_atomic_file_tests(void);
@@ -124,6 +125,7 @@ void app_main(void)
     run_raw_tx_policy_tests();
     run_raw_flow_control_tests();
     run_keep_awake_http_tests();
+    run_pid_apply_tests();
     run_heap_admission_tests();
     run_socket_reclaim_tests();
     run_ota_core_tests();

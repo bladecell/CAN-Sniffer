@@ -60,15 +60,13 @@
 
   // A failed Apply keeps its PIDs so Retry runs the same write again. The list is inert while Apply runs.
   let applying = $state(false);
-  let failure = $state<{ reason: string; pids: number[]; saveOnly?: boolean } | null>(null);
+  let failure = $state<{ reason: string; pids: number[] } | null>(null);
 
-  /** Apply step 1 writes the chosen changes to the device. Step 2 saves the device's set to its file. */
+  /** Apply writes the chosen changes to the device in one call. The device also saves them to its PID file. */
   async function apply(pids: number[]) {
     if (applying || pids.length === 0) return;
-    const saveOnly = failure?.saveOnly;
     applying = true;
     failure = null;
-    if (saveOnly) return saveToDevice(pids);
     const chosen = new Set(pids);
     const items = telemetryStore.local_piddef.map((row) => ({
       pid: pidOf(row),
@@ -79,23 +77,14 @@
     }));
 
     const written = await vehicleStore.writePidDefinitions(definitionsToApply(items, chosen));
+    applying = false;
     if (written) {
-      applying = false;
       failure = { reason: written, pids };
       return;
     }
     telemetryStore.restoreFromDevice(chosen);
     for (const pid of chosen) telemetryStore.deselectedChanges.delete(pid);
-
-    await saveToDevice(pids);
-  }
-
-  async function saveToDevice(pids: number[]) {
-    failure = null;
-    const saved = await vehicleStore.saveConfiguredPids();
-    applying = false;
-    if (saved) failure = { reason: `It is on the device, but the file was not saved. ${saved}`, pids, saveOnly: true };
-    else alertStore.add(`Applied ${pids.length} ${pids.length === 1 ? "change" : "changes"} and saved them on the device`, "success");
+    alertStore.add(`Applied ${pids.length} ${pids.length === 1 ? "change" : "changes"} and saved them on the device`, "success");
   }
 
   function applyChosen() {
