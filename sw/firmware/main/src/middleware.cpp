@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cinttypes>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,8 @@
 #include <vector>
 
 #include "cJSON.h"
+#include "crash_dump.hpp"
+#include "esp_app_desc.h"
 #include "dashboards_store.hpp"
 #include "dtc_db.hpp"
 #include "fixed_text.hpp"
@@ -570,6 +573,18 @@ MiddlewareJsonResult m_system_get()
 
     cJSON_AddItemToObject(root, "component_status", component_status);
 
+    // Open like the rest of /system, so the UI can tell the user before login; the details are under the gated /system/coredump.
+    const crash_dump::Info dump  = crash_dump::info();
+    cJSON*                 crash = cJSON_AddObjectToObject(root, "crash");
+    if (crash != nullptr)
+    {
+        char id[9];
+        (void)snprintf(id, sizeof(id), "%08" PRIx32, dump.id);
+        cJSON_AddBoolToObject(crash, "present", dump.present);
+        cJSON_AddNumberToObject(crash, "size", dump.size);
+        cJSON_AddStringToObject(crash, "id", dump.present ? id : "");
+    }
+
     // No per-task stacks here: uxTaskGetSystemState scans every stack in a kernel critical section, and a flood of
     // GET /system with it starved IDLE0 into task watchdog resets (WDT-3). The supervisor logs them ~60 s after boot.
     cJSON_AddNumberToObject(root, "heap_free", esp_get_free_heap_size());
@@ -577,6 +592,35 @@ MiddlewareJsonResult m_system_get()
     cJSON_AddNumberToObject(root, "heap_internal_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddNumberToObject(root, "heap_internal_min", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
 
+    return json_result(root);
+}
+
+// GET /system/coredump (CRASH-REP2): what the stored dump says, plus the running app, so a report names both builds.
+MiddlewareJsonResult m_coredump_get()
+{
+    const crash_dump::Info dump = crash_dump::info();
+    cJSON*                 root = cJSON_CreateObject();
+    if (root == nullptr)
+    {
+        return json_result(nullptr, 500);
+    }
+    char hex[11];
+    cJSON_AddBoolToObject(root, "present", dump.present);
+    if (dump.present)
+    {
+        (void)snprintf(hex, sizeof(hex), "%08" PRIx32, dump.id);
+        cJSON_AddStringToObject(root, "id", hex);
+        cJSON_AddNumberToObject(root, "size", dump.size);
+        cJSON_AddBoolToObject(root, "valid", dump.valid);
+        cJSON_AddStringToObject(root, "panic_reason", dump.reason);
+        cJSON_AddStringToObject(root, "task", dump.task);
+        (void)snprintf(hex, sizeof(hex), "0x%08" PRIx32, dump.pc);
+        cJSON_AddStringToObject(root, "pc", dump.summary ? hex : "");
+        cJSON_AddStringToObject(root, "elf_sha256", dump.elfSha);
+    }
+    cJSON_AddStringToObject(root, "app_version", APP_VERSION_STRING);
+    cJSON_AddStringToObject(root, "app_elf_sha256", esp_app_get_elf_sha256_str());  // same length as the dump's
+    cJSON_AddStringToObject(root, "restart_reason", SUPERVISOR::getInstance().get_restart_reason());
     return json_result(root);
 }
 

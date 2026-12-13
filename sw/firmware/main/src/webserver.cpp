@@ -28,6 +28,7 @@
 #include "body_reader.hpp"
 #include "button.h"
 #include "cJSON.h"
+#include "crash_dump.hpp"
 #include "esp_check.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
@@ -738,6 +739,72 @@ esp_err_t index_handler(httpd_req_t* req, void* arg)
 esp_err_t g_system_index_handler(httpd_req_t* req, void* arg)
 {
     return send_json_response(req, m_system_get());
+}
+
+// CRASH-REP2. GET /system/coredump: the stored dump's summary. GET /system/coredump/raw: the image as the partition holds
+// it (decode with `idf.py coredump-info -c <file>` and the ELF whose SHA matches). DELETE /system/coredump: erase it.
+esp_err_t g_coredump_handler(httpd_req_t* req, void* arg)
+{
+    return send_json_response(req, m_coredump_get());
+}
+
+struct CoredumpSink
+{
+    httpd_req_t* req;
+    size_t       sent;
+};
+
+esp_err_t g_coredump_raw_handler(httpd_req_t* req, void* arg)
+{
+    CoredumpSink sink{req, 0};
+    const esp_err_t err = crash_dump::stream(
+        [](void* ctx, const void* data, size_t len) -> esp_err_t
+        {
+            auto* s = static_cast<CoredumpSink*>(ctx);
+            if (s->sent == 0 && (httpd_resp_set_type(s->req, "application/octet-stream") != ESP_OK ||
+                                 httpd_resp_set_hdr(s->req, "Content-Disposition", "attachment; filename=\"coredump.bin\"") != ESP_OK ||
+                                 httpd_resp_set_hdr(s->req, "X-Content-Type-Options", "nosniff") != ESP_OK ||
+                                 httpd_resp_set_hdr(s->req, "Cache-Control", "no-store") != ESP_OK))
+            {
+                return ESP_FAIL;
+            }
+            s->sent += len;
+            return httpd_resp_send_chunk(s->req, static_cast<const char*>(data), len);
+        },
+        &sink);
+    if (err == ESP_OK)
+    {
+        return httpd_resp_send_chunk(req, nullptr, 0);
+    }
+    if (sink.sent != 0)
+    {
+        return ESP_FAIL;  // headers are out: only closing the connection tells the client the body is short
+    }
+    if (err == ESP_ERR_NOT_FOUND)
+    {
+        return AsyncWebServer::sendError(req, 404, "No core dump stored");
+    }
+    if (err == ESP_ERR_INVALID_STATE)
+    {
+        return AsyncWebServer::sendError(req, 503, "Core dump busy", http_error::kBusy);
+    }
+    return AsyncWebServer::sendError(req, 500, "Core dump read failed");
+}
+
+esp_err_t d_coredump_handler(httpd_req_t* req, void* arg)
+{
+    // Nothing stored: answer without erasing, a blank partition needs no flash wear.
+    const esp_err_t err = crash_dump::info().present ? crash_dump::erase() : ESP_OK;
+    if (err == ESP_ERR_INVALID_STATE)
+    {
+        return AsyncWebServer::sendError(req, 503, "Core dump busy", http_error::kBusy);
+    }
+    if (err != ESP_OK)
+    {
+        return AsyncWebServer::sendError(req, 500, "Core dump erase failed");
+    }
+    httpd_resp_set_status(req, "204 No Content");
+    return httpd_resp_send(req, nullptr, 0);
 }
 
 esp_err_t g_wifi_scan_handler(httpd_req_t* req, void* arg)
