@@ -3,6 +3,7 @@
   import type { TableMode } from "$lib/canBus/canBusStore.svelte";
   import Icon from "$lib/Icon.svelte";
   import CanByteTile from "./CanByteTile.svelte";
+  import Table from "$lib/components/Table.svelte";
   import SelectMenu from "$lib/components/SelectMenu.svelte";
   import { placePopup } from "$lib/popoverAnchor";
   import { FILTER_FIELDS, opsFor, parseFilterValue, type FilterField, type FilterOp, type FilterRule } from "$lib/canBus/canFilter";
@@ -251,27 +252,17 @@
         </div>
       </div>
       <div class="ft-scroll" onscroll={onScroll} {@attach trackUnder} {@attach syncBar}>
-      <table class="ft-tbl">
-        <colgroup>
-          {#each vis as c, i (c.key)}<col style:width={i === vis.length - 1 ? undefined : `${c.w}px`} />{/each}
-        </colgroup>
-        <thead class="sr-only">
-          <tr>
-            {#each vis as c (c.key)}<th scope="col">{c.label}</th>{/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#if mode === "log"}
-            {#each shownRows as row (row)}
-              {@render line(row)}
-            {/each}
-          {:else}
-            {#each shownById as row (row.key)}
-              {@render line(row)}
-            {/each}
-          {/if}
-        </tbody>
-      </table>
+      <Table columns={vis.map((c, i) => ({ key: c.key, label: c.label, w: i === vis.length - 1 ? undefined : `${c.w}px` }))} hideHead minWidth="{minW}px">
+        {#if mode === "log"}
+          {#each shownRows as row (row)}
+            {@render line(row)}
+          {/each}
+        {:else}
+          {#each shownById as row (row.key)}
+            {@render line(row)}
+          {/each}
+        {/if}
+      </Table>
       </div>
     </div>
   {/if}
@@ -517,42 +508,14 @@
     color: var(--muted);
     white-space: nowrap;
   }
-  .ft-tbl {
-    width: 100%;
-    min-width: var(--min);
-    table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0 4px;
-    font-size: 0.92rem;
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .ft-tbl td {
-    padding: 9px 12px;
-    background: var(--row);
-    white-space: nowrap;
+  .ft-scroll :global(td) {
     font-variant-numeric: tabular-nums;
   }
-  .ft-tbl td:first-child {
-    border-radius: var(--r-ctl) 0 0 var(--r-ctl);
-    position: relative;
-  }
-  .ft-tbl td:last-child {
-    border-radius: 0 var(--r-ctl) var(--r-ctl) 0;
-  }
-  .ft-tbl tbody tr {
+  .ft-scroll :global(tbody tr) {
     cursor: pointer;
   }
-  .ft-tbl tbody tr:hover td {
-    background: var(--hov);
-  }
-  .ft-tbl tr.sel td,
-  .ft-tbl tr.sel:hover td {
+  .ft-scroll :global(tr.sel td),
+  .ft-scroll :global(tr.sel:hover td) {
     background: color-mix(in srgb, var(--accent) 24%, var(--hov));
   }
   .id {
@@ -562,7 +525,7 @@
   .ft-sub {
     padding-left: 1.5rem;
   }
-  .ft-tbl td.bcell {
+  .ft-scroll :global(td.bcell) {
     padding: 4px 3px;
   }
   .parsed:not(.muted) {

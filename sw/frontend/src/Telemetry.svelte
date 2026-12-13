@@ -18,6 +18,7 @@
   import { TELEMETRY_VIEW, TelemetryView } from "$lib/telemetryChart/viewState.svelte";
   import { PLOT_COUNTS, gridColumns, migratePlotCount, type PlotCount } from "$lib/telemetryChart/layout";
   import { canToggleTicks, chartPidsOf, deselectOnEscape, deselectOnPointer } from "$lib/telemetryChart/selection";
+  import Table, { type TableColumn } from "$lib/components/Table.svelte";
   import { statsColumnPx } from "$lib/telemetryChart/statsColumns";
   import { freezeWin, resumeWin } from "$lib/telemetryChart/window";
   import { formatValue } from "$lib/telemetryChart/math";
@@ -61,6 +62,10 @@
   let fsIndex = $state(-1);
   let activeStats = $state<PlotModel["stats"]>([]);
   let statsTableW = $state(0);
+  const statCols: TableColumn[] = [
+    { key: "name", label: "Active plot" },
+    ...["Now", "Min", "Avg", "Max"].map((label) => ({ key: label, label, num: true, w: "var(--stat-col, 76px)" })),
+  ];
 
   const PLOT_HEIGHT: Record<PlotCount, number> = { 1: 370, 2: 265, 4: 235, 6: 200 };
   const LANE_HEIGHT: Record<PlotCount, number> = { 1: 110, 2: 90, 4: 72, 6: 72 };
@@ -415,32 +420,19 @@
 
       <section class="card stats" aria-label="Statistics">
         <div class="stats-wrap" bind:clientWidth={statsTableW} style="--stat-col: {statsColumnPx(statsTableW)}px">
-        <table>
-          <caption class="sr">Statistics for the active plot, visible window</caption>
-          <colgroup>
-            <col />
-            <col class="n" />
-            <col class="n" />
-            <col class="n" />
-            <col class="n" />
-          </colgroup>
-          <thead>
-            <tr><th>Active plot</th><th class="n">Now</th><th class="n">Min</th><th class="n">Avg</th><th class="n">Max</th></tr>
-          </thead>
-          <tbody>
-            {#each activeStats as r (r.id)}
-              <tr>
-                <td><span class="sw"><i style="--sw: {r.color}"></i><span>{r.name}</span></span></td>
-                <td class="num"><span class="v">{r.now === null ? "N/A" : formatValue(r.now)}</span>{#if r.now !== null && r.unit}<span class="u">{r.unit}</span>{/if}</td>
-                <td class="num"><span class="v">{formatValue(r.min)}</span>{#if r.unit}<span class="u">{r.unit}</span>{/if}</td>
-                <td class="num"><span class="v">{formatValue(r.avg)}</span>{#if r.unit}<span class="u">{r.unit}</span>{/if}</td>
-                <td class="num"><span class="v">{formatValue(r.max)}</span>{#if r.unit}<span class="u">{r.unit}</span>{/if}</td>
-              </tr>
-            {:else}
-              <tr><td colspan="4" class="none">{activeIdx < 0 ? "Select a plot to see its stats" : activePids.length === 0 ? "No PIDs on this plot" : "No samples in the visible window"}</td></tr>
-            {/each}
-          </tbody>
-        </table>
+        <Table variant="rules" columns={statCols} caption="Statistics for the active plot, visible window">
+          {#each activeStats as r (r.id)}
+            <tr>
+              <td><span class="sw"><i style="--sw: {r.color}"></i><span>{r.name}</span></span></td>
+              <td class="num"><span class="v">{r.now === null ? "N/A" : formatValue(r.now)}</span>{#if r.now !== null && r.unit}<span class="u">{r.unit}</span>{/if}</td>
+              <td class="num"><span class="v">{formatValue(r.min)}</span>{#if r.unit}<span class="u">{r.unit}</span>{/if}</td>
+              <td class="num"><span class="v">{formatValue(r.avg)}</span>{#if r.unit}<span class="u">{r.unit}</span>{/if}</td>
+              <td class="num"><span class="v">{formatValue(r.max)}</span>{#if r.unit}<span class="u">{r.unit}</span>{/if}</td>
+            </tr>
+          {:else}
+            <tr><td colspan="4" class="none">{activeIdx < 0 ? "Select a plot to see its stats" : activePids.length === 0 ? "No PIDs on this plot" : "No samples in the visible window"}</td></tr>
+          {/each}
+        </Table>
         </div>
       </section>
       </ContextScope>
@@ -733,53 +725,15 @@
   .stats-wrap {
     min-width: 0;
   }
-  .stats table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
-    background: transparent;
-  }
-  .stats thead,
-  .stats tbody,
-  .stats th,
-  .stats td {
-    background: transparent;
-  }
-  .sr {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .stats th {
-    padding: 10px 6px 10px 0;
-    text-align: left;
-    color: var(--muted);
-    font-weight: 700;
-    font-size: 0.85rem;
-    white-space: nowrap;
-  }
-  .stats th.n {
-    text-align: right;
-    padding-right: 6px;
-  }
-  .stats td {
-    padding: 8px 6px 8px 0;
+  .stats :global(td) {
     text-align: right;
     font-weight: 700;
-    border-top: 1px solid var(--hair);
   }
   .stats td:first-child {
     font-weight: 800;
     text-align: left;
     min-width: 0;
     white-space: normal;
-  }
-  .stats col.n {
-    width: var(--stat-col, 76px);
   }
   .stats .sw {
     display: flex;
@@ -813,24 +767,24 @@
      shares a column with a long name. Wider cards keep the table, with the name beside the values. The switch is
      on the card's own width, not the window's, so a narrow desktop window with the side panel open still gets it. */
   @container stats (max-width: 520px) {
-    .stats table {
+    .stats :global(table) {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
-    .stats col,
-    .stats colgroup,
-    .stats thead,
-    .stats tbody,
+    .stats :global(col),
+    .stats :global(colgroup),
+    .stats :global(thead),
+    .stats :global(tbody),
     .stats tr {
       display: contents;
     }
-    .stats thead th:first-child {
+    .stats :global(thead th:first-child) {
       display: none;
     }
-    .stats th {
+    .stats :global(th) {
       padding: 6px 0 8px;
     }
-    .stats th.n {
+    .stats :global(th.num) {
       padding-right: 0;
     }
     .stats td {
