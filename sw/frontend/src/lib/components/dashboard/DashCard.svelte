@@ -115,18 +115,25 @@
   let full = $state(false);
   let hold: { timer: number; x: number; y: number } | null = null;
   let swallowClick = false;
+  const holdEnd = ["pointerup", "pointercancel", "dragstart"] as const;
   function holdCancel() {
     if (hold) clearTimeout(hold.timer);
     hold = null;
+    for (const t of holdEnd) window.removeEventListener(t, holdCancel, true);
   }
   function holdDown(e: PointerEvent) {
-    if (editing || e.button !== 0 || (e.target as Element).closest(".db-fs, dialog")) return;
+    if (editing || e.button !== 0) return;
+    // Hit-test the point as well: Firefox retargets a press on a disabled button to the card.
+    const skip = ".db-fs, dialog, button, a, input, select";
+    if ((e.target as Element).closest(skip) || document.elementFromPoint(e.clientX, e.clientY)?.closest(skip)) return;
     holdCancel();
+    // A release outside the card, or a drag, never reaches the card's own handlers.
+    for (const t of holdEnd) window.addEventListener(t, holdCancel, true);
     hold = {
       x: e.clientX,
       y: e.clientY,
       timer: window.setTimeout(() => {
-        hold = null;
+        holdCancel();
         swallowClick = true;
         full = true;
       }, 500),
@@ -379,8 +386,9 @@
     border: 0;
     background: none;
     color: var(--muted);
-    cursor: pointer;
     opacity: 0;
+    /* Keyboard only: hidden, it would sit on top of a card's own top-right control. Pointer users hold or right-click. */
+    pointer-events: none;
   }
   .db-fs:focus-visible {
     opacity: 1;
