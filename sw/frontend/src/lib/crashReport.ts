@@ -1,7 +1,7 @@
 import type { CoredumpSummary } from "./types";
 
-/** Where the Email button addresses the report. Empty: the mail opens without a recipient (CRASH-REP3, open in decisions.md). */
-export const CRASH_REPORT_EMAIL = "";
+/** Where the Email button addresses the report: the owner's GitHub address (CRASH-REP4, decisions.md). */
+export const CRASH_REPORT_EMAIL = "github@bum.anonaddy.com";
 
 const SEEN_KEY = "cs-crash-seen";
 

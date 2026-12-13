@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildReport, crashMailto, markDumpSeen, reportFileName, seenDumpId } from "./crashReport";
+import { CRASH_REPORT_EMAIL, buildReport, crashMailto, markDumpSeen, reportFileName, seenDumpId } from "./crashReport";
 import type { CoredumpSummary } from "./types";
 
 const summary: CoredumpSummary = {
@@ -45,6 +45,11 @@ describe("crash mail", () => {
     expect(url.searchParams.get("subject")).toBe("CAN Sniffer crash report 1.2.4 a1b2c3d4");
     expect(url.searchParams.get("body")).toContain("Reason: LoadProhibited");
     expect(url.searchParams.get("body")).toContain("Attach f.json");
+  });
+
+  test("addresses the owner by default", () => {
+    expect(decodeURIComponent(new URL(crashMailto(summary, "f.json")).pathname)).toBe(CRASH_REPORT_EMAIL);
+    expect(CRASH_REPORT_EMAIL).toContain("@");
   });
 
   test("falls back to the restart reason when the dump has none", () => {
