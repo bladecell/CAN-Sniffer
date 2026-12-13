@@ -7,8 +7,9 @@ import type { SdEntry } from "./sdBrowser";
 export const DASHBOARDS_DEVICE = "/userdata/ui/dashboards.json";
 /** Where the layout lived before it moved to the device. Read once to migrate, never written or deleted. */
 export const LEGACY_SD_PATH = "config/dashboards.json";
-/** Where "Save to SD card" writes the layout (firmware path; the upload takes the card-relative LEGACY_SD_PATH). */
-export const SD_DASHBOARDS = "/sdcard/config/dashboards.json";
+/** Where "Save to SD card" writes the layout, in a subfolder so the flat PID file listing never shows it. */
+export const SD_DASHBOARDS = "/sdcard/config/ui/dashboards.json";
+const SD_DASHBOARDS_REL = "config/ui/dashboards.json";
 export const LOCAL_KEY = "can-sniffer.dashboards";
 /** The firmware's PUT limit, in UTF-8 bytes. */
 export const MAX_DOC_BYTES = 64 * 1024;
@@ -112,7 +113,7 @@ export async function saveToCard(doc: DashboardsDoc, upload: (path: string, blob
   const out = docJson(doc);
   if ("message" in out) return out.message;
   try {
-    const res = await upload(LEGACY_SD_PATH, new Blob([out.json], { type: "application/json" }));
+    const res = await upload(SD_DASHBOARDS_REL, new Blob([out.json], { type: "application/json" }));
     return res.ok ? null : `Upload failed (HTTP ${res.status}).`;
   } catch (e) {
     return msg(e);

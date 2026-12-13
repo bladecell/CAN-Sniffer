@@ -116,6 +116,8 @@
   async function saveDashboardsToCard() {
     savingToCard = true;
     try {
+      const dir = await firmwareApi.createSdDirectory("config/ui");
+      if (!dir.ok) return void alertStore.add(`Not saved: ${sdCardStore.explain(`Folder failed (HTTP ${dir.status}).`)}`, "error");
       const err = await saveToCard(dashboardDocStore.current(), (path, blob) => firmwareApi.uploadSdFile(path, blob));
       if (err) return void alertStore.add(`Not saved: ${sdCardStore.explain(err)}`, "error");
       if (await settingsStore.save("system", { dashboards_path: SD_DASHBOARDS }, false)) void dashboardDocStore.sync();
