@@ -501,3 +501,8 @@ Decided by the user (card 0312): after a crash reset the web UI tells the user o
 - **Firmware:** a gated endpoint reports whether a dump is present and serves and erases it (CRASH-REP2).
 - **Frontend:** a one-time notice on connect after a crash reset, remembered per dump, with what the file contains stated before anything is sent (CRASH-REP3).
 - **Open:** the email recipient address (needed from the owner), erase after download, and whether a brownout reset counts as a crash to show.
+
+## 2026-12-13: REST workers stay pinned to CPU0 (WDT-2, WDT-3)
+Decided by the user (card 318), superseding the "revert the pin" answer on card 316 after new data.
+- **Measured (V1_1 simulator, 3 runs each):** with WDT-3 in (`GET /system` no longer scans task stacks), the pinned image ran 4 concurrent `GET /system` clients with 0 task watchdog resets and kept the live PID rate at 11.0-11.5 updates/s at 1-2 clients. Unpinned: also 0 resets, but the live rate fell to 6.2-8.1/s. `/system` is now cheap enough that 1-2 clients reach the 50 req/s limit, and unpinned priority-5 workers then take CPU1 from the poll, receive and stream tasks (priority 1-2).
+- **Why the resets happened before:** the stack scan in `GET /system` ran `uxTaskGetSystemState` in a kernel critical section on every call; a flood of it on CPU0 starved IDLE0. Removing the scan (WDT-3) removed the resets; the supervisor still logs stack high-water marks about 60 s after boot.
