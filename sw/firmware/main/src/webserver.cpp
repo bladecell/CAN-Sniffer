@@ -431,6 +431,18 @@ static esp_err_t get_path_pid(httpd_req_t* req, const char* route, int* value)
     return to_esp_err(http_parse::pathInt(req->uri, route, value));
 }
 
+// Like get_path_pid, but a bad or out-of-range PID is ESP_ERR_INVALID_ARG and a route without a PID segment leaves
+// *value at -1 and returns ESP_OK (the list form).
+static esp_err_t get_path_pid_checked(httpd_req_t* req, const char* route, int* value)
+{
+    esp_err_t err = get_path_pid(req, route, value);
+    if (err == ESP_ERR_INVALID_ARG || (err == ESP_OK && (*value < 0 || *value > 0xFFFF)))
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
+}
+
 // Checks the request's query keys against a whitelist (http_parse::queryKeys). `present` has bit i set when allowed[i]
 // occurs. ESP_ERR_INVALID_ARG for an unknown or repeated key.
 static esp_err_t check_query_keys(httpd_req_t* req, const char* const* allowed, size_t n, unsigned* present)
@@ -1401,17 +1413,9 @@ esp_err_t p_clear_dtc_index_handler(httpd_req_t* req, void* arg)
 esp_err_t g_pid_def_index_handler(httpd_req_t* req, void* arg)
 {
     int target_pid = -1;
-    esp_err_t pid_path = get_path_pid(req, "/api/v1/pid_def/", &target_pid);
-    if (pid_path == ESP_ERR_INVALID_ARG)
+    if (get_path_pid_checked(req, "/api/v1/pid_def/", &target_pid) != ESP_OK)
     {
         return AsyncWebServer::sendError(req, 400, "Invalid PID requested");
-    }
-    if (pid_path == ESP_OK)
-    {
-        if (target_pid < 0 || target_pid > 0xFFFF)
-        {
-            return AsyncWebServer::sendError(req, 400, "Invalid PID requested");
-        }
     }
     return send_json_response(req, m_pid_def_get(target_pid));
 }
@@ -1495,17 +1499,9 @@ esp_err_t p_pid_def_load_index_handler(httpd_req_t* req, void* arg)
 esp_err_t d_pid_def_index_handler(httpd_req_t* req, void* arg)
 {
     int target_pid = -1;
-    esp_err_t pid_path = get_path_pid(req, "/api/v1/pid_def/", &target_pid);
-    if (pid_path == ESP_ERR_INVALID_ARG)
+    if (get_path_pid_checked(req, "/api/v1/pid_def/", &target_pid) != ESP_OK)
     {
         return AsyncWebServer::sendError(req, 400, "Invalid PID requested");
-    }
-    if (pid_path == ESP_OK)
-    {
-        if (target_pid < 0 || target_pid > 0xFFFF)
-        {
-            return AsyncWebServer::sendError(req, 400, "Invalid PID requested");
-        }
     }
     return send_json_response(req, m_pid_def_delete(target_pid));
 }
@@ -1513,17 +1509,9 @@ esp_err_t d_pid_def_index_handler(httpd_req_t* req, void* arg)
 esp_err_t g_pid_data_index_handler(httpd_req_t* req, void* arg)
 {
     int target_pid = -1;
-    esp_err_t pid_path = get_path_pid(req, "/api/v1/pid_data/", &target_pid);
-    if (pid_path == ESP_ERR_INVALID_ARG)
+    if (get_path_pid_checked(req, "/api/v1/pid_data/", &target_pid) != ESP_OK)
     {
         return AsyncWebServer::sendError(req, 400, "Invalid PID requested");
-    }
-    if (pid_path == ESP_OK)
-    {
-        if (target_pid < 0 || target_pid > 0xFFFF)
-        {
-            return AsyncWebServer::sendError(req, 400, "Invalid PID requested");
-        }
     }
     return send_json_response(req, m_pid_data_get(target_pid));
 }
