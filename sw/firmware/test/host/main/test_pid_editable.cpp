@@ -12,6 +12,7 @@ namespace
 class Model : public OBD2DataModel
 {
 public:
+  using OBD2DataModel::removePidUnguarded;
     Model()
     {
         pidMapMtx        = xSemaphoreCreateMutex();
@@ -95,7 +96,7 @@ static void test_former_core_pid_can_be_removed(void)
     TEST_ASSERT_EQUAL_INT(ESP_OK, m.replace(formerCore("Engine RPM")));
     for (uint16_t pid : FORMER_CORE)
     {
-        TEST_ASSERT_EQUAL_INT(ESP_OK, m.removePID(pid));
+        TEST_ASSERT_EQUAL_INT(ESP_OK, m.removePidUnguarded(pid));
     }
     TEST_ASSERT_EQUAL_UINT32(0, m.getPIDDEFSize());
 }

@@ -13,6 +13,7 @@ namespace
 class Model : public OBD2DataModel
 {
 public:
+  using OBD2DataModel::removePidUnguarded;
     Model()
     {
         pidMapMtx        = xSemaphoreCreateMutex();
@@ -160,7 +161,7 @@ static void test_add_edit_remove_persist_as_json(void)
     TEST_ASSERT_EQUAL_STRING("(A*256+B)/8", edited.formula.c_str());
 
     // remove
-    TEST_ASSERT_EQUAL_INT(ESP_OK, m.removePID(5));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, m.removePidUnguarded(5));
     TEST_ASSERT_EQUAL_UINT32(4, m.getPIDDEFSize());
 
     // the saved JSON reloads to the same definitions, and a second save is identical

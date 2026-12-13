@@ -101,7 +101,7 @@ esp_err_t OBD2DataModel::addPID(uint32_t id, uint8_t mode, uint16_t pid, uint8_t
         });
 }
 
-esp_err_t OBD2DataModel::removePID(uint16_t pid)
+esp_err_t OBD2DataModel::removePidUnguarded(uint16_t pid)
 {
     return withPidMapLock(
         [&]() -> esp_err_t
@@ -697,7 +697,7 @@ std::vector<std::string> OBD2DataModel::getDTC(uint8_t mode) const
     return result;
 }
 
-void OBD2DataModel::subscribe(PidUpdateCallback cb)
+void OBD2DataModel::subscribeUnguarded(PidUpdateCallback cb)
 {
     if (!subscribers_mtx_ || xSemaphoreTake(subscribers_mtx_, portMAX_DELAY) != pdTRUE)
     {

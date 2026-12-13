@@ -11,6 +11,7 @@ namespace
 class Model : public OBD2DataModel
 {
 public:
+  using OBD2DataModel::removePidUnguarded;
     Model()
     {
         pidMapMtx        = xSemaphoreCreateMutex();

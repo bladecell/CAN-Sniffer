@@ -10,6 +10,7 @@ namespace
 class TestModel : public OBD2DataModel
 {
 public:
+  using OBD2DataModel::removePidUnguarded;
     TestModel()
     {
         pidMapMtx        = xSemaphoreCreateMutex();
@@ -121,9 +122,9 @@ static void test_add_duplicate_and_remove(void)
     TEST_ASSERT_EQUAL_INT(ESP_OK, m.add(0x01, 0x0C, 2, "A"));
     TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, m.add(0x01, 0x0C, 2, "B"));
     TEST_ASSERT_TRUE(m.pidExists(0x0C));
-    TEST_ASSERT_EQUAL_INT(ESP_OK, m.removePID(0x0C));
+    TEST_ASSERT_EQUAL_INT(ESP_OK, m.removePidUnguarded(0x0C));
     TEST_ASSERT_FALSE(m.pidExists(0x0C));
-    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, m.removePID(0x0C));
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, m.removePidUnguarded(0x0C));
 }
 
 static void test_add_pid_rejects_a_spec_that_would_frame_wrong(void)

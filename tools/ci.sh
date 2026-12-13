@@ -75,7 +75,7 @@ idf.py -C "$FW" size
 # --- cppcheck on our sources only, from the compile database ---
 # Run from $FW: cppcheck matches --file-filter against project-relative paths.
 # -D__cplusplus=201703L makes esp_log.h use ##__VA_ARGS__ (cppcheck 2.17 cannot preprocess its __VA_OPT__ branch).
-# Suppressed: returnByReference (a copy is thread-safe), duplInheritedMember (OBD2 hides OBD2DataModel members; review).
+# Suppressed: returnByReference (a copy is thread-safe).
 command -v cppcheck >/dev/null || { echo "cppcheck not installed (pacman -S cppcheck, or build it into ~/.local)"; exit 1; }
 step "cppcheck"
 filters=()
@@ -83,7 +83,7 @@ for d in "${SRC_DIRS[@]}"; do filters+=("--file-filter=$d/*"); done
 ( cd "$FW" && cppcheck --project=build/compile_commands.json "${filters[@]}" -D__cplusplus=201703L \
     --enable=warning,performance,portability --inline-suppr \
     --suppress=missingIncludeSystem --suppress=unmatchedSuppression --suppress=normalCheckLevelMaxBranches \
-    --suppress=returnByReference --suppress=duplInheritedMember --suppress='*:components/tinyexpr/*' --suppress="*:$IDF_PATH/*" --suppress='*:*/managed_components/*' \
+    --suppress=returnByReference --suppress='*:components/tinyexpr/*' --suppress="*:$IDF_PATH/*" --suppress='*:*/managed_components/*' \
     --error-exitcode=1 --quiet -j"$(nproc)" )
 
 # --- clang-tidy (esp-clang via tools/clang-tidy.sh; config in sw/firmware/.clang-tidy; any finding fails) ---

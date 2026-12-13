@@ -140,7 +140,6 @@ public:
     std::vector<uint16_t> getPIDs() const;
 
     using PidUpdateCallback = std::function<void(uint16_t pid)>;
-    void                           subscribe(PidUpdateCallback cb);
     std::vector<PidUpdateCallback> subscribers_;
 
     void runPidUpdateCallbacks(uint16_t pid, const std::atomic<bool>* stopRequested = nullptr);
@@ -167,7 +166,6 @@ public:
                                     const std::vector<PollRequest>& recurringRequests,
                                     const std::vector<uint16_t>& supportedCurrentPids);
 
-    esp_err_t removePID(uint16_t pid);
 
     // PID Definitions and Data Storage
     std::map<uint16_t, PIDDefinition> PID_DEF;
@@ -181,6 +179,9 @@ public:
     PIDPriorityQueue pollQueue;
 
 protected:
+    // Unguarded: OBD2 wraps both with lifecycle admission; they are not part of the public API.
+    void      subscribeUnguarded(PidUpdateCallback cb);
+    esp_err_t removePidUnguarded(uint16_t pid);
     mutable SemaphoreHandle_t pidMapMtx = nullptr;
     mutable SemaphoreHandle_t subscribers_mtx_ = nullptr;
     bool                      _isSup(uint16_t pid) const;

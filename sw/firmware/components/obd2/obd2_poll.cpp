@@ -171,7 +171,7 @@ esp_err_t OBD2::removePID(uint16_t pid)
     {
         return ESP_ERR_TIMEOUT;
     }
-    return OBD2DataModel::removePID(pid);
+    return OBD2DataModel::removePidUnguarded(pid);
 }
 
 PollRequest OBD2::makePollRequest(uint32_t id, uint8_t mode, uint32_t pid, uint8_t len, uint32_t interval,
