@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "esp_http_server.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -27,8 +28,8 @@ public:
         uint32_t       async_worker_stack_size    = 8192;
         int            worker_core_id             = tskNO_AFFINITY;
         uint32_t       max_requests_per_sec       = 50;
-        // Called from the httpd task for every socket that closes, clean or not (peer reset, timeout, LRU purge), after
-        // the socket is closed. Lets callers drop per-connection state. Must not block.
+        // Called from the httpd task for every socket that closes, clean or not (peer reset, timeout, idle reclaim),
+        // after the socket is closed. Lets callers drop per-connection state. Must not block.
         void (*on_socket_closed)(int fd) = nullptr;
         // Runs in the httpd task for every REST request, before the rate limit and before the request is queued.
         // `routeArg` is the arg given to registerRoute(). Return false after answering the request itself (sendError);
@@ -150,6 +151,15 @@ private:
     void (*socketClosedHook_)(int fd) = nullptr;
     bool (*requestFilter_)(httpd_req_t* req, void* routeArg) = nullptr;
     static void closeSocket(httpd_handle_t hd, int sockfd);
+    // Full socket table: close the oldest idle HTTP socket, never the WebSocket or a busy one (socket_reclaim.hpp).
+    static esp_err_t openSocket(httpd_handle_t hd, int sockfd);
+    static void      reclaimWork(void* arg);
+    void             reclaimIfFull(int newFd);
+    void             queueReclaim();  // any task; at most one reclaim job waits in httpd's control queue
+    uint8_t          maxOpenSockets_ = 0;
+    // One-shot retry while the table is full and nothing can be reclaimed yet (all busy, or fresh connections inside
+    // their grace). Without it, sockets that never send keep a full table full: httpd stops accepting while full.
+    esp_timer_handle_t reclaimTimer_ = nullptr;
 
     uint32_t max_requests_per_sec_  = 50;
     uint32_t req_count_this_window_ = 0;

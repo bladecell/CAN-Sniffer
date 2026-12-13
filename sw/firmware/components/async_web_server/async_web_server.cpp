@@ -1,4 +1,5 @@
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -9,6 +10,7 @@
 #include "async_web_server.hpp"
 #include "heap_admission.hpp"
 #include "log_gate.hpp"
+#include "socket_reclaim.hpp"
 #include "ws_broadcast_dispatch.hpp"
 #include "ws_session.hpp"
 
@@ -34,6 +36,25 @@ static LogGate& sendFailLogGate()
 
 // Set by start() from Config; read in the httpd task by the backend.
 static bool (*bulkSubscribedFn)(int fd) = nullptr;
+
+// Per-socket state for the reclaim rule (socket_reclaim.hpp), indexed by fd. httpd task only, except sockBusy, which a
+// worker clears when its request completes, and openSockets, which a worker reads.
+static std::atomic<bool> sockBusy[FD_SETSIZE];
+static bool              sockClosing[FD_SETSIZE];
+static bool              sockServed[FD_SETSIZE];
+static uint32_t          sockLastUseMs[FD_SETSIZE];
+static std::atomic<int>  openSockets{0};
+static std::atomic<bool> reclaimQueued{false};  // at most one reclaim job in httpd's small control queue
+static constexpr uint64_t kReclaimRetryUs = 1000ULL * 1000;
+
+static bool validFd(int fd) { return fd >= 0 && fd < FD_SETSIZE; }
+static uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+static LogGate& reclaimLogGate()
+{
+    static LogGate gate(5000);
+    return gate;
+}
 
 // True when a send to `fd` would not block: lwIP reports a TCP socket writable only with more free send buffer
 // (TCP_SNDLOWAT) than the largest frame sent here.
@@ -195,9 +216,35 @@ esp_err_t AsyncWebServer::start(Config config)
     }
 
     config.httpd_config.max_open_sockets = config.max_open_sockets;
-    // Full table: close the least recently used socket (never one held by an async request) instead of refusing the
-    // newcomer. Idle or half-dead clients otherwise keep their slot forever.
-    config.httpd_config.lru_purge_enable = true;
+    // No IDF LRU purge: with every HTTP socket busy it closes the WebSocket (WS-DROP). openSocket and the workers close
+    // the oldest idle HTTP socket instead; with none idle a newcomer waits in the listen backlog.
+    config.httpd_config.lru_purge_enable = false;
+    config.httpd_config.open_fn          = &AsyncWebServer::openSocket;
+    const esp_timer_create_args_t reclaimTimerArgs = {
+        .callback              = [](void*) { getInstance().queueReclaim(); },
+        .arg                   = nullptr,
+        .dispatch_method       = ESP_TIMER_TASK,
+        .name                  = "sock_reclaim",
+        .skip_unhandled_events = true,
+    };
+    err = esp_timer_create(&reclaimTimerArgs, &reclaimTimer_);
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "Failed to create socket reclaim timer: %s", esp_err_to_name(err));
+        reclaimTimer_ = nullptr;
+        stop();
+        return err;
+    }
+    maxOpenSockets_ = config.max_open_sockets;
+    openSockets.store(0);
+    reclaimQueued.store(false);
+    for (int fd = 0; fd < FD_SETSIZE; fd++)
+    {
+        sockBusy[fd].store(false);
+        sockClosing[fd]   = false;
+        sockServed[fd]    = false;
+        sockLastUseMs[fd] = 0;
+    }
     config.httpd_config.stack_size       = 8192;
 
     max_requests_per_sec_ = config.max_requests_per_sec;
@@ -224,10 +271,91 @@ esp_err_t AsyncWebServer::start(Config config)
     return ESP_OK;
 }
 
+esp_err_t AsyncWebServer::openSocket(httpd_handle_t, int sockfd)
+{
+    if (validFd(sockfd))
+    {
+        sockBusy[sockfd].store(false);
+        sockClosing[sockfd]   = false;
+        sockServed[sockfd]    = false;
+        sockLastUseMs[sockfd] = nowMs();
+    }
+    openSockets.fetch_add(1);
+    getInstance().reclaimIfFull(sockfd);
+    return ESP_OK;
+}
+
+// httpd task. Read side only: httpd then reads EOF and deletes the session through its normal close path, after the
+// request in flight if one slipped in. Not httpd_sess_trigger_close (the queued delete does not re-check for a request
+// that arrived meanwhile) and not SHUT_RDWR (lwIP's close path may wait in this task for unsent data).
+void AsyncWebServer::reclaimIfFull(int newFd)
+{
+    int    fds[CONFIG_LWIP_MAX_SOCKETS];
+    size_t count = maxOpenSockets_ < CONFIG_LWIP_MAX_SOCKETS ? maxOpenSockets_ : CONFIG_LWIP_MAX_SOCKETS;
+    if (server_ == nullptr || count == 0 || httpd_get_client_list(server_, &count, fds) != ESP_OK)
+    {
+        return;
+    }
+    socket_reclaim::Slot slots[CONFIG_LWIP_MAX_SOCKETS];
+    for (size_t i = 0; i < count; i++)
+    {
+        const int fd = fds[i];
+        if (!validFd(fd))
+        {
+            slots[i] = {-1, false, false, false, 0, false};
+            continue;
+        }
+        const bool ws = httpd_ws_get_fd_info(server_, fd) == HTTPD_WS_CLIENT_WEBSOCKET;
+        slots[i]      = {fd, ws, sockBusy[fd].load(), sockClosing[fd], sockLastUseMs[fd], sockServed[fd]};
+    }
+    const int victim = socket_reclaim::pickVictim(slots, count, maxOpenSockets_, newFd, nowMs());
+    if (victim < 0)
+    {
+        // Full with nothing to close yet: look again shortly, since a full table accepts nobody until a slot frees.
+        if (count >= maxOpenSockets_ && reclaimTimer_ != nullptr && !esp_timer_is_active(reclaimTimer_))
+        {
+            (void)esp_timer_start_once(reclaimTimer_, kReclaimRetryUs);
+        }
+        return;
+    }
+    sockClosing[victim] = true;
+    (void)shutdown(victim, SHUT_RD);
+    uint32_t suppressed = 0;
+    if (reclaimLogGate().allow(nowMs(), suppressed))
+    {
+        ESP_LOGI(TAG, "Socket table full, closed idle #%d (%u more in the last interval)", victim,
+                 static_cast<unsigned>(suppressed));
+    }
+}
+
+void AsyncWebServer::reclaimWork(void*)
+{
+    reclaimQueued.store(false);
+    getInstance().reclaimIfFull(-1);
+}
+
+void AsyncWebServer::queueReclaim()
+{
+    if (server_ != nullptr && !reclaimQueued.exchange(true) &&
+        httpd_queue_work(server_, &AsyncWebServer::reclaimWork, nullptr) != ESP_OK)
+    {
+        reclaimQueued.store(false);
+    }
+}
+
 // httpd close_fn replaces the default close(), so it must close the socket itself.
 void AsyncWebServer::closeSocket(httpd_handle_t, int sockfd)
 {
     close(sockfd);
+    if (validFd(sockfd))
+    {
+        sockBusy[sockfd].store(false);
+        sockClosing[sockfd] = false;
+    }
+    if (openSockets.load() > 0)
+    {
+        openSockets.fetch_sub(1);
+    }
     AsyncWebServer& self = getInstance();
     if (self.socketClosedHook_ != nullptr)
     {
@@ -290,6 +418,18 @@ esp_err_t AsyncWebServer::stop()
             return ESP_ERR_TIMEOUT;
         }
         vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    // The reclaim timer queues httpd work: gone before httpd is. Bounded wait for a callback already running.
+    if (reclaimTimer_ != nullptr)
+    {
+        if (esp_timer_stop_blocking(reclaimTimer_, pdMS_TO_TICKS(500)) != ESP_OK)
+        {
+            ESP_LOGE(TAG, "Socket reclaim timer callback still running, server not stopped");
+            return ESP_ERR_TIMEOUT;
+        }
+        (void)esp_timer_delete(reclaimTimer_);
+        reclaimTimer_ = nullptr;
     }
 
     // Now safe to stop the httpd server: no worker is touching its data.
@@ -376,6 +516,12 @@ esp_err_t AsyncWebServer::async_handler(httpd_req_t* req)
     ESP_LOGD(TAG, "%s uri: %s", get_method_str(req->method), req->uri);
 
     AsyncWebServer& self = AsyncWebServer::getInstance();
+    const int       fd   = httpd_req_to_sockfd(req);
+    if (validFd(fd))
+    {
+        sockLastUseMs[fd] = nowMs();
+        sockServed[fd]    = true;
+    }
 
     // First netconn call of this thread allocates its lwIP semaphore from internal RAM; NULL there crashes inside IDF.
     if (!heap_admission::threadSemReady(sys_thread_sem_get))
@@ -456,9 +602,18 @@ esp_err_t AsyncWebServer::queue_request(httpd_req_t* req)
     job.arg           = ctx->arg;
     job.start_time_us = esp_timer_get_time();
 
-    // 2. Let the FreeRTOS Queue act as the gatekeeper
+    // 2. Let the FreeRTOS Queue act as the gatekeeper. Busy before the send: a worker may finish it at once.
+    const int fd = httpd_req_to_sockfd(copy);
+    if (validFd(fd))
+    {
+        sockBusy[fd].store(true);
+    }
     if (xQueueSend(request_queue, &job, 0) != pdTRUE)
     {
+        if (validFd(fd))
+        {
+            sockBusy[fd].store(false);
+        }
         ESP_LOGW(TAG, "Server busy, internal queue full.");
         sendError(copy, 503, "Server busy", http_error::kBusy);
         httpd_req_async_handler_complete(copy);
@@ -498,12 +653,19 @@ void AsyncWebServer::worker_task()
         {
             char uri_buf[128];
             strlcpy(uri_buf, async_req.req->uri, sizeof(uri_buf));
+            const int fd = httpd_req_to_sockfd(async_req.req);
 
             async_req.handler(async_req.req, async_req.arg);
 
             int64_t duration_us = esp_timer_get_time() - async_req.start_time_us;
             ESP_LOGI(TAG, "%s processed in %.2f ms", uri_buf, duration_us / 1000.0f);
 
+            // Idle before complete: the reply is sent, and once complete runs httpd may start this socket's next
+            // keep-alive request, whose busy mark a later clear would wipe.
+            if (validFd(fd))
+            {
+                sockBusy[fd].store(false);
+            }
             if (async_req.req->aux != NULL)
             {
                 esp_err_t err = httpd_req_async_handler_complete(async_req.req);
@@ -515,6 +677,11 @@ void AsyncWebServer::worker_task()
             else
             {
                 ESP_LOGW(TAG, "Request already closed, skipping complete.");
+            }
+            // The socket is idle now; if the table is full, free a slot so a waiting connection can be accepted.
+            if (openSockets.load() >= maxOpenSockets_)
+            {
+                queueReclaim();
             }
         }
     }
