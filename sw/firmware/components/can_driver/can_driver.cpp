@@ -92,9 +92,10 @@ esp_err_t CanDriver::bringUp(const Config& config)
 
     esp_err_t ret;
 
+    // Load the output latch before enabling the driver, so the pin never drives the stale level for a moment.
     gpio_reset_pin(config.rs_pin);
-    gpio_set_direction(config.rs_pin, GPIO_MODE_OUTPUT);
     gpio_set_level(config.rs_pin, static_cast<uint32_t>(config.rs_mode));
+    gpio_set_direction(config.rs_pin, GPIO_MODE_OUTPUT);
 
     setDebugMode(config.debug);
 
