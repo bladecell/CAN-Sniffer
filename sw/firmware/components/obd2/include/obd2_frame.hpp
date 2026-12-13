@@ -51,8 +51,9 @@ esp_err_t parseFirstFrame(const uint8_t* data, size_t length, uint16_t& totalLen
 bool consecutiveSequenceOk(const uint8_t* data, size_t length, uint16_t index);
 
 // Mode 03/07/0A payload (0x43 / 0x47 / 0x4A, count byte NN, then NN 2-byte DTCs; layout assumed, see obd2_frame.cpp) to raw DTCs.
-// Reads at most NN pairs and only those present; no count byte or a half pair gives none.
-esp_err_t extractDtcs(const std::vector<uint8_t>& payload, std::vector<uint16_t>& rawDtcs);
+// Reads at most NN pairs and only those present; no count byte or a half pair gives none. Writes at most `capacity`
+// entries into `rawDtcs` (no allocation) and sets `count` to the number written.
+esp_err_t extractDtcs(const std::vector<uint8_t>& payload, uint16_t* rawDtcs, size_t capacity, size_t& count);
 
 // Mode 09 PID 02 payload (0x49 0x02 count, then 17 ASCII chars) to the VIN.
 esp_err_t extractVin(const std::vector<uint8_t>& payload, char (&vin)[17]);

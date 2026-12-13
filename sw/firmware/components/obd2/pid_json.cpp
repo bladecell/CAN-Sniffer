@@ -8,6 +8,7 @@
 
 #include "can_driver.hpp"
 #include "obd2_common.hpp"
+#include "json_budget.hpp"
 #include "obd2_frame.hpp"
 #include "pid_priority_queue.hpp"
 
@@ -60,6 +61,31 @@ bool jsonString(const cJSON* object, const char* key, size_t maxLength, std::str
     }
     output = value->valuestring;
     return true;
+}
+
+// Upper bound of the heap that parse() allocates for `array`: per item the struct, a set node and five string
+// headers, plus the string bytes (each clamped to its cap, longer ones are rejected later).
+size_t parseHeapBytes(const cJSON* array)
+{
+    constexpr size_t PER_ITEM = sizeof(PIDDefinitionData) + 48 + 5 * 16;
+    struct Field { const char* key; size_t max; };
+    static constexpr Field fields[] = {{"name", PID_NAME_MAX}, {"unit", PID_UNIT_MAX}, {"desc", PID_DESC_MAX},
+                                       {"formula", PID_FORMULA_MAX}, {"icon", PID_ICON_MAX}};
+    size_t total = 0;
+    const cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, array)
+    {
+        total += PER_ITEM;
+        for (const Field& f : fields)
+        {
+            const cJSON* v = cJSON_GetObjectItemCaseSensitive(item, f.key);
+            if (cJSON_IsString(v) && v->valuestring != nullptr)
+            {
+                total += strnlen(v->valuestring, f.max + 1);
+            }
+        }
+    }
+    return total;
 }
 
 ParseResult fail(int status, const char* reason)
@@ -203,7 +229,7 @@ bool parseAddItem(const cJSON* item, PIDDefinitionData& out)
     return true;
 }
 
-ParseResult parse(const cJSON* array, std::vector<PIDDefinitionData>& out)
+ParseResult parse(const cJSON* array, std::vector<PIDDefinitionData>& out, size_t freeHeap)
 {
     out.clear();
     if (array == nullptr || !cJSON_IsArray(array))
@@ -215,6 +241,12 @@ ParseResult parse(const cJSON* array, std::vector<PIDDefinitionData>& out)
     if (itemCount < 0 || itemCount > NUMBER_OF_ITEMS)
     {
         return fail(422, "PID definition count exceeds capacity");
+    }
+
+    const size_t need = parseHeapBytes(array);
+    if (need > freeHeap || freeHeap - need < json_budget::HEAP_RESERVE)
+    {
+        return fail(507, "Not enough memory to parse PID definitions");
     }
 
     std::vector<PIDDefinitionData> definitions;

@@ -157,9 +157,9 @@ inline size_t countFiles(const char* dir, size_t limit)
 }
 
 // Validates `array` as a PID definition array and stores it as the canonical JSON (same serializer as save) through a
-// temp file and rename. `freeBytes` is the free space of the volume. Created: a new file; Ok: replaced.
+// temp file and rename. `freeBytes` is the free space of the volume, `freeHeap` the free heap (see pidjson::parse). Created: a new file; Ok: replaced.
 inline Status put(const Dirs& dirs, const Ref& ref, const cJSON* array, size_t freeBytes, const char** reason,
-                  int* httpStatus, size_t* count)
+                  int* httpStatus, size_t* count, size_t freeHeap = SIZE_MAX)
 {
   if (ref.defaults)
   {
@@ -171,7 +171,7 @@ inline Status put(const Dirs& dirs, const Ref& ref, const cJSON* array, size_t f
     return Status::BadName;
   }
   std::vector<PIDDefinitionData> defs;
-  const pidjson::ParseResult     parsed = pidjson::parse(array, defs);
+  const pidjson::ParseResult     parsed = pidjson::parse(array, defs, freeHeap);
   if (!parsed.ok)
   {
     *reason     = parsed.reason;

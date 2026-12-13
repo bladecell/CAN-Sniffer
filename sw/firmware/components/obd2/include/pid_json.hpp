@@ -2,6 +2,7 @@
 // The input is hostile (REST body or a file on the SD card): every field is range-checked and nothing here aborts.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -19,7 +20,10 @@ struct ParseResult
 };
 
 // Validates a JSON array of PID definitions (schema in docs/pid-config.md) into `out`.
-ParseResult parse(const cJSON* array, std::vector<PIDDefinitionData>& out);
+// `freeHeap` is the free heap in bytes (firmware callers pass heap_caps_get_free_size(MALLOC_CAP_8BIT)). The vector, the
+// strings and the duplicate set cannot report allocation failure (no exceptions: it aborts), so a result that would not
+// fit with json_budget::HEAP_RESERVE to spare is refused with 507 before anything is allocated. The default skips the check (host tests).
+ParseResult parse(const cJSON* array, std::vector<PIDDefinitionData>& out, size_t freeHeap = SIZE_MAX);
 
 // Validates one item of `POST /pid_def` (add) into `out`, with the same field ranges, string length caps, non-empty
 // formula and (mode, PID, length) rule as parse(). Looser only where docs/pid-config.md says so: required are id, mode,

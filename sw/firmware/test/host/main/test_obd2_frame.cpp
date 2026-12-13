@@ -152,10 +152,11 @@ static void test_extract_vin_rejects_short_payload(void)
 static void test_dtcs_single_frame(void)
 {
     // 06 43 01 33 02 44 00 -> payload after the SID is 4 bytes: P0133, P0244 (PCI length 5)
-    std::vector<uint8_t>  p = {0x43, 0x02, 0x01, 0x33, 0x02, 0x44};
-    std::vector<uint16_t> dtcs;
-    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs));
-    TEST_ASSERT_EQUAL_UINT32(2, dtcs.size());
+    std::vector<uint8_t> p = {0x43, 0x02, 0x01, 0x33, 0x02, 0x44};
+    uint16_t             dtcs[16];
+    size_t               n = 99;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs, 16, n));
+    TEST_ASSERT_EQUAL_UINT32(2, n);
     TEST_ASSERT_EQUAL_HEX16(0x0133, dtcs[0]);
     TEST_ASSERT_EQUAL_HEX16(0x0244, dtcs[1]);
 }
@@ -163,28 +164,41 @@ static void test_dtcs_single_frame(void)
 static void test_dtcs_multi_frame_payload(void)
 {
     // 16 bytes: 43, count 7, 7 DTCs (the reassembly itself is covered by the DiagCollector tests).
-    std::vector<uint8_t>  p = {0x43, 0x07, 0x01, 0x01, 0x02, 0x02, 0x03, 0x03, 0x04, 0x04, 0x05, 0x05, 0x06, 0x06, 0x07, 0x07};
-    std::vector<uint16_t> dtcs;
-    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs));
-    TEST_ASSERT_EQUAL_UINT32(7, dtcs.size());
+    std::vector<uint8_t> p = {0x43, 0x07, 0x01, 0x01, 0x02, 0x02, 0x03, 0x03, 0x04, 0x04, 0x05, 0x05, 0x06, 0x06, 0x07, 0x07};
+    uint16_t             dtcs[16];
+    size_t               n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs, 16, n));
+    TEST_ASSERT_EQUAL_UINT32(7, n);
     TEST_ASSERT_EQUAL_HEX16(0x0303, dtcs[2]);
     TEST_ASSERT_EQUAL_HEX16(0x0707, dtcs[6]);
 }
 
 static void test_dtcs_odd_payload_and_empty_response(void)
 {
-    std::vector<uint8_t>  p = {0x43, 0x01, 0x01, 0x33, 0x02};  // trailing odd byte dropped
-    std::vector<uint16_t> dtcs;
-    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs));
-    TEST_ASSERT_EQUAL_UINT32(1, dtcs.size());
+    std::vector<uint8_t> p = {0x43, 0x01, 0x01, 0x33, 0x02};  // trailing odd byte dropped
+    uint16_t             dtcs[16];
+    size_t               n = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs, 16, n));
+    TEST_ASSERT_EQUAL_UINT32(1, n);
     p = {0x43, 0x01, 0x01};  // count 1 but half a pair
-    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs));
-    TEST_ASSERT_EQUAL_UINT32(0, dtcs.size());
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs, 16, n));
+    TEST_ASSERT_EQUAL_UINT32(0, n);
     p = {0x43};  // no count byte
-    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs));
-    TEST_ASSERT_EQUAL_UINT32(0, dtcs.size());
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs, 16, n));
+    TEST_ASSERT_EQUAL_UINT32(0, n);
     p.clear();
-    TEST_ASSERT_NOT_EQUAL(ESP_OK, extractDtcs(p, dtcs));
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, extractDtcs(p, dtcs, 16, n));
+}
+
+static void test_dtcs_capped_by_capacity(void)
+{
+    std::vector<uint8_t> p = {0x43, 0x03, 0x01, 0x01, 0x02, 0x02, 0x03, 0x03};
+    uint16_t             dtcs[2] = {0, 0};
+    size_t               n       = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, dtcs, 2, n));
+    TEST_ASSERT_EQUAL_UINT32(2, n);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, extractDtcs(p, nullptr, 0, n));
+    TEST_ASSERT_EQUAL_UINT32(0, n);
 }
 
 
@@ -229,9 +243,10 @@ static void test_random_payloads_never_overrun(void)
     {
         std::vector<uint8_t> payload((next() >> 8) % (MAX_ISOTP_LENGTH + 1));
         for (auto& byte : payload) byte = static_cast<uint8_t>(next() >> 16);
-        std::vector<uint16_t> dtcs;
-        extractDtcs(payload, dtcs);
-        TEST_ASSERT_TRUE(dtcs.size() <= MAX_ISOTP_LENGTH / 2);
+        uint16_t dtcs[64];
+        size_t   n = 0;
+        extractDtcs(payload, dtcs, 64, n);
+        TEST_ASSERT_TRUE(n <= 64);
         char vin[17];
         extractVin(payload, vin);
     }
@@ -563,6 +578,7 @@ extern "C" void run_obd2_frame_tests(void)
     RUN_TEST(test_dtcs_single_frame);
     RUN_TEST(test_dtcs_multi_frame_payload);
     RUN_TEST(test_dtcs_odd_payload_and_empty_response);
+    RUN_TEST(test_dtcs_capped_by_capacity);
     RUN_TEST(test_connect_plan_skips_discovery_only_on_vin_match);
     RUN_TEST(test_vin_validation);
     RUN_TEST(test_simulator_vin_frames_decode_to_a_valid_vin);

@@ -1507,7 +1507,7 @@ cJSON* m_pid_def_put(cJSON* data, int* http_status)
     }
 
     std::vector<PIDDefinitionData> definitions;
-    const pidjson::ParseResult     parsed = pidjson::parse(data, definitions);
+    const pidjson::ParseResult     parsed = pidjson::parse(data, definitions, heap_caps_get_free_size(MALLOC_CAP_8BIT));
     if (!parsed.ok)
     {
         if (http_status != nullptr)
@@ -1836,7 +1836,8 @@ MiddlewareJsonResult m_pid_file_put(const char* rest, const cJSON* array)
     const char* reason = nullptr;
     int         http   = 0;
     size_t      count  = 0;
-    const auto  st     = pid_file_store::put(pid_file_store::Dirs{}, ref, array, total - used, &reason, &http, &count);
+    const auto  st     = pid_file_store::put(pid_file_store::Dirs{}, ref, array, total - used, &reason, &http, &count,
+                                              heap_caps_get_free_size(MALLOC_CAP_8BIT));
     if (st != pid_file_store::Status::Ok && st != pid_file_store::Status::Created)
     {
         return pid_file_problem(st, reason, http);

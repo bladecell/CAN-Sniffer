@@ -211,17 +211,17 @@ bool buildPidRequest(uint8_t mode, uint16_t pid, RequestBytes& out)
     return false;
 }
 
-esp_err_t extractDtcs(const std::vector<uint8_t>& payload, std::vector<uint16_t>& rawDtcs)
+esp_err_t extractDtcs(const std::vector<uint8_t>& payload, uint16_t* rawDtcs, size_t capacity, size_t& count)
 {
-    rawDtcs.clear();
-    if (payload.empty())
+    count = 0;
+    if (payload.empty() || (rawDtcs == nullptr && capacity != 0))
     {
         return ESP_ERR_INVALID_SIZE;
     }
     const size_t pairs = dtcPairsInPayload(payload.data(), payload.size());
-    for (size_t i = 0; i < pairs; i++)
+    for (; count < pairs && count < capacity; count++)
     {
-        rawDtcs.push_back(static_cast<uint16_t>((payload[2 + 2 * i] << 8) | payload[3 + 2 * i]));
+        rawDtcs[count] = static_cast<uint16_t>((payload[2 + 2 * count] << 8) | payload[3 + 2 * count]);
     }
     return ESP_OK;
 }
