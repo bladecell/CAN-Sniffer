@@ -196,16 +196,16 @@
     {/if}
     {#if show(ROW.crashReport)}
       {#if crash}
-        <SettingRow stack boxed title={ROW.crashReport.title} hint="Crash reason, firmware, build ID and a memory copy. Sent only by you.">
+        <SettingRow inline boxed title={ROW.crashReport.title} hint="Crash reason, firmware, build ID and a memory copy. Sent only by you.">
           {#snippet badge()}<span class="chip c-crit"><Icon name="triangle-exclamation" size={14} />Stored</span>{/snippet}
-          <button type="button" class="btn" id="crash-report" aria-disabled={crashReport.busy} onclick={() => void crashReport.download()}>
-            <Icon name="download" size={16} />Download
+          <button type="button" class="btn icon" id="crash-report" aria-label="Download report" title="Download report" aria-disabled={crashReport.busy} onclick={() => void crashReport.download()}>
+            <Icon name="download" size={18} />
           </button>
-          <button type="button" class="btn" aria-disabled={crashReport.busy} onclick={() => void crashReport.email()}>
-            <Icon name="paper-plane" size={16} />Email
+          <button type="button" class="btn icon" aria-label="Email report" title="Email report" aria-disabled={crashReport.busy} onclick={() => void crashReport.email()}>
+            <Icon name="paper-plane" size={18} />
           </button>
-          <button type="button" class="btn danger" aria-disabled={crashReport.busy || !online} onclick={() => !crashReport.busy && online && (confirmErase = true)}>
-            <Icon name="trash" size={16} />Erase
+          <button type="button" class="btn icon danger" aria-label="Erase crash data" title="Erase crash data" aria-disabled={crashReport.busy || !online} onclick={() => !crashReport.busy && online && (confirmErase = true)}>
+            <Icon name="trash" size={18} />
           </button>
         </SettingRow>
       {:else}
