@@ -166,13 +166,23 @@ describe("wire guards", () => {
   });
 
   test("power fields are read when present and the sleep patch sends only changes", () => {
-    const power = { sleep_enabled: true, stay_awake_voltage_mv: 13200, low_battery_voltage_mv: 11400 };
+    const power = { sleep_enabled: true, stay_awake_voltage_mv: 13200, low_battery_voltage_mv: 11400, inactivity_timeout_s: 60, sleep_interval_s: 10, low_battery_sleep_interval_s: 60, button_wake: true, can_wake: false };
     const d = parseSettingsDoc({ ...raw, system: { ...raw.system, ...power } });
     expect(d?.system.power).toEqual(power);
     expect(buildSleepPatch(power, sleepDraft(power))).toEqual({ patch: {}, errors: {} });
-    expect(buildSleepPatch(power, { enabled: false, awake: "13,5", low: "11.4" }).patch).toEqual({ sleep_enabled: false, stay_awake_voltage_mv: 13500 });
-    expect(buildSleepPatch(power, { enabled: true, awake: "12", low: "12" }).errors.low_battery_voltage_mv).toBeDefined();
-    expect(buildSleepPatch(power, { enabled: true, awake: "17", low: "abc" }).errors).toHaveProperty("stay_awake_voltage_mv");
+    expect(buildSleepPatch(power, { ...sleepDraft(power), enabled: false, awake: "13,5" }).patch).toEqual({ sleep_enabled: false, stay_awake_voltage_mv: 13500 });
+    expect(buildSleepPatch(power, { ...sleepDraft(power), awake: "12", low: "12" }).errors.low_battery_voltage_mv).toBeDefined();
+    expect(buildSleepPatch(power, { ...sleepDraft(power), awake: "17", low: "abc" }).errors).toHaveProperty("stay_awake_voltage_mv");
+    expect(buildSleepPatch(power, { ...sleepDraft(power), inactivity: "300", interval: "5", lowInterval: "3600", buttonWake: false, canWake: true }).patch).toEqual({
+      inactivity_timeout_s: 300,
+      sleep_interval_s: 5,
+      low_battery_sleep_interval_s: 3600,
+      button_wake: false,
+      can_wake: true,
+    });
+    for (const [k, bad] of [["inactivity", "9"], ["inactivity", "3601"], ["interval", "4"], ["lowInterval", "1.5"], ["interval", ""]] as const) {
+      expect(Object.keys(buildSleepPatch(power, { ...sleepDraft(power), [k]: bad }).errors)).toHaveLength(1);
+    }
     expect(parseVolts("9")).toBe(9000);
     expect(parseVolts("8.9")).toBeNull();
     expect(supervisorStateText(2)).toBe("Waiting for the CAN bus");

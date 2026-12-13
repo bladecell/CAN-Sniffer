@@ -455,8 +455,9 @@ void Core::recover()
 void Core::sleepCycle()
 {
     const float    voltage    = ops_.voltage(ops_.context);
-    const float    lowVoltage = static_cast<float>(powerPolicy().low_battery_voltage_mv) / 1000.0f;
-    const uint64_t us         = voltage < lowVoltage ? 60000000ULL : 10000000ULL;
+    const power_settings::Config policy = powerPolicy();
+    const float    lowVoltage = static_cast<float>(policy.low_battery_voltage_mv) / 1000.0f;
+    const uint64_t us         = (voltage < lowVoltage ? policy.low_battery_sleep_interval_s : policy.sleep_interval_s) * 1000000ULL;
     const esp_err_t prepareError = ops_.prepareSleep(ops_.context, us);
     if (prepareError != ESP_OK)
     {
@@ -476,9 +477,11 @@ void Core::sleepCycle()
     }
     const uint32_t sleepMs = static_cast<uint32_t>(us / 1000);
     bool           pressed = false;
-    if (ops_.waitWake != nullptr)
+    // The SN65HVD233 keeps its receiver active in standby (RS high), so CAN RX wakes without leaving standby.
+    const uint8_t sources = static_cast<uint8_t>((policy.button_wake ? kWakeButton : 0) | (policy.can_wake ? kWakeCan : 0));
+    if (ops_.waitWake != nullptr && sources != 0)
     {
-        pressed = ops_.waitWake(ops_.context, sleepMs);
+        pressed = ops_.waitWake(ops_.context, sleepMs, sources);
     }
     else
     {
@@ -644,7 +647,7 @@ void Core::stepOnce()
             {
                 inactiveTicks_ = 0;
             }
-            else if (++inactiveTicks_ >= kInactiveTicks)
+            else if (++inactiveTicks_ >= policy.inactivity_timeout_s)
             {
                 inactiveTicks_ = 0;
                 state_.store(State::STOPPING);

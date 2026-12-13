@@ -63,10 +63,11 @@ supervisor::SleepTransaction sleepTransaction({
     [](void*) { return application_components::releasePowerLock(); },
     [](void*) { return application_components::acquirePowerLock(); }});
 
-// The light sleep ends at the timer or when BOOT (GPIO0, active low) is pressed. The web server, which owns the pin the
-// rest of the time, is stopped here, so the pin is borrowed for the wait and handed back unconfigured.
+// The light sleep ends at the timer, when BOOT (GPIO0, active low) is pressed, or, if enabled, when the CAN RX line goes
+// dominant (bus traffic; the transceiver must be out of standby). The web server and the CAN driver own those pins the
+// rest of the time and are stopped here, so the pins are borrowed for the wait and handed back unconfigured.
 SemaphoreHandle_t sleepButtonSem;
-void IRAM_ATTR    onSleepButton(void*)
+void IRAM_ATTR    giveSleepSem()
 {
     BaseType_t woken = pdFALSE;
     xSemaphoreGiveFromISR(sleepButtonSem, &woken);
@@ -75,44 +76,88 @@ void IRAM_ATTR    onSleepButton(void*)
         portYIELD_FROM_ISR();
     }
 }
-
-bool sleepWaitForButton(uint32_t ms)
+void IRAM_ATTR onSleepButton(void*) { giveSleepSem(); }
+volatile bool  sleepCanWoke;
+void IRAM_ATTR onSleepCanRx(void*)
 {
-    constexpr gpio_num_t kPin = GPIO_NUM_0;
-    if (sleepButtonSem == nullptr)
-    {
-        sleepButtonSem = xSemaphoreCreateBinary();
-    }
-    const gpio_config_t cfg = {.pin_bit_mask = 1ULL << kPin,
+    gpio_intr_disable(CAN_RX_GPIO);  // a busy bus holds the level low: one interrupt is enough
+    sleepCanWoke = true;
+    giveSleepSem();
+}
+
+// Arms `pin` as a low-level wake source with `handler`. False leaves nothing armed on it.
+bool armWakePin(gpio_num_t pin, gpio_isr_t handler)
+{
+    const gpio_config_t cfg = {.pin_bit_mask = 1ULL << pin,
                                .mode         = GPIO_MODE_INPUT,
                                .pull_up_en   = GPIO_PULLUP_ENABLE,
                                .pull_down_en = GPIO_PULLDOWN_DISABLE,
                                .intr_type    = GPIO_INTR_DISABLE};
-    bool armed = sleepButtonSem != nullptr && gpio_config(&cfg) == ESP_OK;
-    if (armed)
+    if (gpio_config(&cfg) != ESP_OK)
     {
-        const esp_err_t svc = gpio_install_isr_service(0);  // shared service: ESP_ERR_INVALID_STATE means already installed
-        armed = (svc == ESP_OK || svc == ESP_ERR_INVALID_STATE) && gpio_isr_handler_add(kPin, onSleepButton, nullptr) == ESP_OK;
-        if (armed && (gpio_wakeup_enable(kPin, GPIO_INTR_LOW_LEVEL) != ESP_OK || esp_sleep_enable_gpio_wakeup() != ESP_OK))
+        return false;
+    }
+    const esp_err_t svc = gpio_install_isr_service(0);  // shared service: ESP_ERR_INVALID_STATE means already installed
+    if ((svc != ESP_OK && svc != ESP_ERR_INVALID_STATE) || gpio_isr_handler_add(pin, handler, nullptr) != ESP_OK)
+    {
+        return false;
+    }
+    if (gpio_wakeup_enable(pin, GPIO_INTR_LOW_LEVEL) != ESP_OK)
+    {
+        (void)gpio_isr_handler_remove(pin);
+        return false;
+    }
+    return true;
+}
+
+void disarmWakePin(gpio_num_t pin)
+{
+    (void)gpio_wakeup_disable(pin);
+    (void)gpio_intr_disable(pin);
+    (void)gpio_isr_handler_remove(pin);
+}
+
+// Returns true when the BOOT button ended the wait. A CAN wake returns false: the caller's bus probe decides.
+bool sleepWaitForButton(uint32_t ms, uint8_t sources)
+{
+    constexpr gpio_num_t kButton = GPIO_NUM_0;
+    if (sleepButtonSem == nullptr)
+    {
+        sleepButtonSem = xSemaphoreCreateBinary();
+    }
+    bool button = false;
+    bool can    = false;
+    if (sleepButtonSem != nullptr)
+    {
+        button = (sources & supervisor::kWakeButton) != 0 && armWakePin(kButton, onSleepButton);
+        can    = (sources & supervisor::kWakeCan) != 0 && armWakePin(CAN_RX_GPIO, onSleepCanRx);
+        if ((button || can) && esp_sleep_enable_gpio_wakeup() != ESP_OK)
         {
-            (void)gpio_isr_handler_remove(kPin);
-            armed = false;
+            if (button) { disarmWakePin(kButton); }
+            if (can) { disarmWakePin(CAN_RX_GPIO); }
+            button = can = false;
         }
     }
-    if (!armed)
+    if (!button && !can)
     {
-        ESP_LOGW(TAG, "BOOT wake unavailable, timer only");
+        ESP_LOGW(TAG, "GPIO wake unavailable, timer only");
         vTaskDelay(pdMS_TO_TICKS(ms));
         return false;
     }
+    sleepCanWoke = false;
     (void)xSemaphoreTake(sleepButtonSem, 0);  // drop a stale give
-    const bool pressed = xSemaphoreTake(sleepButtonSem, pdMS_TO_TICKS(ms)) == pdTRUE;
-    (void)gpio_wakeup_disable(kPin);
-    (void)gpio_intr_disable(kPin);
-    (void)gpio_isr_handler_remove(kPin);
+    const bool woken = xSemaphoreTake(sleepButtonSem, pdMS_TO_TICKS(ms)) == pdTRUE;
+    const bool canWoke = sleepCanWoke;
+    if (button) { disarmWakePin(kButton); }
+    if (can) { disarmWakePin(CAN_RX_GPIO); }
+    const bool pressed = woken && !canWoke;
     if (pressed)
     {
         ESP_LOGI(TAG, "Woken by the BOOT button");
+    }
+    else if (woken)
+    {
+        ESP_LOGI(TAG, "Woken by CAN bus activity");
     }
     return pressed;
 }
@@ -220,7 +265,7 @@ supervisor::Operations SUPERVISOR::operations(SUPERVISOR* self)
             { ESP_LOGI(TAG, "%s %s: %s", initializing ? "Init" : "Deinit", name, esp_err_to_name(error)); },
             [](void* p) { return static_cast<SUPERVISOR*>(p)->_config.power; },
             [](void*) { return static_cast<uint32_t>(pdTICKS_TO_MS(xTaskGetTickCount())); },
-            [](void*, uint32_t ms) { return sleepWaitForButton(ms); },
+            [](void*, uint32_t ms, uint8_t sources) { return sleepWaitForButton(ms, sources); },
             [](void*) { return static_cast<int>(esp_reset_reason()); },
             [](void*, supervisor::Watch action) -> esp_err_t
             {

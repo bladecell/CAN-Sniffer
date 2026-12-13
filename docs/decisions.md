@@ -521,3 +521,10 @@ Decided by the user (option 1).
 - **Choice:** the hardcoded core PID set (`pid_core.cpp`, `PID_BUILTIN` 403s, the `builtin` JSON key) is removed. The six former core PIDs (0x04, 0x05, 0x0C, 0x0D, 0x0F, 0x10) are ordinary items of `default_storage/pid_def.json`.
 - **Consequence:** every PID can be changed or removed. A missing or failed file load leaves an empty database, which is valid. The 256-item cap counts only real items. The boot load is as strict as `PUT`: an invalid file loads nothing.
 - **Supersedes:** the "core PIDs only" fallback in the entry on the NVS `pid_def_path`.
+
+## 2026-12-13: Sleep settings scope (PWR-1, folds D7 for v1.2)
+Decided by the user (card 323, option "v1.2 trigger settings").
+- **Choice:** Settings > Sleep gets the inactivity timeout (10..3600 s, default 60), the timer wake interval (5..3600 s, default 10), the low-battery wake interval (5..3600 s, default 60) and a BOOT-button wake toggle (default on). Stored as `p_inact_s`, `p_slp_s`, `p_lslp_s`, `p_btn`; applied by the running supervisor without a reboot.
+- **Not built:** CAN-RX wake mode, and the HW v2 sources (IMU, ignition sense, transceiver RX). D7 stays open for those until the v2 board and pinout exist.
+
+- **Addendum (user, 2026-12-13):** CAN RX wake built too, as `system.can_wake` (default off, NVS `p_canwk`). Arms GPIO4 low-level wake; the SN65HVD233 receiver stays active in standby, so RS stays high and there is no extra sleep current. The bus probe still decides whether to start. Not verified on a bus.

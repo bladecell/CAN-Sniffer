@@ -11,6 +11,8 @@
 
 namespace supervisor
 {
+constexpr uint8_t  kWakeButton = 1u << 0;
+constexpr uint8_t  kWakeCan    = 1u << 1;
 constexpr uint32_t kLoopMs = 1000;
 constexpr uint32_t kInactiveTicks = 60;
 constexpr float kAlternatorVoltage = static_cast<float>(power_settings::Config{}.stay_awake_voltage_mv) / 1000.0f;
@@ -61,8 +63,9 @@ struct Operations
   power_settings::Config (*powerSettings)(void*);
   // Monotonic milliseconds (wraps at 2^32), for hold expiry. Null: holds never expire.
   uint32_t (*nowMs)(void*) = nullptr;
-  // Sleeps for up to `ms` and returns true when a button press ended it early. Null: plain delayMs, timer wake only.
-  bool (*waitWake)(void*, uint32_t) = nullptr;
+  // Sleeps for up to `ms`; `sources` is a mask of kWakeButton and kWakeCan armed besides the timer. Returns true when a button
+  // press ended it early (a CAN wake returns false: the bus probe decides). Null: plain delayMs, timer wake only.
+  bool (*waitWake)(void*, uint32_t, uint8_t) = nullptr;
   // esp_reset_reason() of this boot as an int. Null: no crash accounting (host tests that do not care).
   int (*resetReason)(void*) = nullptr;
   // Task watchdog hook for the calling (supervisor) task. Null: no watchdog (host tests that do not care). An error is never

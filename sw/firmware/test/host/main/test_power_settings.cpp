@@ -12,6 +12,10 @@ struct Stored
   uint32_t awake = 14000, low = 10000;
   uint8_t enabled = 0;
   uint8_t autoPoll = 1;
+  uint32_t inactivity = 60, interval = 10, lowInterval = 60;
+  uint8_t button = 1;
+  uint8_t canWake = 0;
+  esp_err_t extraError = ESP_ERR_NVS_NOT_FOUND;  // the four PWR-1 keys; absent unless a test stores them
   esp_err_t autoPollError = ESP_OK;
   esp_err_t awakeError = ESP_OK, lowError = ESP_OK, enabledError = ESP_OK;
   esp_err_t load(power_settings::Config& c)
@@ -19,6 +23,9 @@ struct Stored
     return power_settings::read(c,
       [&](const char* key, uint32_t& value)
       {
+        if (strcmp(key, "p_inact_s") == 0) { value = inactivity; return extraError; }
+        if (strcmp(key, "p_slp_s") == 0) { value = interval; return extraError; }
+        if (strcmp(key, "p_lslp_s") == 0) { value = lowInterval; return extraError; }
         const bool a = strcmp(key, "p_awake_mv") == 0;
         if (!a) TEST_ASSERT_EQUAL_STRING("p_low_mv", key);
         value = a ? awake : low;
@@ -31,6 +38,8 @@ struct Stored
           value = autoPoll;
           return autoPollError;
         }
+        if (strcmp(key, "p_btn") == 0) { value = button; return extraError; }
+        if (strcmp(key, "p_canwk") == 0) { value = canWake; return extraError; }
         TEST_ASSERT_EQUAL_STRING("p_sleep", key);
         value = enabled;
         return enabledError;
@@ -307,6 +316,9 @@ void test_power_storage_writes_typed_keys_and_validates_before_any_write()
   {
     ++writes;
     if (strcmp(key, "p_awake_mv") == 0) s.awake = value;
+    else if (strcmp(key, "p_inact_s") == 0) { s.inactivity = value; }
+    else if (strcmp(key, "p_slp_s") == 0) { s.interval = value; }
+    else if (strcmp(key, "p_lslp_s") == 0) { s.lowInterval = value; }
     else
     {
       TEST_ASSERT_EQUAL_STRING("p_low_mv", key);
@@ -318,13 +330,15 @@ void test_power_storage_writes_typed_keys_and_validates_before_any_write()
   {
     ++writes;
     if (strcmp(key, "auto_poll") == 0) { s.autoPoll = value; return ESP_OK; }
+    if (strcmp(key, "p_btn") == 0) { s.button = value; return ESP_OK; }
+    if (strcmp(key, "p_canwk") == 0) { s.canWake = value; return ESP_OK; }
     TEST_ASSERT_EQUAL_STRING("p_sleep", key);
     s.enabled = value;
     return ESP_OK;
   };
   const power_settings::Config c{16000, 9000, false};
   TEST_ASSERT_EQUAL_INT(ESP_OK, power_settings::write(c, set32, set8));
-  TEST_ASSERT_EQUAL_UINT32(4, writes);
+  TEST_ASSERT_EQUAL_UINT32(9, writes);
   power_settings::Config loaded;
   TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(loaded));
   TEST_ASSERT_EQUAL_UINT32(16000, loaded.stay_awake_voltage_mv);
@@ -335,9 +349,68 @@ void test_power_storage_writes_typed_keys_and_validates_before_any_write()
   TEST_ASSERT_EQUAL_UINT32(0, writes);
 }
 
+void test_wake_and_trigger_settings_default_load_patch_and_validate()
+{
+  Stored s;
+  power_settings::Config c;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));  // keys absent: legacy NVS
+  TEST_ASSERT_EQUAL_UINT32(60, c.inactivity_timeout_s);
+  TEST_ASSERT_EQUAL_UINT32(10, c.sleep_interval_s);
+  TEST_ASSERT_EQUAL_UINT32(60, c.low_battery_sleep_interval_s);
+  TEST_ASSERT_TRUE(c.button_wake);
+  TEST_ASSERT_FALSE(c.can_wake);
+  s.extraError = ESP_OK;
+  s.inactivity = 300; s.interval = 30; s.lowInterval = 120; s.button = 0; s.canWake = 1;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+  TEST_ASSERT_TRUE(c.can_wake);
+  TEST_ASSERT_EQUAL_UINT32(300, c.inactivity_timeout_s);
+  TEST_ASSERT_EQUAL_UINT32(30, c.sleep_interval_s);
+  TEST_ASSERT_EQUAL_UINT32(120, c.low_battery_sleep_interval_s);
+  TEST_ASSERT_FALSE(c.button_wake);
+  s.inactivity = 9; s.interval = 4; s.lowInterval = 3601; s.button = 2; s.canWake = 5;  // out of range: each falls back alone
+  TEST_ASSERT_EQUAL_INT(ESP_OK, s.load(c));
+  TEST_ASSERT_EQUAL_UINT32(60, c.inactivity_timeout_s);
+  TEST_ASSERT_EQUAL_UINT32(10, c.sleep_interval_s);
+  TEST_ASSERT_EQUAL_UINT32(60, c.low_battery_sleep_interval_s);
+  TEST_ASSERT_TRUE(c.button_wake);
+  TEST_ASSERT_FALSE(c.can_wake);
+
+  power_settings::Config p;
+  cJSON* json = cJSON_Parse("{\"inactivity_timeout_s\":600,\"sleep_interval_s\":5,\"low_battery_sleep_interval_s\":3600,\"button_wake\":false,\"can_wake\":true}");
+  auto result = power_settings::patch(json, p);
+  cJSON_Delete(json);
+  TEST_ASSERT_NULL(result.error);
+  TEST_ASSERT_EQUAL_UINT32(5, result.count);
+  TEST_ASSERT_TRUE(p.can_wake);
+  TEST_ASSERT_EQUAL_UINT32(600, p.inactivity_timeout_s);
+  TEST_ASSERT_EQUAL_UINT32(5, p.sleep_interval_s);
+  TEST_ASSERT_EQUAL_UINT32(3600, p.low_battery_sleep_interval_s);
+  TEST_ASSERT_FALSE(p.button_wake);
+  for (const char* bad : {"{\"inactivity_timeout_s\":9}", "{\"inactivity_timeout_s\":3601}", "{\"inactivity_timeout_s\":60.5}",
+                          "{\"inactivity_timeout_s\":\"60\"}", "{\"sleep_interval_s\":4}", "{\"low_battery_sleep_interval_s\":0}",
+                          "{\"sleep_interval_s\":1e30}", "{\"button_wake\":1}", "{\"can_wake\":\"yes\"}", "{\"can_wake\":null}", "{\"button_wake\":true,\"button_wake\":false}"})
+  {
+    power_settings::Config q;
+    json = cJSON_Parse(bad);
+    result = power_settings::patch(json, q);
+    cJSON_Delete(json);
+    TEST_ASSERT_NOT_NULL_MESSAGE(result.error, bad);
+    TEST_ASSERT_EQUAL_UINT32(60, q.inactivity_timeout_s);
+    TEST_ASSERT_TRUE(q.button_wake);
+  }
+  cJSON* out = cJSON_CreateObject();
+  TEST_ASSERT_TRUE(power_settings::append(out, p));
+  TEST_ASSERT_EQUAL_DOUBLE(600, cJSON_GetObjectItemCaseSensitive(out, "inactivity_timeout_s")->valuedouble);
+  TEST_ASSERT_EQUAL_DOUBLE(5, cJSON_GetObjectItemCaseSensitive(out, "sleep_interval_s")->valuedouble);
+  TEST_ASSERT_EQUAL_DOUBLE(3600, cJSON_GetObjectItemCaseSensitive(out, "low_battery_sleep_interval_s")->valuedouble);
+  TEST_ASSERT_TRUE(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(out, "button_wake")));
+  TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(out, "can_wake")));
+  cJSON_Delete(out);
+}
+
 void test_power_storage_failure_stops_further_writes()
 {
-  for (unsigned fail = 1; fail <= 4; ++fail)
+  for (unsigned fail = 1; fail <= 9; ++fail)
   {
     unsigned writes = 0;
     auto error = [&]() { return ++writes == fail ? ESP_FAIL : ESP_OK; };
@@ -354,6 +427,7 @@ extern "C" void run_power_settings_tests()
   RUN_TEST(test_auto_poll_defaults_on_and_follows_a_valid_stored_value);
   RUN_TEST(test_auto_poll_is_written_and_patched_and_listed);
   RUN_TEST(test_legacy_missing_keys_use_defaults_independently);
+  RUN_TEST(test_wake_and_trigger_settings_default_load_patch_and_validate);
   RUN_TEST(test_unusable_keys_default_individually_and_inconsistent_pair_defaults_together);
   RUN_TEST(test_operational_power_read_errors_degrade_to_defaults_but_partition_corruption_propagates);
   RUN_TEST(test_json_patch_updates_exact_integer_millivolts_and_boolean);

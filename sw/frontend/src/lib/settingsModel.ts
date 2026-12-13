@@ -45,6 +45,11 @@ export const ROW = {
   sleepAuto: { title: "Automatic sleep", kw: "sleep inactivity battery drain idle power off" },
   stayAwakeV: { title: "Stay awake above", kw: "voltage battery alternator engine running charging sleep" },
   lowBatteryV: { title: "Low battery below", kw: "voltage battery sleep longer cycle drain protect" },
+  inactivityTimeout: { title: "Sleep after idle", kw: "inactivity timeout seconds bus down sleep delay" },
+  sleepInterval: { title: "Wake check every", kw: "timer wake interval seconds probe cycle" },
+  lowSleepInterval: { title: "Wake check on low battery", kw: "timer wake interval seconds low battery longer" },
+  buttonWake: { title: "BOOT button wakes", kw: "button gpio0 wake source press" },
+  canWake: { title: "CAN activity wakes", kw: "can bus traffic wake source rx transceiver battery drain" },
   sleepState: { title: "State", kw: "status supervisor running waiting sleeping live" },
   batteryNow: { title: "Battery now", kw: "voltage status live car" },
   keepAwake: { title: "Keep awake", kw: "stay awake hold 30 minutes prevent sleep" },
@@ -84,7 +89,7 @@ export const GROUP: Record<GroupId, GroupMeta> = {
   },
   modem: { id: "modem", title: "Cellular & GNSS", icon: "tower-cell", kw: "lte gnss mqtt apn cellular modem", rows: [ROW.modem, ROW.apn, ROW.mqtt, ROW.gnss] },
   can: { id: "can", title: "CAN bus", icon: "engine", kw: "bitrate baud queue obd can filter mask acceptance", rows: [ROW.bitrate, ROW.rxQueue, ROW.txQueue, ROW.hwFilter] },
-  sleep: { id: "sleep", title: "Sleep", icon: "moon", kw: "sleep battery voltage idle power drain", rows: [ROW.sleepState, ROW.batteryNow, ROW.keepAwake, ROW.sleepAuto, ROW.stayAwakeV, ROW.lowBatteryV, ROW.sleepNow] },
+  sleep: { id: "sleep", title: "Sleep", icon: "moon", kw: "sleep battery voltage idle power drain", rows: [ROW.sleepState, ROW.batteryNow, ROW.keepAwake, ROW.sleepAuto, ROW.inactivityTimeout, ROW.sleepInterval, ROW.sleepNow, ROW.stayAwakeV, ROW.lowBatteryV, ROW.lowSleepInterval, ROW.buttonWake, ROW.canWake] },
   recorder: { id: "recorder", title: "Recorder", icon: "route", kw: "recorder trip start polling trigger automatic", rows: [ROW.autoPoll, ROW.recTrigger, ROW.recContinuous] },
   storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.dtcFile, ROW.dashboardsFile, ROW.sdBrowse, ROW.sdFormat] },
   access: { id: "access", title: "Access", icon: "lock", kw: "pin login log out password", rows: [ROW.session, ROW.savedPin, ROW.changePin] },
@@ -182,6 +187,11 @@ export interface PowerSettings {
   sleep_enabled: boolean;
   stay_awake_voltage_mv: number;
   low_battery_voltage_mv: number;
+  inactivity_timeout_s: number;
+  sleep_interval_s: number;
+  low_battery_sleep_interval_s: number;
+  button_wake: boolean;
+  can_wake: boolean;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -217,7 +227,17 @@ function parsePower(s: Record<string, unknown>): PowerSettings | null {
   const awake = num(s.stay_awake_voltage_mv);
   const low = num(s.low_battery_voltage_mv);
   if (typeof s.sleep_enabled !== "boolean" || awake === null || low === null) return null;
-  return { sleep_enabled: s.sleep_enabled, stay_awake_voltage_mv: awake, low_battery_voltage_mv: low };
+  // The four wake and trigger fields are newer than the voltage ones: older firmware falls back to its fixed values.
+  return {
+    sleep_enabled: s.sleep_enabled,
+    stay_awake_voltage_mv: awake,
+    low_battery_voltage_mv: low,
+    inactivity_timeout_s: num(s.inactivity_timeout_s) ?? 60,
+    sleep_interval_s: num(s.sleep_interval_s) ?? 10,
+    low_battery_sleep_interval_s: num(s.low_battery_sleep_interval_s) ?? 60,
+    button_wake: typeof s.button_wake === "boolean" ? s.button_wake : true,
+    can_wake: typeof s.can_wake === "boolean" ? s.can_wake : false,
+  };
 }
 
 /** Null when the filter keys are missing or the wrong type: the row is then not shown. */
@@ -354,12 +374,24 @@ export interface SleepDraft {
   /** Volts as typed, e.g. "13.2". */
   awake: string;
   low: string;
+  /** Seconds as typed. */
+  inactivity: string;
+  interval: string;
+  lowInterval: string;
+  buttonWake: boolean;
+  canWake: boolean;
 }
 
 export const voltsText = (mv: number) => (mv / 1000).toFixed(1);
 
 export function sleepDraft(p: PowerSettings): SleepDraft {
-  return { enabled: p.sleep_enabled, awake: voltsText(p.stay_awake_voltage_mv), low: voltsText(p.low_battery_voltage_mv) };
+  return { enabled: p.sleep_enabled, awake: voltsText(p.stay_awake_voltage_mv), low: voltsText(p.low_battery_voltage_mv),
+    inactivity: String(p.inactivity_timeout_s),
+    interval: String(p.sleep_interval_s),
+    lowInterval: String(p.low_battery_sleep_interval_s),
+    buttonWake: p.button_wake,
+    canWake: p.can_wake,
+  };
 }
 
 /** Volts text to whole mV, 9.0 to 16.0 V. Null when malformed or out of range. */
@@ -370,6 +402,16 @@ export function parseVolts(text: string): number | null {
   return mv >= 9000 && mv <= 16000 ? mv : null;
 }
 
+/** Whole seconds in [min, max], or null. */
+export function parseSeconds(text: string, min: number, max: number): number | null {
+  const t = text.trim();
+  if (!/^\d{1,4}$/.test(t)) return null;
+  const n = Number(t);
+  return n >= min && n <= max ? n : null;
+}
+
+export const INACTIVITY_RANGE = [10, 3600] as const;
+export const INTERVAL_RANGE = [5, 3600] as const;
 export const VOLT_MIN = 9;
 export const VOLT_MAX = 16;
 
@@ -385,6 +427,18 @@ export function buildSleepPatch(saved: PowerSettings, d: SleepDraft): Built {
   if (awake !== null && low !== null && low >= awake) errors.low_battery_voltage_mv = "Must be below the stay-awake voltage.";
   if (awake !== null && awake !== saved.stay_awake_voltage_mv) patch.stay_awake_voltage_mv = awake;
   if (low !== null && low !== saved.low_battery_voltage_mv) patch.low_battery_voltage_mv = low;
+  const seconds: [string, string, readonly [number, number], keyof PowerSettings, string][] = [
+    [d.inactivity, "inactivity_timeout_s", INACTIVITY_RANGE, "inactivity_timeout_s", "Seconds from 10 to 3600."],
+    [d.interval, "sleep_interval_s", INTERVAL_RANGE, "sleep_interval_s", "Seconds from 5 to 3600."],
+    [d.lowInterval, "low_battery_sleep_interval_s", INTERVAL_RANGE, "low_battery_sleep_interval_s", "Seconds from 5 to 3600."],
+  ];
+  for (const [text, key, [min, max], field, message] of seconds) {
+    const v = parseSeconds(text, min, max);
+    if (v === null) errors[key] = message;
+    else if (v !== saved[field]) patch[key] = v;
+  }
+  if (d.buttonWake !== saved.button_wake) patch.button_wake = d.buttonWake;
+  if (d.canWake !== saved.can_wake) patch.can_wake = d.canWake;
   return { patch, errors };
 }
 

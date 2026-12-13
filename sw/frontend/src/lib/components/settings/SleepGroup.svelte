@@ -19,7 +19,7 @@
   let { q, doc }: { q: string; doc: SettingsDoc } = $props();
   const show = (row: RowMeta) => rowShown(q, GROUP.sleep, row);
 
-  let edits = $state<{ enabled?: boolean; awake?: string; low?: string }>({});
+  let edits = $state<{ enabled?: boolean; awake?: string; low?: string; inactivity?: string; interval?: string; lowInterval?: string; buttonWake?: boolean; canWake?: boolean }>({});
   const power = $derived(doc.system.power);
   const draft = $derived(power ? { ...sleepDraft(power), ...edits } : null);
   const built = $derived(power && draft ? buildSleepPatch(power, draft) : { patch: {}, errors: {} });
@@ -115,17 +115,50 @@
 </div>
 {/if}
 
-{#if anyShown(q, GROUP.sleep, [ROW.sleepAuto, ROW.stayAwakeV, ROW.lowBatteryV, ROW.sleepNow])}
+{#if anyShown(q, GROUP.sleep, [ROW.sleepAuto, ROW.inactivityTimeout, ROW.sleepInterval, ROW.sleepNow])}
 <div class="st-sec">
-  <h2>Battery and idle</h2>
+  <h2>Sleep</h2>
   <div class="st-list">
     {#if draft && show(ROW.sleepAuto)}
-      <SettingRow inline title={ROW.sleepAuto.title} hint="Sleeps after 60 s without a CAN bus. Off keeps the device awake at any battery voltage and can drain the car battery.">
+      <SettingRow inline title={ROW.sleepAuto.title} hint="Sleeps after the idle time below without a CAN bus. Off keeps the device awake at any battery voltage and can drain the car battery.">
         <Checkbox aria-label={ROW.sleepAuto.title} checked={draft.enabled} disabled={!online} onchange={(v) => (edits.enabled = v)} />
       </SettingRow>
     {/if}
+    {#each [
+      { row: ROW.inactivityTimeout, key: "inactivity", err: "inactivity_timeout_s" },
+      { row: ROW.sleepInterval, key: "interval", err: "sleep_interval_s" },
+    ] as f (f.key)}
+      {#if draft && show(f.row)}
+        <SettingRow inline title={f.row.title} disabled={!online} error={built.errors[f.err]}>
+          <input
+            class="in num mono"
+            aria-label={f.row.title}
+            inputmode="numeric"
+            disabled={!online}
+            value={draft[f.key as "inactivity" | "interval" | "lowInterval"]}
+            oninput={(e) => (edits[f.key as "inactivity" | "interval" | "lowInterval"] = e.currentTarget.value)}
+          />
+          <span class="st-val">s</span>
+        </SettingRow>
+      {/if}
+    {/each}
+    {#if show(ROW.sleepNow)}
+      <SettingRow inline title={ROW.sleepNow.title} hint="One sleep cycle, not power off. Wi-Fi drops; the device wakes at the wake-check interval and comes back only when the CAN bus is live.">
+        <button type="button" class="btn" onclick={() => (confirmSleep = true)} disabled={!online || sleeping}>
+          <Icon name="zzz" size={16} />Sleep now
+        </button>
+      </SettingRow>
+    {/if}
+  </div>
+</div>
+{/if}
+
+{#if anyShown(q, GROUP.sleep, [ROW.stayAwakeV, ROW.lowBatteryV, ROW.lowSleepInterval])}
+<div class="st-sec">
+  <h2>Battery</h2>
+  <div class="st-list">
     {#if draft && (show(ROW.lowBatteryV) || show(ROW.stayAwakeV))}
-      <SettingRow title="Battery thresholds" disabled={!online} hint="Above the right thumb the engine is charging, so the device stays awake. Below the left thumb the device sleeps 60 s per cycle instead of 10 s, to save the battery. 9.0 to 16.0 V." error={built.errors.stay_awake_voltage_mv ?? built.errors.low_battery_voltage_mv}>
+      <SettingRow title="Battery thresholds" disabled={!online} hint="Above the right thumb the engine is charging, so the device stays awake. Below the left thumb the device uses the longer wake check, to save the battery. 9.0 to 16.0 V." error={built.errors.stay_awake_voltage_mv ?? built.errors.low_battery_voltage_mv}>
         <span class="sr-only" id="sl-lo">{ROW.lowBatteryV.title}</span>
         <span class="sr-only" id="sl-aw">{ROW.stayAwakeV.title}</span>
         <RangeSlider
@@ -148,11 +181,39 @@
         />
       </SettingRow>
     {/if}
-    {#if show(ROW.sleepNow)}
-      <SettingRow inline title={ROW.sleepNow.title} hint="One sleep cycle, not power off. Wi-Fi drops; the device wakes every 10 s (60 s on a low battery) and comes back only when the CAN bus is live.">
-        <button type="button" class="btn" onclick={() => (confirmSleep = true)} disabled={!online || sleeping}>
-          <Icon name="zzz" size={16} />Sleep now
-        </button>
+    {#each [
+      { row: ROW.lowSleepInterval, key: "lowInterval", err: "low_battery_sleep_interval_s" },
+    ] as f (f.key)}
+      {#if draft && show(f.row)}
+        <SettingRow inline title={f.row.title} disabled={!online} error={built.errors[f.err]}>
+          <input
+            class="in num mono"
+            aria-label={f.row.title}
+            inputmode="numeric"
+            disabled={!online}
+            value={draft[f.key as "inactivity" | "interval" | "lowInterval"]}
+            oninput={(e) => (edits[f.key as "inactivity" | "interval" | "lowInterval"] = e.currentTarget.value)}
+          />
+          <span class="st-val">s</span>
+        </SettingRow>
+      {/if}
+    {/each}
+  </div>
+</div>
+{/if}
+
+{#if anyShown(q, GROUP.sleep, [ROW.buttonWake, ROW.canWake])}
+<div class="st-sec">
+  <h2>Wake sources</h2>
+  <div class="st-list">
+    {#if draft && show(ROW.buttonWake)}
+      <SettingRow inline title={ROW.buttonWake.title}>
+        <Checkbox aria-label={ROW.buttonWake.title} checked={draft.buttonWake} disabled={!online} onchange={(v) => (edits.buttonWake = v)} />
+      </SettingRow>
+    {/if}
+    {#if draft && show(ROW.canWake)}
+      <SettingRow inline title={ROW.canWake.title} hint="Bus traffic wakes the device before the timer. The bus check still decides whether it stays up." disabled={!online}>
+        <Checkbox aria-label={ROW.canWake.title} checked={draft.canWake} disabled={!online} onchange={(v) => (edits.canWake = v)} />
       </SettingRow>
     {/if}
   </div>

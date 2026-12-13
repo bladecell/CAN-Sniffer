@@ -52,6 +52,7 @@ struct Fake
   bool connected = false;
   bool alive = false;
   bool buttonWake = false;
+  uint8_t waitSources = 0xFF;  // sources mask the last waitWake was armed with; 0xFF = never called
   float volts = 12.0f;
   static thread_local int depth;
   std::mutex mutex;
@@ -188,7 +189,7 @@ struct Fake
       },
       [](void* p) { auto& f = *static_cast<Fake*>(p); ++f.policyReads; return f.storedPower; },
       [](void* p) { return static_cast<Fake*>(p)->clockMs; },
-      [](void* p, uint32_t ms) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; f.watchedAtWait = f.watched; return f.buttonWake; },
+      [](void* p, uint32_t ms, uint8_t sources) { auto& f = *static_cast<Fake*>(p); f.elapsedMs += ms; f.watchedAtWait = f.watched; f.waitSources = sources; return f.buttonWake; },
       [](void* p) { return static_cast<Fake*>(p)->resetReason; },
       [](void* p, Watch w) -> esp_err_t {
         auto& f = *static_cast<Fake*>(p);
@@ -1873,6 +1874,76 @@ void test_setpolicy_low_battery_threshold_applies_to_the_next_sleep_cycle()
   TEST_ASSERT_EQUAL_UINT64(60000000ULL, f.lightUs);
 }
 
+void test_pwr1_inactivity_timeout_and_wake_intervals_follow_the_policy()
+{
+  Fake f;
+  f.boot();
+  power_settings::Config c;
+  c.inactivity_timeout_s = 10;
+  c.sleep_interval_s = 20;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, f.core.setPolicy(c));
+  f.idle(9);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::NOT_CONNECTED), static_cast<int>(f.core.state()));
+  f.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::STOPPING), static_cast<int>(f.core.state()));
+  f.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+  f.core.step();
+  TEST_ASSERT_EQUAL_UINT64(20000000ULL, f.lightUs);
+}
+
+void test_pwr1_low_battery_interval_and_button_toggle()
+{
+  Fake f;
+  f.volts = 11.0f;
+  f.boot();
+  power_settings::Config c;
+  c.low_battery_sleep_interval_s = 300;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, f.core.setPolicy(c));
+  f.idle(60);
+  f.core.step();
+  f.core.step();
+  TEST_ASSERT_EQUAL_UINT64(300000000ULL, f.lightUs);
+
+  Fake g;  // button_wake off: a press is not consulted, so a dead bus sleeps again
+  g.sleepReady();
+  g.alive = false;
+  g.buttonWake = true;
+  power_settings::Config off;
+  off.button_wake = false;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, g.core.setPolicy(off));
+  g.core.step();
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(g.core.state()));
+}
+
+void test_pwr1_can_wake_arms_the_can_source_and_keeps_standby()
+{
+  Fake f;
+  f.sleepReady();
+  f.alive = false;
+  power_settings::Config c;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, f.core.setPolicy(c));
+  f.core.step();
+  TEST_ASSERT_EQUAL_UINT8(supervisor::kWakeButton, f.waitSources);
+
+  Fake g;
+  g.sleepReady();
+  g.alive = false;  // a CAN wake is not a button press: the dead-bus probe still sends it back to sleep
+  c.can_wake = true;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, g.core.setPolicy(c));
+  g.core.step();
+  TEST_ASSERT_EQUAL_UINT8(supervisor::kWakeButton | supervisor::kWakeCan, g.waitSources);
+  g.expect({201, 104, 4, 202, 204, 205, 5, 200, 105, 203, 206});  // same order as without CAN wake: no extra standby change
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(g.core.state()));
+
+  Fake h;  // button off, CAN on: only the CAN source
+  h.sleepReady();
+  c.button_wake = false;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, h.core.setPolicy(c));
+  h.core.step();
+  TEST_ASSERT_EQUAL_UINT8(supervisor::kWakeCan, h.waitSources);
+}
+
 void test_setpolicy_refuses_invalid_policies_and_keeps_the_old_one()
 {
   Fake f;
@@ -2124,6 +2195,9 @@ extern "C" void run_supervisor_core_tests()
   RUN_TEST(test_led_init_failure_is_reported_and_never_stops_wake_or_recovery);
   RUN_TEST(test_setpolicy_stay_awake_threshold_applies_immediately);
   RUN_TEST(test_setpolicy_low_battery_threshold_applies_to_the_next_sleep_cycle);
+  RUN_TEST(test_pwr1_inactivity_timeout_and_wake_intervals_follow_the_policy);
+  RUN_TEST(test_pwr1_low_battery_interval_and_button_toggle);
+  RUN_TEST(test_pwr1_can_wake_arms_the_can_source_and_keeps_standby);
   RUN_TEST(test_setpolicy_refuses_invalid_policies_and_keeps_the_old_one);
   RUN_TEST(test_setpolicy_before_init_is_refused);
   RUN_TEST(test_a_hold_prevents_the_inactivity_sleep_and_releasing_it_restarts_the_count);

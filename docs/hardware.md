@@ -9,7 +9,7 @@ Pick the board in menuconfig (`CAN Sniffer` > `Hardware revision`) or in `sdkcon
 | Feature | v1.2 | v2 |
 |---|---|---|
 | ESP32-S3 | ✓ | ✓ |
-| CAN transceiver | ✓ | ✓ |
+| CAN transceiver (SN65HVD233, receiver stays active in standby) | ✓ | ✓ |
 | SD card | ✓ | ✓ |
 | IMU (motion wake) | ✓ | ✓ |
 | Ignition sense (optocoupler, OBD pin 1, VAG) | – | ✓ |
