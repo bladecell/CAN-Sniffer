@@ -121,11 +121,14 @@
     hold = null;
     for (const t of holdEnd) window.removeEventListener(t, holdCancel, true);
   }
-  function holdDown(e: PointerEvent) {
-    if (editing || e.button !== 0) return;
-    // Hit-test the point as well: Firefox retargets a press on a disabled button to the card.
+  // A press on a control belongs to that control, never to fullscreen.
+  // Hit-test the point as well: Firefox retargets a press on a disabled button to the card.
+  function onControl(e: MouseEvent) {
     const skip = ".db-fs, dialog, button, a, input, select";
-    if ((e.target as Element).closest(skip) || document.elementFromPoint(e.clientX, e.clientY)?.closest(skip)) return;
+    return !!((e.target as Element).closest(skip) || document.elementFromPoint(e.clientX, e.clientY)?.closest(skip));
+  }
+  function holdDown(e: PointerEvent) {
+    if (editing || e.button !== 0 || onControl(e)) return;
     holdCancel();
     // A release outside the card, or a drag, never reaches the card's own handlers.
     for (const t of holdEnd) window.addEventListener(t, holdCancel, true);
@@ -150,7 +153,8 @@
     e.stopPropagation();
   }
   function holdMenu(e: MouseEvent) {
-    if (editing || (e.target as Element).closest("dialog")) return;
+    // A touch long press arrives here too.
+    if (editing || onControl(e)) return;
     e.preventDefault();
     full = true;
   }
