@@ -544,3 +544,11 @@ Decided by the user (card 323, option "v1.2 trigger settings").
 ## 2026-12-13: Request head deadline of 3 s (card 0041, B27)
 - **Cause:** IDF httpd reads a request head in blocking 128-byte blocks on its single task, and each received byte restarts `recv_wait_timeout` (1 s). A client sending a byte every second or so held accept, WebSocket frames and every other request.
 - **Choice:** a per-socket recv override fails a socket whose head has been arriving for more than 3 s (`header_deadline.hpp`, host-tested). Bodies, `MSG_PEEK` reads and WebSocket frames are exempt. Alternatives rejected: shorter `recv_wait_timeout` alone (each byte restarts it), leaving it.
+
+## 2026-12-14: First-run onboarding in the web app (card 212, decision 329)
+- **Opens** once per page load while `GET /auth` says the device has no PIN (`unclaimed` or `pending`). No stored flag, so no firmware or API change. Settings > Device starts it again.
+- **Steps:** PIN, Wi-Fi, Car, Dashboard. PIN cannot be passed over (Wi-Fi and the dashboard save need a login); Skip setup leaves the whole flow. A modem step can join the list (`ONBOARDING_STEPS`) later.
+- **Saving:** the PIN at once (BOOT press), Wi-Fi and the dashboard from the summary, then a restart only if Wi-Fi changed.
+- **Dashboard:** an existing dashboard is never replaced; a picked template is added beside it. The Dashboard page keeps its own template picker for a device that skipped setup.
+- **No CAN speed** in setup (user decision); it stays in Settings.
+- **Hotspot password:** the app sends `auth_mode` 3 with a password for an open hotspot, which the firmware otherwise refuses.

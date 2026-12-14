@@ -75,6 +75,7 @@ export const ROW = {
   crashReport: { title: "Crash report", kw: "crash panic watchdog core dump report email" },
   freeMemory: { title: "Internal RAM", kw: "heap ram memory internal sram free" },
   debugMode: { title: "Debug mode", kw: "debug loopback simulator fake data test bench" },
+  setup: { title: "Setup", kw: "onboarding first run wizard start" },
   restart: { title: "Restart", kw: "reboot device reset" },
 } satisfies Record<string, RowMeta>;
 
@@ -93,7 +94,7 @@ export const GROUP: Record<GroupId, GroupMeta> = {
   recorder: { id: "recorder", title: "Recorder", icon: "route", kw: "recorder trip start polling trigger automatic", rows: [ROW.autoPoll, ROW.recTrigger, ROW.recContinuous] },
   storage: { id: "storage", title: "Storage", icon: "sd-card", kw: "sd card storage format folder library", rows: [ROW.sdStatus, ROW.sdUsage, ROW.dtcFile, ROW.dashboardsFile, ROW.sdBrowse, ROW.sdFormat] },
   access: { id: "access", title: "Access", icon: "lock", kw: "pin login log out password", rows: [ROW.session, ROW.savedPin, ROW.changePin] },
-  device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.update, ROW.uptime, ROW.lastReset, ROW.crashReport, ROW.freeMemory, ROW.debugMode, ROW.restart] },
+  device: { id: "device", title: "Device", icon: "bolt", kw: "firmware update restart reset uptime heap factory", rows: [ROW.firmware, ROW.webUi, ROW.update, ROW.uptime, ROW.lastReset, ROW.crashReport, ROW.freeMemory, ROW.debugMode, ROW.setup, ROW.restart] },
 };
 
 export const GROUP_IDS: readonly GroupId[] = ["look", "wifi", "modem", "can", "sleep", "recorder", "storage", "access", "device"];
@@ -178,7 +179,7 @@ export interface HwFilter {
 }
 
 export interface SettingsDoc {
-  wifi: { ssid: string; channel: number; mode: number; sta_ssid: string };
+  wifi: { ssid: string; channel: number; mode: number; sta_ssid: string; auth_mode?: number };
   can: { bitrate: number; rx_queue_size: number; tx_queue_depth: number; hwFilter: HwFilter | null; debug: boolean | null };
   system: { pid_def_path: string; dtc_desc_path: string | null; dashboards_path: string | null; power: PowerSettings | null; auto_poll: boolean | null };
 }
@@ -216,7 +217,7 @@ export function parseSettingsDoc(raw: unknown): SettingsDoc | null {
   if (bitrate === null || rx_queue_size === null || tx_queue_depth === null) return null;
   if (pid_def_path === null) return null;
   return {
-    wifi: { ssid, channel, mode, sta_ssid },
+    wifi: { ssid, channel, mode, sta_ssid, ...(num(w.auth_mode) !== null && { auth_mode: num(w.auth_mode)! }) },
     can: { bitrate, rx_queue_size, tx_queue_depth, hwFilter: parseHwFilter(c), debug: typeof c.debug === "boolean" ? c.debug : null },
     system: { pid_def_path, dtc_desc_path: str(s.dtc_desc_path), dashboards_path: str(s.dashboards_path), power: parsePower(s), auto_poll: typeof s.auto_poll === "boolean" ? s.auto_poll : null },
   };
@@ -330,7 +331,11 @@ export function buildWifiPatch(saved: SettingsDoc["wifi"], d: WifiDraft): Built 
   else if (d.ssid !== saved.ssid) patch.ssid = d.ssid;
   const pwErr = checkPassword(d.password);
   if (pwErr) errors.password = pwErr;
-  else if (d.password !== "") patch.password = d.password;
+  else if (d.password !== "") {
+    patch.password = d.password;
+    // The firmware refuses a password on an open hotspot.
+    if (saved.auth_mode === 0) patch.auth_mode = 3;
+  }
   if (d.channel !== saved.channel) {
     if (CHANNELS.includes(d.channel)) patch.channel = d.channel;
     else errors.channel = "Pick 1 to 13.";

@@ -1,0 +1,142 @@
+/* Setup flow. Buttons, fields, chips and the card are the shared classes in app.css. */
+.ob {
+  display: grid;
+  grid-template-columns: minmax(0, 612px);
+  justify-content: center;
+  gap: 20px;
+  /* #app shrinks to its content, so the width comes from the viewport (as .main-content does). */
+  width: 100vw;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 24px 14px 40px;
+}
+.ob-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 800;
+}
+.ob-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin: 0;
+  padding: var(--pad-card);
+}
+.ob h1 {
+  margin: 0;
+  font-size: 1.7rem;
+}
+/* Focus moves to the heading on each step for screen readers; it is not a control, so no ring. */
+.ob h1:focus {
+  outline: none;
+}
+.ob p {
+  margin: 0;
+}
+.ob-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+.ob-steps li {
+  list-style: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.ob-steps li::before {
+  content: "";
+  display: block;
+  height: 3px;
+  margin-bottom: 6px;
+  border-radius: 3px;
+  background: var(--ctl);
+}
+.ob-steps li.done::before,
+.ob-steps li[aria-current]::before {
+  background: var(--accent);
+}
+.ob-steps li[aria-current] {
+  color: var(--accent-text);
+  font-weight: 800;
+}
+.ob-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.ob-lead.btn {
+  margin-right: auto;
+}
+.ob-form {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+}
+.ob-label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.ob-bad {
+  color: var(--crit);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.ob .chip {
+  justify-self: start;
+  white-space: normal;
+}
+.ob-count {
+  text-align: center;
+  font-size: 2.2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ob-facts {
+  display: grid;
+  gap: var(--row-gap, 8px);
+  margin: 0;
+  padding: 0;
+}
+.ob-facts > * {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-ctl);
+  background: var(--row);
+  list-style: none;
+  font-weight: 700;
+}
+.ob-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.ob-nets {
+  display: grid;
+  gap: var(--row-gap, 8px);
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px;
+}
+.ob-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}

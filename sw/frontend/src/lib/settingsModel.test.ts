@@ -314,3 +314,13 @@ describe("settingsLoadDue", () => {
     expect(settingsLoadDue({ ...offline, reachable: true, doc: {} })).toBe(false);
   });
 });
+
+describe("hotspot password on an open hotspot", () => {
+  const saved = { ssid: "Can Sniffer", channel: 6, mode: 2, sta_ssid: "" };
+  test("sends WPA2 with it, because the firmware refuses a password on an open hotspot", () => {
+    expect(buildWifiPatch({ ...saved, auth_mode: 0 }, { ...wifiDraft(saved), password: "longenough" }).patch).toEqual({ password: "longenough", auth_mode: 3 });
+  });
+  test("keeps the saved security otherwise", () => {
+    expect(buildWifiPatch({ ...saved, auth_mode: 4 }, { ...wifiDraft(saved), password: "longenough" }).patch).toEqual({ password: "longenough" });
+  });
+});

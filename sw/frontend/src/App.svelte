@@ -17,6 +17,8 @@ import { connectionStore } from "$lib/connectionStore.svelte";
   import DevBypassBanner from "./lib/components/DevBypassBanner.svelte";
   import SessionDialog from "./lib/components/SessionDialog.svelte";
   import { auth } from "$lib/auth.svelte";
+  import Onboarding from "./lib/components/onboarding/Onboarding.svelte";
+  import { onboarding } from "$lib/onboardingState.svelte";
 
   onMount(() => {
     connectionStore.connect();
@@ -47,9 +49,21 @@ import { connectionStore } from "$lib/connectionStore.svelte";
     window.location.hash = activeTab;
   });
 
+  $effect(() => onboarding.auto(auth.view.state));
+
+  function closeOnboarding(/** @type {boolean} */ toDashboard) {
+    onboarding.close();
+    if (toDashboard) activeTab = "dashboard";
+  }
+
   let activeTab = $state(window.location.hash.slice(1) || "dashboard");
 </script>
 
+{#if onboarding.open}
+<DevBypassBanner />
+<Onboarding onClose={closeOnboarding} />
+<SessionDialog />
+{:else}
 <Navigation bind:activeTab />
 
 <main class="main-content">
@@ -70,6 +84,7 @@ import { connectionStore } from "$lib/connectionStore.svelte";
   {/if}
   <SessionDialog />
 </main>
+{/if}
 
 <Toast />
 <CrashAlert />

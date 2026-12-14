@@ -1,28 +1,32 @@
-<script lang="ts">
+<script lang="ts" generics="Extra extends string = never">
   import { TEMPLATES, type DashboardTemplate, type TemplateId } from "$lib/dashboardTemplates";
 
   interface Props {
-    value: TemplateId;
-    onChange: (id: TemplateId) => void;
+    value: TemplateId | Extra;
+    onChange: (id: TemplateId | Extra) => void;
+    /** Choices after the templates that are not layouts (start empty, keep the current one). */
+    extra?: { id: Extra; name: string; summary: string }[];
+    defaultTag?: boolean;
   }
 
-  let { value, onChange }: Props = $props();
+  let { value, onChange, extra = [], defaultTag = true }: Props = $props();
+  const tiles = $derived([...TEMPLATES, ...extra.map((e) => ({ ...e, sections: [] }))]);
 
   // Arrow keys move the choice, as in any radio group.
   function onKey(e: KeyboardEvent, index: number) {
     const dir = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!dir) return;
     e.preventDefault();
-    const next = TEMPLATES[(index + dir + TEMPLATES.length) % TEMPLATES.length];
+    const next = tiles[(index + dir + tiles.length) % tiles.length];
     onChange(next.id);
     (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(`[data-value="${next.id}"]`)?.focus();
   }
 
-  const shape = (t: DashboardTemplate) => t.sections.map((s) => s.cards);
+  const shape = (t: { sections: DashboardTemplate["sections"] }) => t.sections.map((s) => s.cards);
 </script>
 
 <div class="tp" role="radiogroup" aria-label="Starting layout">
-  {#each TEMPLATES as t, i (t.id)}
+  {#each tiles as t, i (t.id)}
     <button
       type="button"
       role="radio"
@@ -42,7 +46,7 @@
           </span>
         {/each}
       </span>
-      <span class="tp-name">{t.name}{#if t.id === TEMPLATES[0].id}<span class="tag">Default</span>{/if}</span>
+      <span class="tp-name">{t.name}{#if defaultTag && t.id === TEMPLATES[0].id}<span class="tag">Default</span>{/if}</span>
       <span class="tp-sum">{t.summary}</span>
     </button>
   {/each}

@@ -15,6 +15,7 @@
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { GROUP, ROW, formatInternalRam, formatUptime, anyShown, rowShown, type RowMeta, type SettingsDoc } from "$lib/settingsModel";
   import SettingRow from "./SettingRow.svelte";
+  import { onboarding } from "$lib/onboardingState.svelte";
 
   let { q, doc }: { q: string; doc: SettingsDoc | null } = $props();
   const debug = $derived(doc?.can.debug ?? null);
@@ -184,7 +185,7 @@
 </div>
 {/if}
 
-{#if anyShown(q, GROUP.device, [ROW.uptime, ROW.lastReset, ROW.crashReport, ROW.freeMemory, ROW.debugMode, ROW.restart])}
+{#if anyShown(q, GROUP.device, [ROW.uptime, ROW.lastReset, ROW.crashReport, ROW.freeMemory, ROW.debugMode, ROW.setup, ROW.restart])}
 <div class="st-sec">
   <h2>System</h2>
   <div class="st-list">
@@ -220,6 +221,11 @@
     {#if debug !== null && show(ROW.debugMode)}
       <SettingRow inline title={ROW.debugMode.title} hint="Loopback and a simulated bus instead of the car: fake data, and the device never sleeps. Takes effect after a restart.">
         <Checkbox aria-label={ROW.debugMode.title} checked={debug} disabled={settingsStore.saving || !online} onchange={(v) => settingsStore.save("can", { debug: v })} />
+      </SettingRow>
+    {/if}
+    {#if show(ROW.setup)}
+      <SettingRow inline title={ROW.setup.title} boxed>
+        <button type="button" class="btn" onclick={() => onboarding.start()} disabled={!online || otaBusy}>Run setup again</button>
       </SettingRow>
     {/if}
     {#if show(ROW.restart)}
