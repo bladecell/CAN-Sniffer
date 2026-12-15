@@ -34,6 +34,7 @@ Read a doc before changing what it describes. If your change alters a contract o
 - `docs/hardware.md`: pinouts and the differences between HW v1.2 and v2
 - `docs/ota.md`: partition layout, the update flow and rollback
 - `docs/decisions.md`: decisions made and why
+- `plan/ref/SAE_J1979_2002.txt` (local, gitignored): text of SAE J1979 (OBD-II services $01-$0A, PIDs in Appendix B) extracted from `plan/SAE_OBD_II_ISO_15031-5_(eng).pdf`. Grep it for message formats and PID scaling instead of searching the web.
 
 ## Frontend UI rules
 UI work follows `plan/DESIGN.md`. Read its Surfaces table, "Blur variables and in-flow tiers" and "Reuse before you write CSS" before writing any style.
