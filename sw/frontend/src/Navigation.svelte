@@ -4,7 +4,7 @@
   let { activeTab = $bindable() } = $props();
 
   const tabs = [
-    { id: "dashboard", icon: "gauge", label: "Dashboard" },
+    { id: "dashboard", icon: "can-gauge", label: "Dashboard" },
     { id: "diagnostics", icon: "engine", label: "Diagnostics" },
     { id: "recorder", icon: "route", label: "Recorder" },
     { id: "telemetry", icon: "chart-fft", label: "Telemetry" },
