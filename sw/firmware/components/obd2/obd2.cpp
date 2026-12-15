@@ -34,16 +34,16 @@ OBD2::OBD2()
       xBusArbitrationMutex(nullptr),
       xRequestNextPIDSemaphore(nullptr)
 {
-    lifecycleOperationMtx_ = xSemaphoreCreateMutex();
-    admissionMtx_ = xSemaphoreCreateMutex();
-    lifecycleEvents_ = xEventGroupCreate();
-    discoveryMtx_ = xSemaphoreCreateMutex();
-    diagnosticRequestMtx_ = xSemaphoreCreateMutex();
+    lifecycleOperationMtx_     = xSemaphoreCreateMutex();
+    admissionMtx_              = xSemaphoreCreateMutex();
+    lifecycleEvents_           = xEventGroupCreate();
+    discoveryMtx_              = xSemaphoreCreateMutex();
+    diagnosticRequestMtx_      = xSemaphoreCreateMutex();
     connected_subscribers_mtx_ = xSemaphoreCreateMutex();
-    pidMapMtx = xSemaphoreCreateMutex();
-    subscribers_mtx_ = xSemaphoreCreateMutex();
-    vinData.mtx_ = xSemaphoreCreateMutex();
-    dtcData.mtx_ = xSemaphoreCreateMutex();
+    pidMapMtx                  = xSemaphoreCreateMutex();
+    subscribers_mtx_           = xSemaphoreCreateMutex();
+    vinData.mtx_               = xSemaphoreCreateMutex();
+    dtcData.mtx_               = xSemaphoreCreateMutex();
 }
 
 /**
@@ -85,7 +85,11 @@ void OBD2::releaseOperation()
 
 void OBD2::workerExit(EventBits_t bit)
 {
-    if (!admissionMtx_) { vTaskDelete(nullptr); return; }
+    if (!admissionMtx_)
+    {
+        vTaskDelete(nullptr);
+        return;
+    }
     while (xSemaphoreTake(admissionMtx_, portMAX_DELAY) != pdTRUE)
     {
         taskYIELD();
@@ -113,8 +117,9 @@ void OBD2::workerExit(EventBits_t bit)
 esp_err_t OBD2::deinit()
 {
     const TaskHandle_t currentTask = xTaskGetCurrentTaskHandle();
-    bool isOwnWorker = false;
-    if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE) {
+    bool               isOwnWorker = false;
+    if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
+    {
         isOwnWorker = currentTask == ReceiveTaskHandle || currentTask == PollTaskHandle ||
                       currentTask == callbackWorkerTaskHandle;
         xSemaphoreGive(admissionMtx_);
@@ -134,20 +139,24 @@ esp_err_t OBD2::deinit()
 
 esp_err_t OBD2::stopInternal(bool)
 {
-    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(5000);
-    auto remainingTicks = [&]() { return ticksUntilDeadline(deadline, xTaskGetTickCount()); };
+    const TickType_t deadline       = xTaskGetTickCount() + pdMS_TO_TICKS(5000);
+    auto             remainingTicks = [&]() { return ticksUntilDeadline(deadline, xTaskGetTickCount()); };
     if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
     {
-        if (lifecycleState_ == LifecycleState::Stopped) { xSemaphoreGive(admissionMtx_); return ESP_OK; }
+        if (lifecycleState_ == LifecycleState::Stopped)
+        {
+            xSemaphoreGive(admissionMtx_);
+            return ESP_OK;
+        }
         lifecycleState_ = LifecycleState::Stopping;
-        stopRequested_ = true;
+        stopRequested_  = true;
         rawFc_.disarm();
         parsingEnabled_.store(true);  // Raw mode without parsing never outlives OBD2
         healthPingEnabled_.store(true);
-        autoPoll = false;
-        recoveryNeeded_ = false;
+        autoPoll         = false;
+        recoveryNeeded_  = false;
         pendingDiscover_ = false;
-        pidsInitialized = false;
+        pidsInitialized  = false;
         if (PollTaskHandle)
         {
             xTaskNotifyGive(PollTaskHandle);
@@ -170,13 +179,19 @@ esp_err_t OBD2::stopInternal(bool)
     {
         xSemaphoreGive(healthCheckSemaphore);
     }
-    if (event_queue) { bool dummy = false; xQueueOverwrite(event_queue, &dummy); }
+    if (event_queue)
+    {
+        bool dummy = false;
+        xQueueOverwrite(event_queue, &dummy);
+    }
     bool callbackInstalled = false;
-    if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE) {
+    if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
+    {
         callbackInstalled = canCallbackInstalled_;
         xSemaphoreGive(admissionMtx_);
     }
-    if (callbackInstalled) {
+    if (callbackInstalled)
+    {
         if (!canDriver.setTxDoneHook(nullptr, nullptr))
         {
             return ESP_ERR_TIMEOUT;  // a TX-done callback is still running on this object: nothing may be freed yet
@@ -191,7 +206,8 @@ esp_err_t OBD2::stopInternal(bool)
         {
             return callbackFence;
         }
-        if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE) {
+        if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
+        {
             canCallbackInstalled_ = false;
             xSemaphoreGive(admissionMtx_);
         }
@@ -200,7 +216,10 @@ esp_err_t OBD2::stopInternal(bool)
     {
         uint32_t active = 0;
         if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
-        { active = activeOperations_; xSemaphoreGive(admissionMtx_); }
+        {
+            active = activeOperations_;
+            xSemaphoreGive(admissionMtx_);
+        }
         EventBits_t required = 0;
         if (createdWorkers_ & 1)
         {
@@ -236,27 +255,27 @@ esp_err_t OBD2::stopInternal(bool)
         return ESP_ERR_TIMEOUT;
     }
     pollQueue.clear();
-    supportedPIDsGroup = {};
-    discoveryActive_ = false;
-    discoveryFailed_ = false;
+    supportedPIDsGroup      = {};
+    discoveryActive_        = false;
+    discoveryFailed_        = false;
     discoveryExpectedGroup_ = 0xFF;
-    discoverySeenGroups_ = 0;
-    remaining = remainingTicks();
-    if (!pidMapMtx || remaining == 0 || xSemaphoreTake(pidMapMtx, remaining) != pdTRUE) {
+    discoverySeenGroups_    = 0;
+    remaining               = remainingTicks();
+    if (!pidMapMtx || remaining == 0 || xSemaphoreTake(pidMapMtx, remaining) != pdTRUE)
+    {
         xSemaphoreGive(configurationMtx_);
         return ESP_ERR_TIMEOUT;
     }
     for (auto& [pid, data] : pidData)
     {
         const auto definition = PID_DEF.find(pid);
-        data.id = definition == PID_DEF.end() ? 0 : definition->second.id();
-        data.value = 0.0f;
-        data.lastUpdated = 0;
+        data.id               = definition == PID_DEF.end() ? 0 : definition->second.id();
+        data.value            = 0.0f;
+        data.lastUpdated      = 0;
         memset(data.data, 0, sizeof(data.data));
-        data.isSupported = definition != PID_DEF.end() &&
-                           (definition->second.mode() == MODE_READ_DATA_BY_IDENTIFIER ||
-                            definition->second.mode() == MODE_DERIVED_DATA);
-        data.isValid = false;
+        data.isSupported = definition != PID_DEF.end() && (definition->second.mode() == MODE_READ_DATA_BY_IDENTIFIER ||
+                                                           definition->second.mode() == MODE_DERIVED_DATA);
+        data.isValid     = false;
     }
     xSemaphoreGive(pidMapMtx);
     xSemaphoreGive(configurationMtx_);
@@ -269,7 +288,7 @@ esp_err_t OBD2::stopInternal(bool)
     memset(vinData.vin, 0, sizeof(vinData.vin));
     memset(knownVin_, 0, sizeof(knownVin_));
     vinData.lastUpdated = 0;
-    vinData.isValid = false;
+    vinData.isValid     = false;
     xSemaphoreGive(vinData.mtx_);
 
     remaining = remainingTicks();
@@ -301,7 +320,7 @@ esp_err_t OBD2::stopInternal(bool)
 
     resetDiagCollection();
     pollTaskUtilization = 0.0f;
-    nrc_list_size = 0;
+    nrc_list_size       = 0;
     memset(nrc_list, 0, sizeof(nrc_list));
     if (vinData.vinReadySemaphore)
     {
@@ -398,14 +417,15 @@ esp_err_t OBD2::stopInternal(bool)
         event_queue = nullptr;
     }
 
-    pidsInitialized = false;
+    pidsInitialized         = false;
     busMutexOwnedByReceive_ = false;
     if (lifecycleEvents_)
     {
         xEventGroupClearBits(lifecycleEvents_, STARTUP_GATE | RECEIVE_EXIT | POLL_EXIT | CALLBACK_EXIT);
     }
     stopRequested_ = false;
-    if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE) {
+    if (admissionMtx_ && xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
+    {
         createdWorkers_ = 0;
         lifecycleState_ = LifecycleState::Stopped;
         xSemaphoreGive(admissionMtx_);
@@ -424,7 +444,11 @@ esp_err_t OBD2::init()
     {
         return ESP_ERR_INVALID_STATE;
     }
-    auto finish = [&](esp_err_t err) { xSemaphoreGive(lifecycleOperationMtx_); return err; };
+    auto finish = [&](esp_err_t err)
+    {
+        xSemaphoreGive(lifecycleOperationMtx_);
+        return err;
+    };
     if (!admissionMtx_ || !lifecycleEvents_ || !configurationMtx_ || !discoveryMtx_ || !diagnosticRequestMtx_ ||
         !connected_subscribers_mtx_ || !pidMapMtx || !subscribers_mtx_ || !vinData.mtx_ || !dtcData.mtx_)
     {
@@ -440,9 +464,10 @@ esp_err_t OBD2::init()
         return finish(ESP_ERR_INVALID_STATE);
     }
     bool isStopped = lifecycleState_ == LifecycleState::Stopped;
-    if (isStopped) {
+    if (isStopped)
+    {
         lifecycleState_ = LifecycleState::Starting;
-        stopRequested_ = false;
+        stopRequested_  = false;
     }
     xSemaphoreGive(admissionMtx_);
     if (!isStopped)
@@ -452,13 +477,15 @@ esp_err_t OBD2::init()
 
     xEventGroupClearBits(lifecycleEvents_, STARTUP_GATE | RECEIVE_EXIT | POLL_EXIT | CALLBACK_EXIT);
     xSemaphoreTake(admissionMtx_, portMAX_DELAY);
-    createdWorkers_ = 0;
+    createdWorkers_       = 0;
     canCallbackInstalled_ = false;
     xSemaphoreGive(admissionMtx_);
-    auto failInit = [&](esp_err_t originalError) {
-        if (xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE) {
+    auto failInit = [&](esp_err_t originalError)
+    {
+        if (xSemaphoreTake(admissionMtx_, portMAX_DELAY) == pdTRUE)
+        {
             lifecycleState_ = LifecycleState::Stopping;
-            stopRequested_ = true;
+            stopRequested_  = true;
             xSemaphoreGive(admissionMtx_);
         }
         // Workers are always released only after admission has closed.
@@ -506,7 +533,8 @@ esp_err_t OBD2::init()
     if (!event_queue)
     {
         // Depth 1 mailbox (OBD-1): the consumer can sit in blocking VIN/DTC requests for many seconds, so events are
-        // coalesced to the latest connection state with xQueueOverwrite instead of being dropped when the queue is full.
+        // coalesced to the latest connection state with xQueueOverwrite instead of being dropped when the queue is
+        // full.
         event_queue = xQueueCreate(1, sizeof(bool));
     }
     if (!event_queue)
@@ -515,8 +543,8 @@ esp_err_t OBD2::init()
     }
 
     TaskHandle_t createdHandle = nullptr;
-    BaseType_t taskCreated = xTaskCreatePinnedToCore(callbackWorkerTaskWrapper, "OBD_Connection_callback_task", 4096,
-                                                     this, tskIDLE_PRIORITY, &createdHandle, CORE_ID_CAN_TASKS);
+    BaseType_t   taskCreated = xTaskCreatePinnedToCore(callbackWorkerTaskWrapper, "OBD_Connection_callback_task", 4096,
+                                                       this, tskIDLE_PRIORITY, &createdHandle, CORE_ID_CAN_TASKS);
     if (taskCreated != pdPASS)
     {
         return failInit(ESP_ERR_NO_MEM);
@@ -527,8 +555,8 @@ esp_err_t OBD2::init()
     xSemaphoreGive(admissionMtx_);
 
     createdHandle = nullptr;
-    taskCreated = xTaskCreatePinnedToCore(receiveTaskWrapper, "OBD2_receive_task", 8192, this,
-                                          tskIDLE_PRIORITY + 2, &createdHandle, CORE_ID_CAN_TASKS);
+    taskCreated   = xTaskCreatePinnedToCore(receiveTaskWrapper, "OBD2_receive_task", 8192, this, tskIDLE_PRIORITY + 2,
+                                            &createdHandle, CORE_ID_CAN_TASKS);
     if (taskCreated != pdPASS)
     {
         return failInit(ESP_ERR_NO_MEM);
@@ -539,8 +567,8 @@ esp_err_t OBD2::init()
     xSemaphoreGive(admissionMtx_);
 
     createdHandle = nullptr;
-    taskCreated = xTaskCreatePinnedToCore(pollTaskWrapper, "OBD2_PollTask", 8192, this,
-                                          tskIDLE_PRIORITY + 1, &createdHandle, CORE_ID_CAN_TASKS);
+    taskCreated   = xTaskCreatePinnedToCore(pollTaskWrapper, "OBD2_PollTask", 8192, this, tskIDLE_PRIORITY + 1,
+                                            &createdHandle, CORE_ID_CAN_TASKS);
     if (taskCreated != pdPASS)
     {
         return failInit(ESP_ERR_NO_MEM);
@@ -563,7 +591,8 @@ esp_err_t OBD2::init()
     xSemaphoreGive(admissionMtx_);
     if (!canDriver.setTxDoneHook(&OBD2::onTxDone, this))
     {
-        return failInit(ESP_ERR_TIMEOUT);  // canCallbackInstalled_ is set, so the rollback clears whatever got installed
+        return failInit(
+            ESP_ERR_TIMEOUT);  // canCallbackInstalled_ is set, so the rollback clears whatever got installed
     }
 
     // Register/fence first, then take the bus snapshot to avoid missing a transition.
@@ -582,7 +611,7 @@ void OBD2::connected_subscribe(OBDIIConnectedCallback cb)
         return;
     }
     const bool permitted = lifecycleState_ == LifecycleState::Stopped || lifecycleState_ == LifecycleState::Running;
-    bool inserted = false;
+    bool       inserted  = false;
     if (permitted && connected_subscribers_mtx_ &&
         xSemaphoreTake(connected_subscribers_mtx_, pdMS_TO_TICKS(100)) == pdTRUE)
     {
@@ -604,7 +633,7 @@ void OBD2::subscribe(PidUpdateCallback cb)
         return;
     }
     const bool permitted = lifecycleState_ == LifecycleState::Stopped || lifecycleState_ == LifecycleState::Running;
-    bool inserted = false;
+    bool       inserted  = false;
     if (permitted && subscribers_mtx_ && xSemaphoreTake(subscribers_mtx_, pdMS_TO_TICKS(100)) == pdTRUE)
     {
         subscribers_.push_back(std::move(cb));
