@@ -552,3 +552,15 @@ Decided by the user (card 323, option "v1.2 trigger settings").
 - **Dashboard:** an existing dashboard is never replaced; a picked template is added beside it. The Dashboard page keeps its own template picker for a device that skipped setup.
 - **No CAN speed** in setup (user decision); it stays in Settings.
 - **Hotspot password:** the app sends `auth_mode` 3 with a password for an open hotspot, which the firmware otherwise refuses.
+
+## 2026-12-15: getPID/getPIDRaw only in derived PIDs (card 335, FF0; freeze frame FF1-FF3)
+- **Choice (user decision):** `getPID()` and `getPIDRaw()` are allowed only in derived PIDs (mode 0x45). A PID of any other mode that uses them is refused on load and on `POST /pid_def`; an existing one loads as an invalid PID and the rest of the file loads. `getBit` and `bitMask` stay allowed everywhere.
+- **Why:** a normal PID is a function of its own response bytes. `getPID` reads other PIDs' latest values, so the result depends on when they were polled. Keeping it to derived PIDs keeps freeze-frame formulas free of live data, with no freeze-frame context in the evaluator.
+- **Alternative rejected:** a thread-local freeze-frame context that makes `getPID` read the frozen map.
+
+## 2026-12-15: Freeze frame design (cards 335, 16, 17, 336, 18)
+- **On demand, not polled:** a freeze frame is static between DTC events. `POST /req/freeze_frame` runs the fetch, `GET /freeze_frame` reads it. Requests are one-shot raw `PollRequest`s on the shared queue, as `requestDTC`; live polling keeps running.
+- **Stored frame, not per DTC:** frame 0 only (the mandated frame; J1979 section 5.2). The DTC that caused it is read from mode 02 PID $02, and 0000 means no frame.
+- **Store:** a separate `ffData` map mirroring the mode 1 PID map, evaluated with the existing PID formulas through a function shared with `updateData`. `PIDData_t` is unchanged and nothing goes to the WebSocket PID stream.
+- **Supported PIDs:** the ECU's own mode 02 bitmaps (PID 00, 20, 40...) intersected with the loaded PIDs; mode 0x01 support is not assumed to match.
+- **Multi-ECU (user decision):** the first responding ECU wins; no per-ECU frames.
