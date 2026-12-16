@@ -1249,7 +1249,7 @@ esp_err_t g_dashboards_handler(httpd_req_t* req, void* arg)
     {
         ESP_LOGW(TAG, "Dashboards file %s not usable, serving %s", paths[0], served);
     }
-    std::unique_ptr<FILE, decltype(&fclose)> file(fd, fclose);
+    std::unique_ptr<FILE, int (*)(FILE*)> file(fd, fclose);
     if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
         httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK ||
         httpd_resp_set_hdr(req, "X-Dashboards-Path", served) != ESP_OK)

@@ -898,7 +898,7 @@ MiddlewareJsonResult m_dtc_get(int mode)
 struct DtcDbFile
 {
     std::optional<SDCard::Operation>         lease;
-    std::unique_ptr<FILE, decltype(&fclose)> file{nullptr, fclose};
+    std::unique_ptr<FILE, int (*)(FILE*)> file{nullptr, fclose};
     dtc_db::Header                           header{false, false, 0, nullptr};
     esp_err_t                                lease_error = ESP_OK;  // acquire_operation() refused (busy, no card)
     int                                      open_errno  = 0;       // fopen failed
