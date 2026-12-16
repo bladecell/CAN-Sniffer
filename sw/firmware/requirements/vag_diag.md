@@ -72,17 +72,33 @@ so a stock database can be dropped in unmodified:
      KWP ident + faults. `0xD6..0xD8` or timeout -> mark `ABSENT`.
   2. (v2, stub interface now) UDS/ISO-TP probe on `0x7E0+` -> classify `UDS`.
   3. Record result, always `closeChannel` (teardown on every path, including errors/abort).
-- **FR-2 Gateway pass**: before the address sweep, open a channel to the gateway (VAG 0x19; some
-  PQ35 cars answer on 0x1F — try both) and read its installation/chassis info via KWP. Whatever the
-  gateway yields (chassis code, installed-module hints) feeds the DB row selection and progress UI.
-  The exact gateway records REQUIRE a bench capture — until then this pass is best-effort and
-  non-blocking: on failure, continue with the plain sweep and flag `gateway: false` in the result.
+- **FR-2 Gateway pass**: before the address sweep, open a channel to the gateway (VAG 0x19; 0x1F is
+  a configurable, unverified alternative — do not auto-try) and read its installation list
+  best-effort. Request ladder in a confirmed KWP session: `1A 9F` first; if no usable list arrived,
+  `22 04 A1` when the module answers UDS-mode RDBI (see the conditional-RDBI note in
+  `requirements/kwp.md` §2.2). Response layouts (VCDS-verified instruction level:
+  `~/dev/vcds/re/docs/Gateway_Install_List.md`, workbench fact #11):
+  `5A 9F limit [addr aux ? status]×n` or `62 04 A1 [addr aux status ?]×n` — 4-byte stride,
+  `0xFFFF` terminator, cap 255 entries; `limit` is a loop bound, NOT a proven entry count, so the
+  parser requires complete records and validates service, echo, length and stride. The multi-DID
+  list paths (`22 2A 2A`, `22 2A 2E`, `22 F1 B7`) and their mask modifiers (`22 04 A3`, `22 2A 26`,
+  `22 2A 28`) stay DISABLED until bench-confirmed for this gateway. Whatever the gateway yields
+  (chassis code, installed-module hints) feeds the DB row selection and progress UI; validated
+  hints PRIORITIZE the configured sweep and never exclude a module on an unknown status. On
+  timeout, NRC or malformed data: continue the plain sweep and flag `gateway: false` in the
+  result. No fixed pre-read delay. For bench correlation, run the existing passive CAN capture
+  (`/logs/captures/`, `docs/sd-card.md`) alongside a scan — the scan itself never logs raw
+  frames (NRF-4).
 - **FR-3 Scan session**: `start(chassis | "auto", options)` -> engine state machine
   `IDLE -> RUNNING -> CANCELLING -> DONE/ABORTED`. Options: address list source, per-probe timeout
   (default 250 ms), inter-address delay (default 50 ms), collect faults (default true).
 - **FR-4 Progress**: per address, an event is emitted (§5 WS): `{addr, state, protocol?, partNumber?,
   dtcCount?}`. A full result record per module:
   `{ addr, protocol, present, partNumber, swVersion, hwVersion, coding, dtcCount, faults[], error }`.
+  The scan results ARE the input contract for the PC-side PID generator (`vag-pid-gen`,
+  `requirements/uds.md` §3 DB-4): it pulls this data (via the scan API or a dumped file) and
+  emits the per-ECU PID JSONs — so the result record MUST always carry the full ident (P/N,
+  family-relevant fields) even when other optional fields are absent.
 - **FR-5 Cancellation**: `stop()` at any point; MUST tear down the open channel of the current
   address before returning `ABORTED` (never leave TP 2.0 channels open).
 - **FR-6 Arbitration**: the scanner and OBD2 polling are mutually exclusive. Take the same

@@ -1,0 +1,296 @@
+{
+ "ecu": {
+  "addr": "17",
+  "pn": "5K0920870F",
+  "system": null,
+  "platform": "VW36",
+  "protocol": "KWP",
+  "label_version": "16A0"
+ },
+ "poll": {
+  "dids": [],
+  "groups": []
+ },
+ "values": [],
+ "groups": [],
+ "adaptations": [],
+ "basic": [],
+ "tests": [],
+ "coding": [
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "00",
+   "text": "Distance Impulse Number 0"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "01",
+   "text": "Distance Impulse Number 1 - Seat Ibiza (6J) & Leon (1P)/Skoda Octavia (1Z) & Superb (3T)/VW Tiguan (5N)"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "02",
+   "text": "Distance Impulse Number 2 - Skoda Fabia/Roomster (5J) & Skoda Yeti (5L) & Skoda Octavia Scout (1Z)"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "03",
+   "text": "Distance Impulse Number 3"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "04",
+   "text": "Distance Impulse Number 4 - VW Polo (6R)"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "05",
+   "text": "Distance Impulse Number 5 - VW Amarok (2H)"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "06",
+   "text": "Distance Impulse Number 6 - VW Transporter/Multivan (7E/7F)"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "07",
+   "text": "Distance Impulse Number 7 - VW Eos (1F) / VW Golf/Jetta (52/5K/AJ) / VW Scirocco (13)"
+  },
+  {
+   "byte": "00",
+   "bits": "0~3",
+   "value": "08",
+   "text": "Distance Impulse Number 8"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "00",
+   "text": "Country: Germany (D)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "10",
+   "text": "Country: Rest of World (RoW)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "20",
+   "text": "Country: USA (US)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "30",
+   "text": "Country: Canada (CDN)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "40",
+   "text": "Country: Great Britain (GB)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "50",
+   "text": "Country: Japan (JP)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "60",
+   "text": "Country: Saudi Arabia (SA)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "70",
+   "text": "Country: Australia (AUS)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "80",
+   "text": "Country: Brazil (BR)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "90",
+   "text": "Country: Argentina (AR)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "A0",
+   "text": "Country: Mexico (MX)"
+  },
+  {
+   "byte": "00",
+   "bits": "4~7",
+   "value": "B0",
+   "text": "Country: India (IN)"
+  },
+  {
+   "byte": "01",
+   "bits": "0",
+   "value": "Brakepad Warning active/installed",
+   "text": ""
+  },
+  {
+   "byte": "01",
+   "bits": "1",
+   "value": "Seatbelt Warning active/installed",
+   "text": ""
+  },
+  {
+   "byte": "01",
+   "bits": "2",
+   "value": "Washer Fluid Warning active/installed",
+   "text": ""
+  },
+  {
+   "byte": "01",
+   "bits": "3",
+   "value": "Multi-Function-Display active/installed",
+   "text": ""
+  },
+  {
+   "byte": "01",
+   "bits": "4",
+   "value": "Car-Outline Illustration Wagon/Kombi active",
+   "text": ""
+  },
+  {
+   "byte": "02",
+   "bits": "0",
+   "value": "Tire Pressure Monitoring (TPMS) active/installed",
+   "text": ""
+  },
+  {
+   "byte": "02",
+   "bits": "1",
+   "value": "Personalization active",
+   "text": ""
+  },
+  {
+   "byte": "02",
+   "bits": "3~4",
+   "value": "00",
+   "text": "Vehicle Type: Shortback/Multivan"
+  },
+  {
+   "byte": "02",
+   "bits": "3~4",
+   "value": "08",
+   "text": "Vehicle Type: Sedan"
+  },
+  {
+   "byte": "02",
+   "bits": "3~4",
+   "value": "10",
+   "text": "Vehicle Type: City Van/Pickup"
+  },
+  {
+   "byte": "02",
+   "bits": "3~4",
+   "value": "18",
+   "text": "Vehicle Type: Wagon"
+  },
+  {
+   "byte": "02",
+   "bits": "5",
+   "value": "Gear/Shift Recommendation (Efficiency Program) active",
+   "text": ""
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "00",
+   "text": "Tank Characteristics: Version 1"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "01",
+   "text": "Tank Characteristics: Version 2"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "02",
+   "text": "Tank Characteristics: Version 3"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "03",
+   "text": "Tank Characteristics: Version 4"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "04",
+   "text": "Tank Characteristics: Version 5"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "05",
+   "text": "Tank Characteristics: Version 6"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "06",
+   "text": "Tank Characteristics: Version 7"
+  },
+  {
+   "byte": "03",
+   "bits": "0~2",
+   "value": "07",
+   "text": "Tank Characteristics: Version 8"
+  },
+  {
+   "byte": "03",
+   "bits": "3",
+   "value": "Park-Steer-Assist Version 3 (instead of Version 2)",
+   "text": ""
+  },
+  {
+   "byte": "03",
+   "bits": "4",
+   "value": "Speed Limiter installed",
+   "text": ""
+  },
+  {
+   "byte": "03",
+   "bits": "5",
+   "value": "Emergency Call installed",
+   "text": ""
+  }
+ ],
+ "dtcs": [],
+ "meta": {
+  "generator": "vag-pid-gen v0.1 (label-driven, v1 path)",
+  "source": "5K0-920-xxx-17.clb.lbl.txt",
+  "generated": "2026-11-09T08:57:23+00:00",
+  "schema": "uds.md DB-2",
+  "notes": [
+   "names/specs verbatim from the VCDS label file; the device streams this file and the browser renders it",
+   "v2 (UDS DID values from the .rod evaluator) merges into \"values\" once the RM.rod name tables are unlocked"
+  ]
+ }
+}

@@ -11,6 +11,14 @@ Settings are not on the card. Wi-Fi, CAN, supervisor and recorder trigger settin
 │   ├── pid_def.json     optional PID config JSON (pid-config.md), only when the user selects it as `pid_def_path`. Written by POST /api/v1/pid_def/save for that path. Never created by the firmware on its own
 │   ├── dtcs.bin         optional DTC description override (binary, below). Copied on by the user, never written by the firmware. Path is configurable
 │   └── send/            saved CAN send sequences, `<name>.json`. Written by the web page (below), never by the firmware
+├── vag/                 planned (VAG diagnostics, requirements/vag_diag.md — not implemented yet);
+│   │                    user-provided or generated, dropped onto the card; the firmware only
+│   │                    streams them, except the scan reports it writes itself
+│   ├── autoscan.txt     chassis → address DB, stock VCDS format (requirements/vag_diag.md DB-2)
+│   ├── labels/**.lbl    label files, stock VCDS plaintext format (requirements/labels.md)
+│   ├── pids/            per-ECU PID JSONs from vag-pid-gen (requirements/uds.md §3)
+│   ├── dtc.bin          VAG DTC text database (below)
+│   └── scans/           scan reports written by the VAG scan (requirements/vag_diag.md DB-5)
 └── logs/                created on every mount if missing
     ├── trips/           created by the recorder on its first write
     │   ├── trip_000001.csv     one trip: long-format samples (below)
@@ -76,6 +84,32 @@ Code record (records 1..count):
 - Lookup (`m_dtc_description_get` in `middleware.cpp`, `dtc_db::find`): binary search over records 1..count, comparing the first 5 bytes of each record to the requested code. Codes must be 5 characters, upper case, `[PBCU][0-3][0-9A-F]{3}`. Description bytes outside printable ASCII (0x20 to 0x7E) are returned as `?`, and the text ends at the first NUL. A code that is not in the file gives `"Description not found"`.
 - Built by `sw/firmware/csv_to_bin.py` from `sw/firmware/obd-generic-dtc.csv` (two columns: code, description). The CSV holds the generic P0, B0, C0 and U0 code titles from OBDex (CC0-1.0, github.com/foerbsnavi/OBDex) and is regenerated with `python3 obdex_to_csv.py <dir with the *_enriched.yaml files>`. Manufacturer ranges (P1, B1, C1, U1 and so on) have no built-in text. Run it from `sw/firmware/` as `python3 csv_to_bin.py [csv] [out]`; the default output is `default_storage/dtcs.bin`. It rejects invalid or duplicate codes and more than 16384 rows, sorts by code, drops non-printable characters, cuts descriptions to 121 characters and writes the header. The built-in file has 5709 records (730880 bytes). To use your own, upload it to the card, for example with `PUT /api/v1/sd_card/file/config/dtcs.bin`.
 - The file is read per request with a lock held for the whole lookup, so a lookup of 30 codes holds the SD mutex for the full time.
+
+## VAG DTC text database (planned)
+`/sdcard/vag/dtc.bin` — the VAG-code counterpart of the OBD database above, for the VAG
+diagnostics stack (`requirements/vag_diag.md`, `requirements/uds.md`). Generated offline by
+`~/dev/vcds/re/tools/rod_dtc_bin.py` from the private VCDS archive (vendor-derived text: the file
+is personal-use, dropped onto the card by the user, never written by the firmware, never
+committed). The firmware only streams it; the wire-code → key transform and lookup live in the
+interpretation layer (`vag-interp` WASM), not in firmware code.
+
+Format DTC1 v1 (as generated 2026-12-16: 34,716 direct IDs + 165 sub entries, 1,969,294 bytes):
+
+- Header `<4sHHII>` little-endian: magic `DTC1`, header size 16, format version, record count,
+  pool size in bytes.
+- Rows sorted ascending by dictionary ID, binary-searched: `<IIBBH>` — u32 dictionary ID, u32
+  pool offset, u8 text byte length (UTF-8, terminators excluded), u8 optional-literal byte
+  length, u16 flags. The pool follows the last row; a text slice runs to the next offset or pool
+  end.
+- After the pool: u16 sub-entry count, then `<BH>` (u16 subtype key, u16 pool offset) pairs, then
+  the sub-pool. Sub-entry IDs are `96000 + byte`, excluding dash placeholders. Never use a UDS
+  status byte as the sub-index.
+- Lookup input transforms (`~/dev/vcds/re/docs/RD_TTTEXT_Join.md` has the exact rules): legacy
+  KWP path uses the 3-byte word directly except 0x4000–0x7FFF, which maps through the P/U bank
+  conversion (+100000, `P%04d`/`%04x` banks, U banks OR 0xC000); the UDS path uses
+  100000 + BE16 and tries `(word << 8) | byte2` first for 0x4000–0xBFFF. Family-specific
+  overrides (per-family `[DTC]` ordinals into global RD rows) resolve via
+  `re/tools/rod_family_dtc.py` and land in the per-ECU PID JSONs, not in this file.
 
 ## Fixed folders and the CAN rules file
 The folders are fixed, not settings: `/config` (PID file, DTC bin, the legacy `/config/dashboards.json`), `/config/ui` (the optional dashboards override `dashboards.json`), `/config/send`, `/config/rules`, `/logs/trips`, `/logs/captures`. The frontend names them in `src/lib/sdPaths.ts`. Only the DTC file path (`dtc_desc_path`) and the dashboards file (`dashboards_path`: the flash default or an `/sdcard/` `.json` file; `GET /dashboards` falls back to flash when the card or file is missing) are settings. An older `/config/dashboards.json` is copied to flash by the frontend, not the firmware. Settings > Storage > Save to SD card writes the layout to `/config/ui/dashboards.json` (a subfolder, so the PID file listing never shows it) and then points `dashboards_path` at it; Use as dashboards file in Browse accepts only a valid dashboards document. The folders are created on first write, so Browse treats a missing one as empty.

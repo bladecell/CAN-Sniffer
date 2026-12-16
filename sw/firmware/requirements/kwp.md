@@ -37,16 +37,32 @@ prefix (added by tp20) and there is no checksum. Requests built by this componen
 | Service | Request bytes (after tgt/src) | Meaning | Response |
 |---|---|---|---|
 | startDiagnosticSession | `10 89` (fallback `10 85`) | enter normal diagnostic session | `50 89 [P2 timing...]` |
-| readEcuIdentification | `1A 9B` | VAG part number | `5A 9B [ascii part number...]` |
-|  | `1A 96` / `1A 97` / `1A 9C` | SW version / SW number / system name (set MAY vary per ECU — probe list below) | `5A xx [ascii]` |
+| readEcuIdentification | `1A xx` | ident record `xx` — record map + probe order below | `5A xx [data...]`; match service + echoed record, keep raw length and data, bound every variable field by the reassembled length, never assume ASCII |
 | readDataByLocalIdentifier | `21 NN` | measuring-block group NN (0x01..0xFF) | `61 NN [4 x 2-byte values + ...]` |
 | readFaultCodes | `18 02` | DTC count + records | `58 02 [count] [records: 3 bytes + 2 status bytes each]` |
 | clearDiagnosticInformation | `14 FF 00` | clear fault memory — **gated**, see FR-7 | `54` |
 | testerPresent | `3E 00` | session keep-alive | `7E 00` |
 | stopDiagnosticSession | `10 82` (best-effort) | leave session | `50 82` or negative (ignore) |
 
-Ident record probing list (MAY be a build-time table, tried in order, failures logged not fatal):
-`0x9B, 0x97, 0x96, 0x9C, 0x89, 0x8B, 0x9A, 0x9E`.
+Ident record map (static evidence: `~/dev/vcds/re/docs/KWP_Ident_Records.md`, workbench fact #10 —
+instruction-level per-record semantics; field-to-meaning binding is BENCH-CONFIRM per module):
+
+| Record | Interpretation |
+|---|---|
+| `9B` | VAG part number candidate (3-byte prefix then longer data; VCDS correlates it with the UDS `22 F1 87` branch) |
+| `91` | ident pair: two length-checked fields (16/8 bytes); VCDS attempts `22 F1 91` (UDS RDBI inside the KWP session) *before* `1A 91` on some transports — the model for our `kwpMode22` probe (`requirements/uds.md` FR-6) |
+| `90` | VIN candidate (up to 17 bytes copied whole) |
+| `97` | short record — do not assume a numeric field |
+| `86` | multi-field list, first field terminated by a `1F` check, further fields follow |
+| `9C` | packed bit-fields plus one length-bounded (8 B) field |
+| `87` (optional) | field list walked until `FF` — preserve the full list |
+| `9A` (optional) | packed-bit composite (6 bytes) |
+| `88` (optional) | opaque blob, bounded at 0x3FF |
+| `9F` | RESERVED — gateway installation list (`requirements/vag_diag.md` FR-2), never a module ident probe |
+
+Probe order (build-time table, tried in order, failures logged not fatal):
+`0x9B, 0x91, 0x97, 0x90, 0x86, 0x9C`, then the optional `0x87, 0x9A, 0x88`.
+Keep NRC and timeout distinct per record; continue on unsupported records.
 
 ### 2.3 Responses
 - Positive responses carry service + 0x40 in the high bit (e.g. `10` -> `50`).
@@ -67,7 +83,10 @@ Ident record probing list (MAY be a build-time table, tried in order, failures l
   best-effort + tp20 closeChannel. All calls take `addr`.
 - **FR-3 getIdent**: `getIdent(addr, IdentOut&)` — probes the §2.2 record list, returns whatever
   answered: `{ partNumber, swVersion, swNumber, systemName, coding? }` as fixed-size char fields
-  (no heap), plus a bitmask of which records answered.
+  (no heap), plus a bitmask of which records answered. Which record feeds which named field is
+  BENCH-CONFIRM (§2.2 map): until confirmed per module, the parsed named fields stay empty and
+  the raw per-record answers (record byte + hex) are the result — the frontend renders raw
+  records rather than mislabeled fields.
 - **FR-4 readFaultCodes**: returns count + up to 16 DTC records `{uint16 code, uint8 status1,
   uint8 status2}` raw (interpretation/DTC-text is NOT this component's job). Empty => count 0.
 - **FR-5 readGroup**: `readGroup(addr, group, GroupOut&)` — `21 group` -> reassembled response;
