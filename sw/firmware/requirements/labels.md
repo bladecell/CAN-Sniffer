@@ -52,7 +52,7 @@ A NNN,F,Title[,SubTitle[,Description]]        adaptation channel (same shape, "A
 C nn,<free text>                              coding table line (C00, C01, ... free text with bit meanings)
 L nn,<free text>                              long-coding ("coding-2") table line
 O,<identifier>                                readiness profile reference (opaque string; e.g. "O,06A-906-018-AEG")
-REDIRECT,<target-file>,<pn-pattern>           redirect file entry: P/N pattern -> label file
+REDIRECT,<target-file>,<pn-pattern>[,<pattern>…]   redirect entry: P/N pattern(s) -> label file
 ```
 
 - Field count on data lines is 3..5; an empty `Title`/`SubTitle`/`Description` segment is legal
@@ -72,8 +72,11 @@ section titles for correctness — line-type prefixes (`A`/`C`/`L`/`O`) are auth
 ### 2.3 Redirect files (the stock index mechanism)
 
 Files named `NN-NN.lbl` (e.g. `00-01.lbl` = address 01) are "VCDS Redirect Files": their data
-lines are `REDIRECT,<target-label-file>,<pn-pattern>` entries mapping known part numbers to the
-label file that documents them (target may itself be `.CLB` — see FR-7). Redirect files are the
+lines are `REDIRECT,<target-label-file>,<pn-pattern>[,<pattern>…]` entries mapping known part
+numbers to the label file that documents them (target may itself be `.CLB` — see FR-7). Real
+install-index files carry **multiple patterns per entry** (e.g. `REDIRECT,X.LBL,8S0-907-379-J,HW`
+— the second pattern is a hardware-number match); patterns are space-padded to a fixed width in
+the file and match after trailing-space trim. Redirect files are the
 stock cascade's fallback tier; see §3.
 
 ## 3. Part-number → file matching cascade
