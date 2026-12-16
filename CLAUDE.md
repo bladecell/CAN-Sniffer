@@ -103,7 +103,7 @@ Planned: `Recorder` on top of OBD2, `OTA`, and `Modem` (v2) for AT, GNSS, time a
 
 <!-- project-board:start -->
 ## Board workflow
-Work is tracked on a local kanban board (`board` command). Data lives in `plan/board/` and is gitignored.
+Work is tracked on a local kanban board (`board` command). Data lives in `board/` and is gitignored.
 - Columns: inbox, planned, todo, in-progress, verify, done. Blocked is a flag, not a column.
 - Inbox -> Todo is the user's approval. Build only Todo items.
 - At the start of each session run `board list todo` and `board list in-progress`.
