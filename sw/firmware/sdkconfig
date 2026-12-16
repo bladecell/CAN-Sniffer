@@ -1,6 +1,6 @@
 #
 # Automatically generated file. DO NOT EDIT.
-# Espressif IoT Development Framework (ESP-IDF) 6.1.0 Project Configuration
+# Espressif IoT Development Framework (ESP-IDF) 6.2.0 Project Configuration
 #
 # default:
 CONFIG_SOC_ADC_SUPPORTED=y
@@ -161,11 +161,7 @@ CONFIG_SOC_ADC_DMA_SUPPORTED=y
 # default:
 CONFIG_SOC_ADC_PERIPH_NUM=2
 # default:
-CONFIG_SOC_ADC_MAX_CHANNEL_NUM=10
-# default:
 CONFIG_SOC_ADC_ATTEN_NUM=4
-# default:
-CONFIG_SOC_ADC_DIGI_CONTROLLER_NUM=2
 # default:
 CONFIG_SOC_ADC_PATT_LEN_MAX=24
 # default:
@@ -177,17 +173,7 @@ CONFIG_SOC_ADC_DIGI_RESULT_BYTES=4
 # default:
 CONFIG_SOC_ADC_DIGI_DATA_BYTES_PER_CONV=4
 # default:
-CONFIG_SOC_ADC_DIGI_IIR_FILTER_NUM=2
-# default:
 CONFIG_SOC_ADC_DIGI_MONITOR_NUM=2
-# default:
-CONFIG_SOC_ADC_SAMPLE_FREQ_THRES_HIGH=83333
-# default:
-CONFIG_SOC_ADC_SAMPLE_FREQ_THRES_LOW=611
-# default:
-CONFIG_SOC_ADC_RTC_MIN_BITWIDTH=12
-# default:
-CONFIG_SOC_ADC_RTC_MAX_BITWIDTH=12
 # default:
 CONFIG_SOC_ADC_CALIBRATION_V1_SUPPORTED=y
 # default:
@@ -346,6 +332,8 @@ CONFIG_SOC_SPI_MAXIMUM_BUFFER_SIZE=64
 CONFIG_SOC_SPI_SUPPORT_SLAVE_HD_VER2=y
 # default:
 CONFIG_SOC_SPI_SUPPORT_OCT=y
+# default:
+CONFIG_SOC_SPI_SUPPORT_DDR_CLOCK=y
 # default:
 CONFIG_SOC_SPIRAM_SUPPORTED=y
 # default:
@@ -681,7 +669,10 @@ CONFIG_BOOTLOADER_PROJECT_VER=1
 #
 # Application Rollback
 #
-CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# default:
+CONFIG_BOOTLOADER_APP_ROLLBACK=y
+# CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_ON_STARTUP is not set
+CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP=y
 # default:
 # CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK is not set
 # end of Application Rollback
@@ -856,6 +847,8 @@ CONFIG_ESP_ROM_HAS_NEWLIB_NANO_FORMAT=y
 # default:
 CONFIG_ESP_ROM_HAS_NEWLIB_32BIT_TIME=y
 # default:
+CONFIG_ESP_ROM_HAS_LIBGCC=y
+# default:
 CONFIG_ESP_ROM_NEEDS_SET_CACHE_MMU_SIZE=y
 # default:
 CONFIG_ESP_ROM_RAM_APP_NEEDS_MMU_INIT=y
@@ -1010,6 +1003,12 @@ CONFIG_COMPILER_HIDE_PATHS_MACROS=y
 # CONFIG_COMPILER_CXX_EXCEPTIONS is not set
 # default:
 # CONFIG_COMPILER_CXX_RTTI is not set
+# default:
+CONFIG_COMPILER_CXX_TRIVIAL_AUTO_VAR_INIT_UNINITIALIZED=y
+# default:
+# CONFIG_COMPILER_CXX_TRIVIAL_AUTO_VAR_INIT_PATTERN is not set
+# default:
+# CONFIG_COMPILER_CXX_TRIVIAL_AUTO_VAR_INIT_ZERO is not set
 # CONFIG_COMPILER_STACK_CHECK_MODE_NONE is not set
 CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
 # CONFIG_COMPILER_STACK_CHECK_MODE_STRONG is not set
@@ -1036,6 +1035,8 @@ CONFIG_COMPILER_STACK_CHECK=y
 CONFIG_COMPILER_RT_LIB_GCCLIB=y
 # default:
 CONFIG_COMPILER_RT_LIB_NAME="gcc"
+# default:
+# CONFIG_COMPILER_LTO_LINKTIME is not set
 # default:
 CONFIG_COMPILER_ORPHAN_SECTIONS_ERROR=y
 # default:
@@ -1138,6 +1139,8 @@ CONFIG_COMPILER_CXX_GLIBCXX_CONSTEXPR_NO_CHANGE=y
 # eFuse Bit Manager
 #
 # default:
+# CONFIG_EFUSE_ENABLE_STAGED_TOKEN_API is not set
+# default:
 # CONFIG_EFUSE_CUSTOM_TABLE is not set
 # default:
 # CONFIG_EFUSE_VIRTUAL is not set
@@ -1152,6 +1155,8 @@ CONFIG_EFUSE_MAX_BLK_LEN=256
 CONFIG_ESP_TLS_USING_MBEDTLS=y
 # default:
 # CONFIG_ESP_TLS_CUSTOM_STACK is not set
+# default:
+# CONFIG_ESP_TLS_ENABLE_TCP_NODELAY is not set
 # default:
 CONFIG_ESP_TLS_USE_DS_PERIPHERAL=y
 # default:
@@ -1406,6 +1411,8 @@ CONFIG_TWAI_OBJ_CACHE_SAFE=y
 # default:
 # CONFIG_UHCI_ISR_HANDLER_IN_IRAM is not set
 # default:
+# CONFIG_UHCI_RECV_FUNC_IN_IRAM is not set
+# default:
 # CONFIG_UHCI_ISR_CACHE_SAFE is not set
 # default:
 # CONFIG_UHCI_ENABLE_DEBUG_LOG is not set
@@ -1505,6 +1512,8 @@ CONFIG_HTTPD_PURGE_BUF_LEN=32
 # default:
 # CONFIG_HTTPD_LOG_PURGE_DATA is not set
 CONFIG_HTTPD_WS_SUPPORT=y
+# default:
+# CONFIG_HTTPD_WS_STRICTER_RFC6455 is not set
 # default:
 # CONFIG_HTTPD_QUEUE_WORK_BLOCKING is not set
 # default:
@@ -1760,6 +1769,41 @@ CONFIG_STDATOMIC_S32C1I_SPIRAM_WORKAROUND=y
 # end of ESP-MM: Memory Management Configurations
 
 #
+# MSPI Flash configuration
+#
+
+#
+# SPI Flash behavior when brownout
+#
+# default:
+CONFIG_SPI_FLASH_BROWNOUT_RESET_XMC=y
+# default:
+CONFIG_SPI_FLASH_BROWNOUT_RESET=y
+# end of SPI Flash behavior when brownout
+
+#
+# Optional and Experimental MSPI Features (READ DOCS FIRST)
+#
+
+#
+# Features here require specific hardware (READ DOCS FIRST!)
+#
+# default:
+# CONFIG_SPI_FLASH_HPM_ENA is not set
+# default:
+CONFIG_SPI_FLASH_HPM_AUTO=y
+# default:
+# CONFIG_SPI_FLASH_HPM_DIS is not set
+# default:
+CONFIG_SPI_FLASH_HPM_ON=y
+# default:
+CONFIG_SPI_FLASH_HPM_DC_AUTO=y
+# default:
+# CONFIG_SPI_FLASH_HPM_DC_DISABLE is not set
+# end of Optional and Experimental MSPI Features (READ DOCS FIRST)
+# end of MSPI Flash configuration
+
+#
 # ESP NETIF Adapter
 #
 # default:
@@ -1849,6 +1893,8 @@ CONFIG_PM_ENABLE=y
 CONFIG_PM_SLP_IRAM_OPT=y
 # default:
 CONFIG_PM_RTOS_IDLE_OPT=y
+# default:
+# CONFIG_PM_TICKLESS_IDLE_WAITI is not set
 # default:
 CONFIG_PM_SLP_DISABLE_GPIO=y
 # default:
@@ -2583,6 +2629,10 @@ CONFIG_FATFS_VFS_FSTAT_BLKSIZE=0
 # default:
 CONFIG_FATFS_LINK_LOCK=y
 # default:
+# CONFIG_FATFS_VFS_RENAME_REPLACES_DESTINATION is not set
+# default:
+# CONFIG_FATFS_VFS_RENAME_REJECTS_SELF_NESTING is not set
+# default:
 CONFIG_FATFS_USE_DYN_BUFFERS=y
 
 #
@@ -2687,6 +2737,8 @@ CONFIG_FREERTOS_SYSTICK_USES_SYSTIMER=y
 CONFIG_FREERTOS_IN_IRAM=y
 # default:
 # CONFIG_FREERTOS_CHECK_PORT_CRITICAL_COMPLIANCE is not set
+# default:
+CONFIG_FREERTOS_PORT_THREAD_SAFE_CLAIM=y
 # end of Port
 
 #
@@ -2694,6 +2746,8 @@ CONFIG_FREERTOS_IN_IRAM=y
 #
 # default:
 CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+# default:
+# CONFIG_FREERTOS_PLACE_TASK_STACKS_IN_EXT_RAM is not set
 # end of Extra
 
 # default:
@@ -3411,6 +3465,14 @@ CONFIG_MBEDTLS_LARGE_KEY_SOFTWARE_MPI=y
 CONFIG_MBEDTLS_MPI_USE_INTERRUPT=y
 # default:
 CONFIG_MBEDTLS_MPI_INTERRUPT_LEVEL=0
+
+#
+# Security hardening
+#
+# default:
+# CONFIG_MBEDTLS_CONSTANT_TIME_PRIME_GEN is not set
+# end of Security hardening
+
 # default:
 CONFIG_MBEDTLS_HARDWARE_AES=y
 # default:
@@ -3536,6 +3598,8 @@ CONFIG_PTHREAD_TASK_NAME_DEFAULT="pthread"
 #
 # default:
 CONFIG_SD_ENABLE_SDIO_SUPPORT=y
+# default:
+CONFIG_SD_READY_POLL_PERIOD_START_US=100
 # end of SD Protocol Layer Configuration
 
 #
@@ -3550,37 +3614,12 @@ CONFIG_MMU_PAGE_SIZE=0x10000
 # end of MMU Config
 
 #
-# Main Flash configuration
-#
-
-#
-# SPI Flash behavior when brownout
-#
-# default:
-CONFIG_SPI_FLASH_BROWNOUT_RESET_XMC=y
-# default:
-CONFIG_SPI_FLASH_BROWNOUT_RESET=y
-# end of SPI Flash behavior when brownout
-
-#
-# Optional and Experimental Features (READ DOCS FIRST)
+# Optional and Experimental SPI Flash Features (READ DOCS FIRST)
 #
 
 #
 # Features here require specific hardware (READ DOCS FIRST!)
 #
-# default:
-# CONFIG_SPI_FLASH_HPM_ENA is not set
-# default:
-CONFIG_SPI_FLASH_HPM_AUTO=y
-# default:
-# CONFIG_SPI_FLASH_HPM_DIS is not set
-# default:
-CONFIG_SPI_FLASH_HPM_ON=y
-# default:
-CONFIG_SPI_FLASH_HPM_DC_AUTO=y
-# default:
-# CONFIG_SPI_FLASH_HPM_DC_DISABLE is not set
 # default:
 # CONFIG_SPI_FLASH_AUTO_SUSPEND is not set
 # default:
@@ -3591,8 +3630,7 @@ CONFIG_SPI_FLASH_SUSPEND_TSUS_VAL_US=50
 # CONFIG_SPI_FLASH_FORCE_ENABLE_C6_H2_SUSPEND is not set
 # default:
 CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=y
-# end of Optional and Experimental Features (READ DOCS FIRST)
-# end of Main Flash configuration
+# end of Optional and Experimental SPI Flash Features (READ DOCS FIRST)
 
 #
 # SPI Flash driver
@@ -3944,8 +3982,6 @@ CONFIG_LITTLEFS_MALLOC_STRATEGY_DEFAULT=y
 # default:
 # CONFIG_LITTLEFS_MALLOC_STRATEGY_SPIRAM is not set
 # default:
-# CONFIG_LITTLEFS_MALLOC_STRATEGY_SPIRAM_PREFER is not set
-# default:
 CONFIG_LITTLEFS_ASSERTS=y
 # default:
 # CONFIG_LITTLEFS_MMAP_PARTITION is not set
@@ -3961,6 +3997,7 @@ CONFIG_LITTLEFS_ASSERTS=y
 # CONFIG_APP_BUILD_TYPE_ELF_RAM is not set
 # CONFIG_NO_BLOBS is not set
 CONFIG_APP_ROLLBACK_ENABLE=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # CONFIG_APP_ANTI_ROLLBACK is not set
 # CONFIG_BOOTLOADER_COMPILER_OPTIMIZATION_NONE is not set
 # CONFIG_LOG_BOOTLOADER_LEVEL_NONE is not set
