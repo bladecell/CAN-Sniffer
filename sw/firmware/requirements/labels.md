@@ -52,6 +52,8 @@ A NNN,F,Title[,SubTitle[,Description]]        adaptation channel (same shape, "A
 C nn,<free text>                              coding table line (C00, C01, ... free text with bit meanings)
 L nn,<free text>                              long-coding ("coding-2") table line
 O,<identifier>                                readiness profile reference (opaque string; e.g. "O,06A-906-018-AEG")
+LC nn,<key>,<text>                            "Limited Coding Information" block (install-index files of
+                                              ECUs without measuring-block labels; text after the key)
 REDIRECT,<target-file>,<pn-pattern>[,<pattern>…]   redirect entry: P/N pattern(s) -> label file
 ```
 
