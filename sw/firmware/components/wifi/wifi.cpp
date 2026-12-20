@@ -10,6 +10,7 @@
  */
 
 #include "wifi.hpp"
+#include "wifi_deinit_plan.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -311,87 +312,91 @@ esp_err_t WIFI::stop()
     return ret;
 }
 
+struct WIFI::DeinitOps
+{
+    WIFI& w;
+    int cancelScan() { return w.cancelScan(); }
+    bool needsStop() { return w.getState() != State::UNINITIALIZED && w.getState() != State::INITIALIZED; }
+    int stop() { return w.stop(); }
+    void stopMdns() { w.stop_mdns_service(); }
+    bool initialized() { return w.getState() != State::UNINITIALIZED; }
+    int unregisterWifi()
+    {
+        if (!w.m_wifi_event_handler) { return ESP_OK; }
+        esp_err_t ret = esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, w.m_wifi_event_handler);
+        if (ret == ESP_OK) { w.m_wifi_event_handler = nullptr; }
+        return ret;
+    }
+    int unregisterIp()
+    {
+        if (!w.m_ip_event_handler) { return ESP_OK; }
+        esp_err_t ret = esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, w.m_ip_event_handler);
+        if (ret == ESP_OK) { w.m_ip_event_handler = nullptr; }
+        return ret;
+    }
+    int stopTimer()
+    {
+        if (!w.m_reconnectTimer) { return ESP_OK; }
+        esp_err_t ret = esp_timer_stop_blocking(w.m_reconnectTimer, pdMS_TO_TICKS(500));
+        if (ret != ESP_OK) { return ret; }
+        ret = esp_timer_delete(w.m_reconnectTimer);
+        if (ret == ESP_OK) { w.m_reconnectTimer = nullptr; }
+        return ret;
+    }
+    int driverDeinit()
+    {
+        esp_err_t ret = esp_wifi_deinit();
+        return ret == ESP_ERR_WIFI_NOT_INIT ? ESP_OK : ret;
+    }
+    // Driver task is gone. Retire its queued events before a new registration can observe them on next init.
+    int drainInternal()
+    {
+        if (!w.m_internal_event_handler) { return ESP_OK; }
+        xSemaphoreTake(w.m_scanSignal, 0);
+        esp_err_t ret = esp_event_post(WIFI_INTERNAL_EVENT, WIFI_INT_EVENT_DRAIN, nullptr, 0, pdMS_TO_TICKS(100));
+        if (ret != ESP_OK || xSemaphoreTake(w.m_scanSignal, pdMS_TO_TICKS(1000)) != pdTRUE) { return ESP_ERR_TIMEOUT; }
+        ret = esp_event_handler_instance_unregister(WIFI_INTERNAL_EVENT, ESP_EVENT_ANY_ID, w.m_internal_event_handler);
+        if (ret == ESP_OK) { w.m_internal_event_handler = nullptr; }
+        return ret;
+    }
+    void destroyNetifs()
+    {
+        w.m_wifi_event_handler = nullptr;
+        w.m_ip_event_handler = nullptr;
+        if (w.m_netif_ap)
+        {
+            esp_netif_destroy_default_wifi(w.m_netif_ap);
+            w.m_netif_ap = nullptr;
+        }
+        if (w.m_netif_sta)
+        {
+            esp_netif_destroy_default_wifi(w.m_netif_sta);
+            w.m_netif_sta = nullptr;
+        }
+    }
+    void markUninitialized() { w.setState(State::UNINITIALIZED); }
+    void clearState()
+    {
+        xSemaphoreTake(w.m_mutex, portMAX_DELAY);
+        w.m_connect_callbacks.clear();
+        w.m_disconnect_callbacks.clear();
+        w.m_sta_connected_callbacks.clear();
+        w.m_sta_disconnected_callbacks.clear();
+        w.m_start_callbacks.clear();
+        w.m_clients.clear();
+        xSemaphoreGive(w.m_mutex);
+        w.m_scan = {};
+        w.m_reconnectPending = false;
+    }
+};
+
 esp_err_t WIFI::deinit()
 {
     if (!m_mutex) { return ESP_ERR_NO_MEM; }
     LifecycleGuard shutdown(m_shutdownMutex);
     if (!shutdown.locked) { return ESP_ERR_TIMEOUT; }
-    m_deinitializing = true;
-    esp_err_t cancel = cancelScan();
-    if (cancel != ESP_OK) { return cancel; }
-    // mDNS is bound to the netifs destroyed below; leaving it up would keep it on dead netifs after the next init (WIFI-1).
-    stop_mdns_service();
-
-    if (getState() != State::UNINITIALIZED && getState() != State::INITIALIZED)
-    {
-        esp_err_t ret = stop();
-        if (ret != ESP_OK) { return ret; }
-    }
-
-    if (getState() != State::UNINITIALIZED)
-    {
-        if (m_wifi_event_handler)
-        {
-            esp_err_t ret = esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, m_wifi_event_handler);
-            if (ret != ESP_OK) { return ret; }
-            m_wifi_event_handler = nullptr;
-        }
-        if (m_ip_event_handler)
-        {
-            esp_err_t ret = esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, m_ip_event_handler);
-            if (ret != ESP_OK) { return ret; }
-            m_ip_event_handler = nullptr;
-        }
-        if (m_reconnectTimer)
-        {
-            esp_err_t ret = esp_timer_stop_blocking(m_reconnectTimer, pdMS_TO_TICKS(500));
-            if (ret != ESP_OK) { return ret; }
-            ret = esp_timer_delete(m_reconnectTimer);
-            if (ret != ESP_OK) { return ret; }
-            m_reconnectTimer = nullptr;
-        }
-        esp_err_t ret = esp_wifi_deinit();
-        if (ret != ESP_OK && ret != ESP_ERR_WIFI_NOT_INIT) { return ret; }
-        // Driver task is gone. Retire its queued events before a new registration can observe them on next init.
-        if (m_internal_event_handler)
-        {
-            xSemaphoreTake(m_scanSignal, 0);
-            ret = esp_event_post(WIFI_INTERNAL_EVENT, WIFI_INT_EVENT_DRAIN, nullptr, 0, pdMS_TO_TICKS(100));
-            if (ret != ESP_OK || xSemaphoreTake(m_scanSignal, pdMS_TO_TICKS(1000)) != pdTRUE)
-            {
-                return ESP_ERR_TIMEOUT;
-            }
-            ret = esp_event_handler_instance_unregister(WIFI_INTERNAL_EVENT, ESP_EVENT_ANY_ID, m_internal_event_handler);
-            if (ret != ESP_OK) { return ret; }
-            m_internal_event_handler = nullptr;
-        }
-        m_wifi_event_handler = nullptr;
-        m_ip_event_handler = nullptr;
-        if (m_netif_ap)
-        {
-            esp_netif_destroy_default_wifi(m_netif_ap);
-            m_netif_ap = nullptr;
-        }
-        if (m_netif_sta)
-        {
-            esp_netif_destroy_default_wifi(m_netif_sta);
-            m_netif_sta = nullptr;
-        }
-
-        setState(State::UNINITIALIZED);
-    }
-    xSemaphoreTake(m_mutex, portMAX_DELAY);
-    m_connect_callbacks.clear();
-    m_disconnect_callbacks.clear();
-    m_sta_connected_callbacks.clear();
-    m_sta_disconnected_callbacks.clear();
-    m_start_callbacks.clear();
-    m_clients.clear();
-    xSemaphoreGive(m_mutex);
-    m_scan = {};
-    m_reconnectPending = false;
-    m_deinitializing = false;
-    return ESP_OK;
+    DeinitOps ops{*this};
+    return static_cast<esp_err_t>(wifi_scan::runDeinit(m_deinitializing, ops));
 }
 
 void WIFI::wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data)

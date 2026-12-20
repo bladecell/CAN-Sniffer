@@ -1,4 +1,5 @@
 #include "../../../components/wifi/include/wifi_scan_policy.hpp"
+#include "../../../components/wifi/include/wifi_deinit_plan.hpp"
 #include "../../../main/include/wifi_scan_http.hpp"
 #include <cstring>
 
@@ -107,6 +108,62 @@ static void test_scan_route_accepts_only_bodyless_queryless_requests(void)
   TEST_ASSERT_EQUAL_INT(false, wifi_scan_http::accepts("/api/v1/wifi/scan", 0, true));
 }
 
+namespace
+{
+// Fake driver: step `failAt` (1-based, in deinit order) fails once. Unregister and destroy calls on a missing object are counted as double releases.
+struct FakeOps
+{
+  enum Step { Cancel = 1, Stop, UnregWifi, UnregIp, Timer, Driver, Drain, Count = Drain };
+  int failAt = 0;
+  bool inited = true, running = true, mdns = true;
+  bool wifiH = true, ipH = true, timer = true, driver = true, internalH = true, netifs = true;
+  int doubleReleases = 0, stepsRun = 0;
+
+  int step(Step s) { ++stepsRun; if (failAt == s) { failAt = 0; return 1; } return 0; }
+  int cancelScan() { return step(Cancel); }
+  bool needsStop() { return running; }
+  int stop() { int r = step(Stop); if (r == 0) { running = false; } return r; }
+  void stopMdns() { mdns = false; }
+  bool initialized() { return inited; }
+  int unregisterWifi() { if (!wifiH) { return 0; } int r = step(UnregWifi); if (r == 0) { wifiH = false; } return r; }
+  int unregisterIp() { if (!ipH) { return 0; } int r = step(UnregIp); if (r == 0) { ipH = false; } return r; }
+  int stopTimer() { if (!timer) { return 0; } int r = step(Timer); if (r == 0) { timer = false; } return r; }
+  int driverDeinit() { int r = step(Driver); if (r == 0) { driver = false; } return r; }
+  int drainInternal() { if (!internalH) { return 0; } int r = step(Drain); if (r == 0) { internalH = false; } return r; }
+  void destroyNetifs() { if (!netifs) { ++doubleReleases; } netifs = false; wifiH = ipH = false; }
+  void markUninitialized() { inited = false; }
+  void clearState() {}
+};
+}  // namespace
+
+static void test_deinit_failing_at_any_step_clears_the_flag_and_retry_completes(void)
+{
+  for (int n = 1; n <= FakeOps::Count; ++n)
+  {
+    FakeOps ops;
+    ops.failAt = n;
+    std::atomic<bool> flag{false};
+    TEST_ASSERT_EQUAL_INT(1, wifi_scan::runDeinit(flag, ops));
+    TEST_ASSERT_EQUAL_INT(false, flag.load());
+    TEST_ASSERT_EQUAL_INT(true, ops.inited);
+    TEST_ASSERT_EQUAL_INT(0, wifi_scan::runDeinit(flag, ops));
+    TEST_ASSERT_EQUAL_INT(false, flag.load());
+    TEST_ASSERT_EQUAL_INT(false, ops.inited);
+    TEST_ASSERT_EQUAL_INT(false, ops.mdns || ops.wifiH || ops.ipH || ops.timer || ops.driver || ops.internalH || ops.netifs);
+    TEST_ASSERT_EQUAL_INT(0, ops.doubleReleases);
+  }
+}
+
+static void test_deinit_keeps_mdns_up_when_the_driver_stop_fails(void)
+{
+  FakeOps ops;
+  ops.failAt = FakeOps::Stop;
+  std::atomic<bool> flag{false};
+  TEST_ASSERT_EQUAL_INT(1, wifi_scan::runDeinit(flag, ops));
+  TEST_ASSERT_EQUAL_INT(true, ops.mdns);
+  TEST_ASSERT_EQUAL_INT(true, ops.running);
+}
+
 extern "C" void run_wifi_scan_tests(void)
 {
   RUN_TEST(test_scan_admission);
@@ -117,6 +174,8 @@ extern "C" void run_wifi_scan_tests(void)
   RUN_TEST(test_ap_fallback_waits_for_the_stop_event_once);
   RUN_TEST(test_stale_resume_before_the_deadline_does_not_finish_the_ap_switch);
   RUN_TEST(test_scan_route_accepts_only_bodyless_queryless_requests);
+  RUN_TEST(test_deinit_failing_at_any_step_clears_the_flag_and_retry_completes);
+  RUN_TEST(test_deinit_keeps_mdns_up_when_the_driver_stop_fails);
 }
 
 #ifdef WIFI_SCAN_STANDALONE

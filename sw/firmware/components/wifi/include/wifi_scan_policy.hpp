@@ -11,6 +11,19 @@ constexpr int64_t kDeadlineUs = 5000000;
 constexpr int64_t kCooldownUs = 10000000;
 constexpr int64_t kCacheUs    = 30000000;
 
+// Holds a flag true for a scope and clears it on every exit, so a failed teardown cannot leave the flag stuck.
+class FlagScope
+{
+public:
+    explicit FlagScope(std::atomic<bool>& flag) : flag_(flag) { flag_.store(true); }
+    ~FlagScope() { flag_.store(false); }
+    FlagScope(const FlagScope&) = delete;
+    FlagScope& operator=(const FlagScope&) = delete;
+
+private:
+    std::atomic<bool>& flag_;
+};
+
 // The owner must drain an aborted scan before arming again; this gate rejects duplicate/closed-epoch events only.
 class CompletionGate
 {

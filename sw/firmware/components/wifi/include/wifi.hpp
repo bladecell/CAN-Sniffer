@@ -189,6 +189,7 @@ private:
     int64_t m_scanDoneUs = 0;  // Published by the event handler before m_scanDone's release store.
     std::atomic<bool> m_closing{true};
     std::atomic<bool> m_deinitializing{false};
+    struct DeinitOps;
     std::atomic<bool> m_reconnectPending{false};
     wifi_scan::ApSwitchGate m_apGate;
     WIFI(const WIFI&)            = delete;
