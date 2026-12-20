@@ -20,6 +20,7 @@
     needsRange,
     pidSlots,
     rangeOf,
+    reorderByKey,
     thresholdsApply,
     thresholdsError,
   } from "$lib/dashboardCardForm";
@@ -107,15 +108,20 @@
   });
   const Body = $derived(cardBodies[type]);
 
-  let catalogState = $state<"loading" | "ready" | "failed">("loading");
+  let catalogState = $state<"loading" | "ready" | "failed" | "offline">("loading");
   // The PID names are a device read: loaded while the device answers, and again on reconnect.
   $effect(() => {
-    if (!connectionStore.reachable) return;
+    const reachable = connectionStore.reachable;
     untrack(() => {
+      if (!reachable) {
+        if (catalogState !== "ready") catalogState = "offline";
+        return;
+      }
       if (vehicleStore.pidDefinitions.length > 0) {
         catalogState = "ready";
         return;
       }
+      catalogState = "loading";
       void vehicleStore.loadDefinitions().then((ok) => {
         catalogState = ok ? "ready" : "failed";
       });
@@ -216,15 +222,8 @@
   const pidName = (p: number) => catalog.find((d) => d.pid === p)?.name ?? `PID ${p}`;
   const pidUnit = (p: number) => catalog.find((d) => d.pid === p)?.unit || "PID";
   const pidItemOptions = $derived<SelectMenuOption<string>[]>(catalog.map((d) => ({ value: String(d.pid), label: `${d.name}${d.unit ? ` (${d.unit})` : ""}`, disabled: pids.includes(d.pid) })));
-  const reorderPids = (ids: string[]) => {
-    const next = ids.map(Number).filter((p) => pids.includes(p));
-    if (next.length === pids.length) pids = next;
-  };
-  const reorderItems = (ids: string[]) => {
-    const byKey = new Map(items.map((it) => [itemKey(it), it]));
-    const next = ids.flatMap((id) => byKey.get(id) ?? []);
-    if (next.length === items.length) items = next;
-  };
+  const reorderPids = (ids: string[]) => (pids = reorderByKey(pids, ids, String));
+  const reorderItems = (ids: string[]) => (items = reorderByKey(items, ids, itemKey));
   const movePid = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= pids.length) return;
@@ -359,6 +358,8 @@
     {#if hi > 0 && type !== "overview"}
       {#if catalogState === "loading"}
         <p class="db-hint" role="status">Loading PIDs...</p>
+      {:else if catalogState === "offline"}
+        <p class="db-error" role="status">No answer from the device. Check the connection.</p>
       {:else if catalogState === "failed"}
         <p class="db-error" role="alert">PID list unavailable. Close and try again.</p>
       {:else if catalog.length === 0}
@@ -440,7 +441,7 @@
         onAdd={addRule}
         onRemove={(i) => { valueMap = valueMap.filter((_, j) => j !== i); openRule = null; }}
         onMove={moveRule}
-        onReorder={(ids) => { valueMap = ids.map((id) => valueMap[Number(id)]); openRule = null; }}
+        onReorder={(ids) => { valueMap = reorderByKey(valueMap, ids, (_, i) => String(i)); openRule = null; }}
         openId={openRule}
         onToggle={(id) => (openRule = openRule === id ? null : id)}
       >

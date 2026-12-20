@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defaultThresholds, editFaceName, pidSlots, rangeOf, thresholdsError, thresholdsApply, needsRange } from "./dashboardCardForm";
+import { defaultThresholds, editFaceName, pidSlots, rangeOf, thresholdsError, thresholdsApply, needsRange, reorderByKey } from "./dashboardCardForm";
 
 describe("rangeOf", () => {
   test("returns the PID's min and max", () => {
@@ -88,5 +88,23 @@ describe("editFaceName", () => {
   test("a card without a PID shows its type", () => {
     expect(editFaceName({ type: "dtc", pids: [] }, () => undefined)).toBe("DTC list");
     expect(editFaceName({ type: "overview", pids: [] }, () => undefined)).toBe("Overview");
+  });
+});
+
+describe("reorderByKey", () => {
+  const rules = [{ t: "a" }, { t: "b" }, { t: "c" }];
+  const idx = (_: unknown, i: number) => String(i);
+  test("a full permutation reorders", () => {
+    expect(reorderByKey(rules, ["2", "0", "1"], idx).map((r) => r.t)).toEqual(["c", "a", "b"]);
+  });
+  test("a stale or short id list leaves the list intact", () => {
+    expect(reorderByKey(rules, ["0", "1"], idx)).toBe(rules);
+    expect(reorderByKey(rules, ["0", "1", "2", "3"], idx)).toBe(rules);
+  });
+  test("an out-of-range id leaves the list intact", () => {
+    expect(reorderByKey(rules, ["0", "1", "5"], idx)).toBe(rules);
+  });
+  test("a duplicate id leaves the list intact", () => {
+    expect(reorderByKey(rules, ["0", "0", "1"], idx)).toBe(rules);
   });
 });

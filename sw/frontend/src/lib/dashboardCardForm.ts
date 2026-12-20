@@ -100,3 +100,10 @@ export function editFaceName(card: { type: CardType; pids: number[] }, pidName: 
   if (card.pids.length === 0) return TYPE_LABELS[card.type];
   return card.pids.map((pid) => pidName(pid) ?? `PID ${pid}`).join(" and ");
 }
+
+/** The list in the order of `ids`. Unchanged unless `ids` names every entry exactly once. */
+export function reorderByKey<T>(list: T[], ids: string[], keyOf: (x: T, i: number) => string): T[] {
+  const byKey = new Map(list.map((x, i) => [keyOf(x, i), x]));
+  if (ids.length !== list.length || new Set(ids).size !== list.length || !ids.every((id) => byKey.has(id))) return list;
+  return ids.map((id) => byKey.get(id) as T);
+}
