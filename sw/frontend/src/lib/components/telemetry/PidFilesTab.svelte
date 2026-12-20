@@ -8,7 +8,7 @@
   import { sdCardStore } from "$lib/sdCardStore.svelte";
   import { normalizePidDefinition } from "$lib/pidDefinition";
   import type { PidDefinition } from "$lib/types";
-  import { classifyPidImport, pidImportCounts } from "$lib/pidImport";
+  import { classifyPidImport, pidImportCounts, skippedNote, splitValidPids } from "$lib/pidImport";
   import { MAX_PID_FILES, parsePidFileList, type PidFileList } from "$lib/pidFiles";
   import { buildRows, formatSize, newFileCandidates, newFileTargets, pickDefinitions, validNewName, type FileRow, type NewTarget } from "$lib/pidFileRows";
   import { activateFile, createFile, deleteFile, readDefs } from "$lib/pidFileOps";
@@ -115,15 +115,20 @@
   }
 
   /** The chosen PIDs go into the list as drafts, to review in Changes. The device is not touched. */
-  function importChosen(chosen: PidDefinition[]) {
-    if (!preview || chosen.length === 0) return;
+  function importChosen(picked: PidDefinition[]) {
+    if (!preview || picked.length === 0) return;
     const { name } = preview;
+    const { valid: chosen, skipped } = splitValidPids(picked);
     const { added, changed } = pidImportCounts(classifyPidImport(chosen, telemetryStore.local_piddef));
-    telemetryStore.importPidDefinitions(chosen);
+    if (chosen.length > 0) telemetryStore.importPidDefinitions(chosen);
     importOpen = false;
     alertStore.add(
-      added + changed === 0 ? `${name} matches your PIDs.` : `${name}: ${added} added, ${changed} changed. Review them in Changes.`,
-      "success",
+      (chosen.length === 0
+        ? `${name}: nothing imported.`
+        : added + changed === 0
+          ? `${name} matches your PIDs.`
+          : `${name}: ${added} added, ${changed} changed. Review them in Changes.`) + skippedNote(skipped),
+      skipped.length > 0 ? "warning" : "success",
     );
   }
 

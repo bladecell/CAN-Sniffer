@@ -1,5 +1,6 @@
 <script lang="ts">
   import { telemetryStore, handleSavePid } from "$lib/telemetryStore.svelte";
+  import { boundInput } from "$lib/pidDefinition";
   import { EDITOR_MODES } from "$lib/pidModes";
   import { describeInterval, intervalError, savePriority, priorityEnabled } from "$lib/editor/pollRate";
   import {
@@ -41,8 +42,8 @@
     telemetryStore.nameInput = def.name || "";
     telemetryStore.descInput = def.description || "";
     telemetryStore.unitInput = def.unit || "";
-    telemetryStore.minInput = def.minValue;
-    telemetryStore.maxInput = def.maxValue;
+    telemetryStore.minInput = boundInput(def.minValue);
+    telemetryStore.maxInput = boundInput(def.maxValue);
     telemetryStore.modeInput = "0x" + Number(def.mode).toString(16).padStart(2, "0");
     telemetryStore.lastValidModeForId = telemetryStore.modeInput;
     telemetryStore.formulaInput = def.formula || "";

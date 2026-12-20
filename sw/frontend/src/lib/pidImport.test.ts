@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { normalizePidDefinition } from "./pidDefinition";
-import { chosenDefinitions, classifyPidImport, pidImportCounts } from "./pidImport";
+import { chosenDefinitions, classifyPidImport, pidImportCounts, skippedNote, splitValidPids } from "./pidImport";
 
 
 const def = (over: Record<string, unknown> = {}) =>
@@ -88,5 +89,40 @@ describe("chosenDefinitions", () => {
 
   test("ignores chosen PIDs that are not in the file", () => {
     expect(chosenDefinitions(items, new Set([9]))).toEqual([]);
+  });
+});
+
+describe("splitValidPids", () => {
+  test("skips rows with a bad mode or length and names the field", () => {
+    const { valid, skipped } = splitValidPids([def({ formula: "(A*256+B)/4", id: 0x7df }), def({ formula: "(A*256+B)/4", id: 0x7df, pid: 0x0d, name: "Bad mode", mode: 0x99 }), def({ formula: "(A*256+B)/4", id: 0x7df, pid: 0x0e, name: "Bad length", length: 5 })]);
+    expect(valid.map((d) => d.pid)).toEqual([0x0c]);
+    expect(skipped).toEqual([
+      { name: "Bad mode", problem: "mode" },
+      { name: "Bad length", problem: "length" },
+    ]);
+  });
+  test("skips a bad formula and a bad id", () => {
+    const { skipped } = splitValidPids([def({ id: 0x7df, formula: "A+" }), def({ pid: 0x0d, id: 0x100 })]);
+    expect(skipped.map((s) => s.problem)).toEqual(["formula", "id"]);
+  });
+  test("every bundled PID file imports with 0 skipped", () => {
+    for (const file of ["pid_def.json", "obd2_standard.json"]) {
+      const raw = JSON.parse(readFileSync(new URL(`../../../firmware/default_storage/${file}`, import.meta.url), "utf8"));
+      const list = (Array.isArray(raw) ? raw : raw.data).map(normalizePidDefinition);
+      expect({ file, skipped: splitValidPids(list).skipped }).toEqual({ file, skipped: [] });
+    }
+  });
+  test("a description with a colon is accepted, an over-long name is not", () => {
+    const { skipped } = splitValidPids([def({ formula: "A", id: 0x7df, desc: "Fuel: bank 1" }), def({ formula: "A", id: 0x7df, pid: 0x0d, name: "x".repeat(65) })]);
+    expect(skipped.map((s) => s.problem)).toEqual(["values"]);
+  });
+});
+
+describe("skippedNote", () => {
+  test("lists at most three names, then the rest as a count", () => {
+    const s = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, problem: "mode" }));
+    expect(skippedNote(s(1))).toBe(" 1 PID skipped: P0 (mode).");
+    expect(skippedNote(s(5))).toBe(" 5 PIDs skipped: P0 (mode), P1 (mode), P2 (mode) and 2 more.");
+    expect(skippedNote([])).toBe("");
   });
 });

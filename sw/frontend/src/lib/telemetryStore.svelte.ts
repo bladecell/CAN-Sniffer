@@ -7,6 +7,7 @@ import {
   MIN_PID_INTERVAL,
   MIN_PID_PRIORITY,
 } from "$lib/pidValidation";
+import { samePidDefinition } from "$lib/pidDefinition";
 import { isValidHex, isValidName, isValidDescription, isModeValidForPid, isLengthValidForPid, isIdValidForMode, isValidFormula } from "$lib/pidInputRules";
 import { connectionStore } from "./connectionStore.svelte";
 import { vehicleStore } from "./vehicleStore.svelte";
@@ -257,22 +258,7 @@ export function createRowObject(def: PidDefinition, loaded: boolean, selected: b
       if (this.loaded !== originalLoaded) return true;
       if (!original) return false;
 
-      // Object.is: NaN (unset min/max) equals itself
-      return (
-        def.name !== original.name ||
-        def.description !== original.description ||
-        def.formula !== original.formula ||
-        def.unit !== original.unit ||
-        !Object.is(def.minValue, original.minValue) ||
-        !Object.is(def.maxValue, original.maxValue) ||
-        def.mode !== original.mode ||
-        def.length !== original.length ||
-        def.update_interval_ms !== original.update_interval_ms ||
-        def.id !== original.id ||
-        def.priority !== original.priority ||
-        def.color !== original.color ||
-        def.icon !== original.icon
-      );
+      return !samePidDefinition(def, original);
     },
     get pendingChanges() {
       return this.isDirty ? "Yes" : "No";

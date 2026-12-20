@@ -65,3 +65,10 @@ export function serializePidDefinition(def: PidDefinition) {
     icon: def.icon,
   };
 }
+
+/** Same properties, with unset min/max (NaN, null or undefined) equal to each other. */
+export const samePidDefinition = (a: PidDefinition, b: PidDefinition) =>
+  JSON.stringify(serializePidDefinition(a)) === JSON.stringify(serializePidDefinition(b));
+
+/** Editor field value for a min/max: unset (NaN, null) is undefined, so the form shows it empty. */
+export const boundInput = (value: number | null | undefined) => (Number.isFinite(value) ? (value as number) : undefined);
