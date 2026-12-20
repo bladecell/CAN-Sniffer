@@ -1,8 +1,14 @@
 // P2.11 NB7 (M9): GET /sd_card/tree is bounded in depth and entry count, and the query that sets the bounds is strict.
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 
 #include "../../../components/sd_card/include/tree_limits.hpp"
+#include "../../../components/sd_card/include/tree_scan.hpp"
 #include "../../../main/include/http_parse.hpp"
 #include "unity.h"
 
@@ -183,6 +189,106 @@ void test_tree_query_rejects_hostile_values(void)
   }
   TEST_ASSERT_EQUAL_INT(static_cast<int>(R::InvalidArg), static_cast<int>(http_parse::treeLimits("/t", nullptr)));
 }
+
+std::string makeDir()
+{
+  char tmpl[] = "/tmp/treescanXXXXXX";
+  TEST_ASSERT_NOT_NULL(mkdtemp(tmpl));
+  return tmpl;
+}
+
+void touch(const std::string& p)
+{
+  FILE* f = fopen(p.c_str(), "w");
+  TEST_ASSERT_NOT_NULL(f);
+  fclose(f);
+}
+
+// Runs the real scan over `root`. Just before stat-ing a path ending in `vanishing`, removes it, as a delete or a
+// recorder rotation would between readdir and stat.
+esp_err_t scanWithVanishing(const std::string& root, const char* vanishing, cJSON*& tree, int* removed)
+{
+  sd_tree::Budget budget{sd_tree::Limits{}};
+  auto            absPath = [&](const char* rel, char* out, size_t size)
+  {
+    const int n = snprintf(out, size, "%s%s%s", root.c_str(), rel[0] == '/' ? "" : "/", rel);
+    return (n > 0 && static_cast<size_t>(n) < size) ? ESP_OK : ESP_ERR_INVALID_ARG;
+  };
+  auto statFn = [&](const char* path, struct stat* st)
+  {
+    const size_t pl = strlen(path), vl = strlen(vanishing);
+    if (pl >= vl && strcmp(path + pl - vl, vanishing) == 0 && *removed == 0)
+    {
+      TEST_ASSERT_TRUE(unlink(path) == 0 || rmdir(path) == 0);
+      (*removed)++;
+    }
+    return stat(path, st);
+  };
+  return sd_tree::scanDirectory("", 0, budget, tree, absPath, statFn);
+}
+
+int childCount(cJSON* tree)
+{
+  return cJSON_GetArraySize(cJSON_GetObjectItem(tree, "children"));
+}
+
+void test_file_that_vanishes_before_stat_is_left_out_of_the_listing(void)
+{
+  const std::string root = makeDir();
+  touch(root + "/keep.csv");
+  touch(root + "/gone.csv");
+  cJSON* tree    = nullptr;
+  int    removed = 0;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, scanWithVanishing(root, "/gone.csv", tree, &removed));
+  TEST_ASSERT_EQUAL_INT(1, removed);
+  TEST_ASSERT_NOT_NULL(tree);
+  TEST_ASSERT_EQUAL_INT(1, childCount(tree));
+  cJSON_Delete(tree);
+  unlink((root + "/keep.csv").c_str());
+  rmdir(root.c_str());
+}
+
+void test_subdirectory_that_vanishes_before_stat_is_left_out_of_the_listing(void)
+{
+  const std::string root = makeDir();
+  touch(root + "/keep.csv");
+  TEST_ASSERT_EQUAL_INT(0, mkdir((root + "/gone").c_str(), 0700));
+  cJSON* tree    = nullptr;
+  int    removed = 0;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, scanWithVanishing(root, "/gone", tree, &removed));
+  TEST_ASSERT_EQUAL_INT(1, removed);
+  TEST_ASSERT_EQUAL_INT(1, childCount(tree));
+  cJSON_Delete(tree);
+  unlink((root + "/keep.csv").c_str());
+  rmdir(root.c_str());
+}
+
+void test_nested_entry_that_vanishes_before_stat_is_left_out_of_the_listing(void)
+{
+  const std::string root = makeDir();
+  TEST_ASSERT_EQUAL_INT(0, mkdir((root + "/d").c_str(), 0700));
+  touch(root + "/d/keep.csv");
+  touch(root + "/d/gone.csv");
+  cJSON* tree    = nullptr;
+  int    removed = 0;
+  TEST_ASSERT_EQUAL_INT(ESP_OK, scanWithVanishing(root, "/d/gone.csv", tree, &removed));
+  TEST_ASSERT_EQUAL_INT(1, removed);
+  cJSON* d = cJSON_GetArrayItem(cJSON_GetObjectItem(tree, "children"), 0);
+  TEST_ASSERT_EQUAL_INT(1, childCount(d));
+  cJSON_Delete(tree);
+  unlink((root + "/d/keep.csv").c_str());
+  rmdir((root + "/d").c_str());
+  rmdir(root.c_str());
+}
+
+void test_a_missing_requested_directory_is_still_not_found(void)
+{
+  cJSON*      tree = nullptr;
+  int         removed = 1;
+  const char* none    = "/nonexistent-treescan-root";
+  TEST_ASSERT_EQUAL_INT(ESP_ERR_NOT_FOUND, scanWithVanishing(none, "/x", tree, &removed));
+  TEST_ASSERT_NULL(tree);
+}
 }  // namespace
 
 extern "C" void run_tree_limits_tests(void)
@@ -199,4 +305,8 @@ extern "C" void run_tree_limits_tests(void)
   RUN_TEST(test_tree_query_defaults_when_absent);
   RUN_TEST(test_tree_query_parses_each_key);
   RUN_TEST(test_tree_query_rejects_hostile_values);
+  RUN_TEST(test_file_that_vanishes_before_stat_is_left_out_of_the_listing);
+  RUN_TEST(test_subdirectory_that_vanishes_before_stat_is_left_out_of_the_listing);
+  RUN_TEST(test_nested_entry_that_vanishes_before_stat_is_left_out_of_the_listing);
+  RUN_TEST(test_a_missing_requested_directory_is_still_not_found);
 }

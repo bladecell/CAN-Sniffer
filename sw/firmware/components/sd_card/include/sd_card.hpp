@@ -18,7 +18,6 @@
 #include "tree_limits.hpp"
 
 #define MAX_FREQUENCY_KHZ 20000
-#define SCAN_DEPTH_LIMIT 10
 
 class SDCard
 {

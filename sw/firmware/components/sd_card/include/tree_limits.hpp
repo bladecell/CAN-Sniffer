@@ -4,6 +4,7 @@
 // The reply is a cJSON tree built on the heap, and the recorder fills the card with one CSV per trip, so both the depth
 // and the number of entries are capped. Truncation is reported to the client, never an error.
 
+#include <cerrno>
 #include <cstddef>
 
 namespace sd_tree
@@ -24,6 +25,13 @@ struct Limits
     return depth >= 0 && depth <= kMaxListDepth && limit >= 1 && limit <= kMaxLimit;
   }
 };
+
+// stat() of a name that readdir just returned failed with this errno: the entry was deleted or rotated away mid-scan.
+// The listing skips it instead of failing a directory that exists.
+constexpr bool entryVanished(int err)
+{
+  return err == ENOENT || err == ENOTDIR;
+}
 
 // Walk bookkeeping. Ask next() for every directory entry before looking at it.
 class Budget
