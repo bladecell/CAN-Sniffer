@@ -71,6 +71,19 @@ describe("isValidFormula", () => {
     expect(isValidFormula("0x45", "A+1")).toBe(false);
     expect(isValidFormula("0x45", "foo(1)")).toBe(false);
   });
+  test("accepts what the firmware compiles", () => {
+    for (const f of ["getBit(A,3)", "getBit( A , 3 ) * 2", "bitMask(A,2,3)", "A^2", "A%3", "0x1F+A", "A*0.25-40", "-A", "((A+B)*(C-D))/4", "sqrt(A)+pi()", "1.5e3+A", ".5*A", "getBit(getBit(A,1),0)", "2*pi", "e*A", "pi", "e()", "pi()*A", "pi+e", "1e3*e"]) {
+      expect(isValidFormula("0x01", f), f).toBe(true);
+      expect(isValidFormula("0x22", f), f).toBe(true);
+    }
+    expect(isValidFormula("0x45", "getBit(getPID(0x0C),3)+getPIDRaw(0x0C,3)%2^2")).toBe(true);
+  });
+  test("refuses what the firmware does not register", () => {
+    for (const f of ["a+1", "A+b", "getbit(A,3)", "foo(A)", "getBit", "getBit A", "A B", "AB", "(A+1", "A+1)", ")A(", "A;1", "A&1", "A**2", "A,1", "getBit(A,)", "getBit(,A)", "A+$", "0xZZ", "()", "pi pi", "2 e", "sqrt A", "e pi"]) {
+      expect(isValidFormula("0x01", f), f).toBe(false);
+    }
+    expect(isValidFormula("0x45", "A+1")).toBe(false);
+  });
   test("overlong formulas are rejected", () => {
     expect(isValidFormula("0x01", "A+".repeat(600) + "A")).toBe(false);
   });

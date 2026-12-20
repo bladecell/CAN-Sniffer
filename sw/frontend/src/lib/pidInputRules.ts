@@ -85,51 +85,68 @@ export function isIdValidForMode(modeInput: string, idInput: string): boolean {
   return true;
 }
 
+const MATH_FUNCTIONS = "abs acos asin atan atan2 ceil cos cosh e exp fac floor ln log log10 ncr npr pi pow sin sinh sqrt tan tanh".split(" ");
+const CONSTANTS = ["pi", "e"]; // 0-arity, parentheses optional
+const BYTE_FUNCTIONS = ["getBit", "bitMask"];
+const PID_FUNCTIONS = ["getPID", "getPIDRaw"];
+// One token per match: hex or decimal number, identifier, operator or paren, comma, whitespace.
+const FORMULA_TOKEN = /\s+|0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_]\w*|[-+*/%^(),]/y;
+
+/** Token and paren check only, not a parser. The firmware's TinyExpr is the real validator. */
 export function isValidFormula(modeInput: string, formula: string): boolean {
   if (!formula) return false;
   if (formula.length > MAX_PID_FORMULA_LENGTH) return false;
 
-  // Default to standard math validation if mode is not yet selected
-  if (!modeInput || modeInput === "0x01" || modeInput === "0x22") {
-    // Current Data & Read Data By Identifier: Uses A, B, C, D, numbers, and basic math
-    const hasValidChars = /^[A-Da-d0-9\s\.\+\-\*\/\(\)]+$/.test(formula);
-    if (!hasValidChars) return false;
+  const derived = modeInput === "0x45";
+  if (modeInput && !derived && modeInput !== "0x01" && modeInput !== "0x22") return false;
+  // Derived PIDs have no reply bytes (A-D are 0) and read other PIDs; mode 0x01/0x22 PIDs read their own bytes.
+  const variables = derived ? [] : ["A", "B", "C", "D"];
+  const functions = new Set([...MATH_FUNCTIONS, ...BYTE_FUNCTIONS, ...(derived ? PID_FUNCTIONS : [])]);
 
-    // Use JavaScript's native parser to validate the structural syntax of the math equation!
-    try {
-      new Function("A", "B", "C", "D", "a", "b", "c", "d", "return " + formula + ";");
-      return true;
-    } catch (e) {
-      return false;
-    }
-  } else if (modeInput === "0x45") {
-    // Derived Data: Uses specific functions, commas, hex strings, numbers, and basic math
-    const allowedFunctions = ["getPIDRaw", "getPID", "getBit", "bitMask"];
-
-    let temp = formula;
-    // Strip out the allowed functions
-    for (const func of allowedFunctions) {
-      temp = temp.split(func).join("");
-    }
-
-    // Completely strip out full hex values (e.g. 0x0C, 0x1A) so their inner A-F letters don't bleed out
-    temp = temp.replace(/0x[0-9a-fA-F]+/gi, "");
-
-    // What remains should purely be numbers (for constants), spaces, commas, dots, and math operators.
-    // Any stray letters (like A, B, C, D, or an invalid function) will instantly trigger a validation failure.
-    const hasValidChars = /^[0-9\s\.,\+\-\*\/\(\)]+$/.test(temp);
-    if (!hasValidChars) return false;
-
-    // Validate structural math syntax by mocking the allowed functions
-    try {
-      new Function("getPIDRaw", "getPID", "getBit", "bitMask", "return " + formula + ";");
-      return true;
-    } catch (e) {
-      return false;
-    }
+  let depth = 0;
+  let wantOperand = true;
+  let prev = "";
+  let prevIsFunction = false;
+  let emptyCallOpen = false;
+  let pos = 0;
+  while (pos < formula.length) {
+    FORMULA_TOKEN.lastIndex = pos;
+    const m = FORMULA_TOKEN.exec(formula);
+    if (!m) return false;
+    pos = FORMULA_TOKEN.lastIndex;
+    const t = m[0];
+    if (/^\s/.test(t)) continue;
+    const before = prev;
+    const afterFunction = prevIsFunction;
+    prev = t;
+    prevIsFunction = false;
+    if (/^[A-Za-z_]/.test(t)) {
+      if (!wantOperand) return false;
+      const called = /^\s*\(/.test(formula.slice(pos));
+      if (functions.has(t) && (called || CONSTANTS.includes(t))) {
+        if (called) prevIsFunction = true;
+        else wantOperand = false;
+      } else if (!variables.includes(t)) return false;
+      else wantOperand = false;
+    } else if (/^[\d.]/.test(t)) {
+      if (!wantOperand) return false;
+      wantOperand = false;
+    } else if (t === "(") {
+      if (!wantOperand) return false;
+      depth++;
+      emptyCallOpen = afterFunction;
+    } else if (t === ")") {
+      // an operand is still wanted only in an empty call such as pi()
+      if (--depth < 0 || (wantOperand && !(before === "(" && emptyCallOpen))) return false;
+      wantOperand = false;
+    } else if (t === ",") {
+      if (wantOperand || depth === 0) return false;
+      wantOperand = true;
+    } else if (wantOperand) {
+      if (t !== "-" && t !== "+") return false;
+    } else wantOperand = true;
   }
-
-  return false;
+  return depth === 0 && !wantOperand;
 }
 
 /** Message for the Length field, or "" when it is valid. Derived PIDs take no length. */
