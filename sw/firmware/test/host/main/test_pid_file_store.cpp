@@ -139,6 +139,17 @@ void test_defaults_are_read_only_but_readable(void)
   fclose(fp);
 }
 
+void test_stored_active_file_cannot_be_deleted(void)
+{
+  Fixture f;
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Created), static_cast<int>(putText(f, "userdata/stored.json", kOnePid)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Created), static_cast<int>(putText(f, "userdata/running.json", kOnePid)));
+  const std::string stored  = f.userdata + "/stored.json";
+  const std::string running = f.userdata + "/running.json";
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::IsActive), static_cast<int>(pfs::remove(f.dirs, ref("userdata/stored.json"), running.c_str(), stored.c_str())));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::IsActive), static_cast<int>(pfs::remove(f.dirs, ref("userdata/running.json"), running.c_str(), stored.c_str())));
+}
+
 void test_active_file_cannot_be_deleted_but_can_be_replaced(void)
 {
   Fixture f;
@@ -257,6 +268,7 @@ extern "C" void run_pid_file_store_tests(void)
   RUN_TEST(test_write_read_replace_delete_round_trip);
   RUN_TEST(test_defaults_are_read_only_but_readable);
   RUN_TEST(test_active_file_cannot_be_deleted_but_can_be_replaced);
+  RUN_TEST(test_stored_active_file_cannot_be_deleted);
   RUN_TEST(test_bad_bodies_are_rejected_and_keep_the_old_file);
   RUN_TEST(test_oversize_is_rejected);
   RUN_TEST(test_store_full_by_count_and_by_space);

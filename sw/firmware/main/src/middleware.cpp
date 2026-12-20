@@ -1928,7 +1928,20 @@ MiddlewareJsonResult m_dashboards_put(const char* body, size_t len)
     return json_result(root, response_rules::putStatus(st == dashboards_store::Status::Created));
 }
 
-// DELETE /pid_files/userdata/<name>: 204. The active pid_def_path file is refused with 409 ACTIVE_FILE.
+// The pid_def_path the next boot loads (NVS). A settings PATCH changes it without touching the running path; on a read
+// error fall back to the running one.
+static FixedText<256> storedPidPath()
+{
+    SUPERVISOR::Config cfg;
+    FixedText<256>     t = SUPERVISOR::getInstance().get_pid_def_path();
+    if (Settings::getInstance().getSupervisorConfig(cfg) == ESP_OK)
+    {
+        t.set(cfg.pid_def_path.c_str());
+    }
+    return t;
+}
+
+// DELETE /pid_files/userdata/<name>: 204. The running or stored pid_def_path file is refused with 409 ACTIVE_FILE.
 MiddlewareJsonResult m_pid_file_delete(const char* rest)
 {
     pid_file_store::Ref ref;
@@ -1942,17 +1955,18 @@ MiddlewareJsonResult m_pid_file_delete(const char* rest)
         return json_result(json_error_body("Another PID file change is running", "BUSY"), 503);
     }
     const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
-    const auto           st     = pid_file_store::remove(pid_file_store::Dirs{}, ref, active.c_str());
+    const FixedText<256> stored = storedPidPath();
+    const auto           st     = pid_file_store::remove(pid_file_store::Dirs{}, ref, active.c_str(), stored.c_str());
     return st == pid_file_store::Status::Ok ? json_result(nullptr, 204) : pid_file_problem(st);
 }
 
-// Load replaces the live PID set from pid_def_path (default: the active one). A path given in the payload becomes the
-// active pid_def_path once the load succeeded, so the next boot loads it.
+// Load replaces the live PID set from pid_def_path (default: the running one). A loaded path that differs from the
+// running or the stored one becomes the active pid_def_path once the load succeeded, so the next boot loads it.
 MiddlewareJsonResult m_pid_def_load(cJSON* payload)
 {
     esp_err_t      ret     = ESP_OK;
     FixedText<256> target  = SUPERVISOR::getInstance().get_pid_def_path();
-    bool           repoint = false;
+    bool           repoint = strcmp(target.c_str(), storedPidPath().c_str()) != 0;
 
     if (payload != nullptr)
     {
@@ -1970,7 +1984,6 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
         {
             return json_result(json_error_body(kPidPathReason), 400);
         }
-        repoint = strcmp(obj->valuestring, target.c_str()) != 0;
         target.set(obj->valuestring);
     }
 
@@ -1998,6 +2011,7 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
         cJSON_AddStringToObject(root, "status", "success");
         cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
     }
+        repoint = strcmp(target.c_str(), storedPidPath().c_str()) != 0 || strcmp(target.c_str(), SUPERVISOR::getInstance().get_pid_def_path().c_str()) != 0;
     else
     {
         cJSON_AddStringToObject(root, "status", "error");

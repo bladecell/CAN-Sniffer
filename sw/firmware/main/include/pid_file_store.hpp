@@ -231,8 +231,9 @@ inline Status put(const Dirs& dirs, const Ref& ref, const cJSON* array, size_t f
   return st;
 }
 
-// Deletes one /userdata file. The active pid_def_path file is refused: the next boot would find no file to load.
-inline Status remove(const Dirs& dirs, const Ref& ref, const char* activePath)
+// Deletes one /userdata file. The running pid_def_path file and the stored one (NVS, loaded next boot; a settings PATCH
+// can make them differ) are refused: the next boot would find no file to load.
+inline Status remove(const Dirs& dirs, const Ref& ref, const char* activePath, const char* storedPath = nullptr)
 {
   if (ref.defaults)
   {
@@ -243,7 +244,7 @@ inline Status remove(const Dirs& dirs, const Ref& ref, const char* activePath)
   {
     return Status::BadName;
   }
-  if (activePath != nullptr && strcmp(activePath, path) == 0)
+  if ((activePath != nullptr && strcmp(activePath, path) == 0) || (storedPath != nullptr && strcmp(storedPath, path) == 0))
   {
     return Status::IsActive;
   }
