@@ -156,6 +156,61 @@ static void test_cap_constants(void)
   TEST_ASSERT_EQUAL_STRING("t_us,id,ext,rtr,dir,dlc,data\n", kHeader);
 }
 
+static void test_busy_lease_keeps_rows_and_capture_running(void)
+{
+  // A download holds the SD lease past the wait: append reports busy, the capture must not end and nothing is lost.
+  char   buf[64];
+  memset(buf, 'x', sizeof(buf));
+  buf[9] = '\n';
+  buf[19] = '\n';
+  size_t len  = 20;
+  End    end  = End::none;
+  bool   busy = false;
+  int    calls = 0;
+  for (int i = 0; i < 5; i++)
+  {
+    TEST_ASSERT_TRUE(flushRows(buf, len, 0, end, busy, [&](size_t) { calls++; return Append::busy; }));
+    TEST_ASSERT_TRUE(busy);
+    TEST_ASSERT_EQUAL(End::none, end);
+    TEST_ASSERT_EQUAL(20, len);
+  }
+  size_t wrote = 0;
+  TEST_ASSERT_TRUE(flushRows(buf, len, 0, end, busy, [&](size_t n) { wrote = n; return Append::done; }));
+  TEST_ASSERT_FALSE(busy);
+  TEST_ASSERT_EQUAL(20, wrote);
+  TEST_ASSERT_EQUAL(0, len);
+  TEST_ASSERT_EQUAL(5, calls);
+}
+
+static void test_card_gone_and_write_error_still_end_the_capture(void)
+{
+  char   buf[16] = "abcdefgh\n";
+  size_t len     = 10;
+  End    end     = End::none;
+  bool   busy    = false;
+  TEST_ASSERT_FALSE(flushRows(buf, len, 0, end, busy, [](size_t) { return Append::noSd; }));
+  TEST_ASSERT_EQUAL(End::noSd, end);
+  len = 10;
+  end = End::none;
+  TEST_ASSERT_FALSE(flushRows(buf, len, 0, end, busy, [](size_t) { return Append::sdError; }));
+  TEST_ASSERT_EQUAL(End::sdError, end);
+}
+
+static void test_busy_does_not_cut_the_size_cap_decision(void)
+{
+  // Near the cap and busy: end stays none (the cap is decided on the attempt that writes), then the cut is at a row boundary.
+  char   buf[32] = "12345\n6789\n";
+  size_t len     = 11;
+  End    end     = End::none;
+  bool   busy    = false;
+  TEST_ASSERT_TRUE(flushRows(buf, len, kMaxFileBytes - 7, end, busy, [](size_t) { return Append::busy; }));
+  TEST_ASSERT_EQUAL(End::none, end);
+  size_t wrote = 0;
+  TEST_ASSERT_FALSE(flushRows(buf, len, kMaxFileBytes - 7, end, busy, [&](size_t n) { wrote = n; return Append::done; }));
+  TEST_ASSERT_EQUAL(6, wrote);
+  TEST_ASSERT_EQUAL(End::limit, end);
+}
+
 extern "C" void run_can_capture_tests(void)
 {
   RUN_TEST(test_names_are_strict);
@@ -166,4 +221,7 @@ extern "C" void run_can_capture_tests(void)
   RUN_TEST(test_a_full_batch_of_empty_frames_fits_one_buffer);
   RUN_TEST(test_hostile_batches_are_refused);
   RUN_TEST(test_cap_constants);
+  RUN_TEST(test_busy_lease_keeps_rows_and_capture_running);
+  RUN_TEST(test_card_gone_and_write_error_still_end_the_capture);
+  RUN_TEST(test_busy_does_not_cut_the_size_cap_decision);
 }

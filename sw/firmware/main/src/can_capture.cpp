@@ -32,7 +32,9 @@ constexpr uint32_t kFlushMs        = 1000;
 constexpr uint32_t kTaskStopWaitMs = 3000;
 
 enum class State : int { idle, capturing, ending };
-enum class End : int { none, stop, stream, limit, noSd, sdError };
+using can_capture::Append;
+using can_capture::End;
+constexpr int kStopBusyTries = 3;  // lease attempts for the final flush when stopping
 
 SemaphoreHandle_t mutex()  // start/stop/list serialisation; static storage, no allocation that can fail
 {
@@ -84,38 +86,23 @@ bool filePath(char* out, size_t cap)
   return snprintf(out, cap, "%s/%s", kDir, gName) < static_cast<int>(cap);
 }
 
-// Appends gWrite[0..len) to the file. The SD lease is taken with a timeout and held for the write only.
-End appendToFile(size_t len)
+// Appends gWrite[0..len) to the file. The SD lease is taken with a timeout and held for the write only. A lease that is not
+// free in time is busy (retried), not a lost card.
+Append appendToFile(size_t len)
 {
   auto& sd = SDCard::getInstance();
   auto  op = sd.acquire_operation(pdMS_TO_TICKS(kSdWaitMs), true);
-  if (!op) { return End::noSd; }
+  if (!op) { return op.status() == ESP_ERR_TIMEOUT ? Append::busy : Append::noSd; }
   char path[48];
-  if (!filePath(path, sizeof(path))) { return End::sdError; }
-  if (sd.write_file(path, gWrite, len, true) != ESP_OK) { return End::sdError; }
+  if (!filePath(path, sizeof(path))) { return Append::sdError; }
+  if (sd.write_file(path, gWrite, len, true) != ESP_OK) { return Append::sdError; }
   gBytes.fetch_add(static_cast<uint32_t>(len));
-  return End::none;
+  return Append::done;
 }
 
-// Writes the queued text, whole rows only and never past the size cap. False: the capture must end (`end` says why).
-bool flush(size_t& len, End& end)
+bool flush(size_t& len, End& end, bool& busy)
 {
-  if (len == 0) { return true; }
-  const uint32_t room = can_capture::kMaxFileBytes > gBytes.load() ? can_capture::kMaxFileBytes - gBytes.load() : 0;
-  size_t         n    = len;
-  if (n > room)
-  {
-    n = room;
-    while (n > 0 && gWrite[n - 1] != '\n') { n--; }
-    end = End::limit;  // the rows past the cap are not written
-  }
-  if (n > 0)
-  {
-    const End e = appendToFile(n);
-    if (e != End::none) { end = e; }
-  }
-  len = 0;
-  return end == End::none;
+  return can_capture::flushRows(gWrite, len, gBytes.load(), end, busy, appendToFile);
 }
 
 void captureTask(void*)
@@ -130,12 +117,14 @@ void captureTask(void*)
       end = gStop.load() ? End::stop : End::stream;
       break;
     }
-    len += xStreamBufferReceive(gQueue, gWrite + len, kWriteBytes - len, pdMS_TO_TICKS(250));
+    // A full buffer (lease busy for a while) stops reading; the queue then fills and drops whole batches, counted in gDropped.
+    if (len < kWriteBytes) { len += xStreamBufferReceive(gQueue, gWrite + len, kWriteBytes - len, pdMS_TO_TICKS(250)); }
     const uint32_t now = static_cast<uint32_t>(pdTICKS_TO_MS(xTaskGetTickCount()));
     if (len >= kFlushBytes || (len > 0 && static_cast<uint32_t>(now - lastFlush) >= kFlushMs))
     {
       lastFlush = now;
-      (void)flush(len, end);
+      bool busy = false;
+      (void)flush(len, end, busy);  // busy: keeps the rows; the attempt itself waited kSdWaitMs, so this never spins
     }
   }
   // No more rows are queued from here; wait out a batch the drain task is formatting.
@@ -144,10 +133,13 @@ void captureTask(void*)
   for (int i = 0; i < 200 && gInObserver.load() != 0; i++) { vTaskDelay(1); }
   if (end == End::stop || end == End::stream)  // an error or the cap leaves the rest unwritten
   {
+    int tries = 0;
     for (;;)
     {
-      len += xStreamBufferReceive(gQueue, gWrite + len, kWriteBytes - len, 0);
-      if (len == 0 || !flush(len, end)) { break; }
+      if (len < kWriteBytes) { len += xStreamBufferReceive(gQueue, gWrite + len, kWriteBytes - len, 0); }
+      bool busy = false;
+      if (len == 0 || !flush(len, end, busy)) { break; }
+      if (busy && ++tries >= kStopBusyTries) { break; }  // the lease stayed busy: the rest is given up
     }
   }
   gEnd.store(static_cast<int>(end));

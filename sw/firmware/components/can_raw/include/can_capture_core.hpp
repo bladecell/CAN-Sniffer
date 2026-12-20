@@ -17,6 +17,42 @@ constexpr uint32_t kMaxFileBytes = 8u << 20;  // a capture ends when the file wo
 constexpr char     kHeader[]     = "t_us,id,ext,rtr,dir,dlc,data\n";
 constexpr size_t   kMaxRowBytes  = 64;  // 20 digit time + id + flags + 8 data bytes + newline, with room to spare
 
+// Why a capture ended (none: still running) and what one append to the file did.
+enum class End : int { none, stop, stream, limit, noSd, sdError };
+// busy: the SD lease was not free within the wait (a download or upload holds it); the rows stay queued and the next flush retries.
+// noSd: the card is gone (not mounted, unavailable). Only that and a write error end the capture.
+enum class Append : int { done, busy, noSd, sdError };
+
+// Writes buf[0..len) through `append(n)`, whole rows only and never past the size cap. A busy append keeps the text (len and
+// end unchanged, `busy` true) so the caller retries; the cap is re-evaluated then. Returns false when the capture must end.
+template <class F>
+bool flushRows(const char* buf, size_t& len, uint32_t written, End& end, bool& busy, F&& append)
+{
+  busy = false;
+  if (len == 0) { return true; }
+  const uint32_t room   = kMaxFileBytes > written ? kMaxFileBytes - written : 0;
+  size_t         n      = len;
+  const bool     capped = n > room;
+  if (capped)
+  {
+    n = room;
+    while (n > 0 && buf[n - 1] != '\n') { n--; }
+  }
+  if (n > 0)
+  {
+    switch (append(n))
+    {
+      case Append::busy: busy = true; return true;
+      case Append::noSd: end = End::noSd; break;
+      case Append::sdError: end = End::sdError; break;
+      case Append::done: break;
+    }
+  }
+  if (capped && end == End::none) { end = End::limit; }  // the rows past the cap are not written
+  len = 0;
+  return end == End::none;
+}
+
 // "cap_NNNNNN.csv" and nothing else: no path part, no other digits count, no other suffix. Used for every name that reaches the
 // SD card from a URL, so a hostile name ("../x", "cap_1.csv", "cap_000001.csv/") never becomes a path.
 inline bool parseName(const char* name, uint32_t& index)
