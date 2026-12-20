@@ -1,6 +1,7 @@
 // The rules the user made. The SD card file (/config/rules/rules.json) is the shared copy; localStorage is this browser's cache. Import and export use the same format.
 import { compileRules, RULE_CAP, type Rule, type RuleDraft } from "./canRules";
 import { exportRules, parseRules } from "./canRulesIo";
+import { createRulesSd } from "./canRulesSd";
 import { firmwareApi } from "../firmwareApi.svelte";
 import { RULES_FILE, SD_DIRS } from "../sdPaths";
 
@@ -22,18 +23,14 @@ function loadRules(): Rule[] {
   }
 }
 
-// One write at a time, in order. A missing card or session only skips the SD copy; the browser copy still holds the rules.
-let sdQueue: Promise<unknown> = Promise.resolve();
-function writeSd(text: string) {
-  sdQueue = sdQueue.then(async () => {
-    try {
-      const dir = await firmwareApi.createSdDirectory(SD_DIRS.rules);
-      if (dir.ok) await firmwareApi.uploadSdFile(RULES_FILE, new Blob([text]));
-    } catch {
-      // No card, busy or not signed in.
-    }
-  });
-}
+const sd = createRulesSd({
+  storage: localStorage,
+  api: {
+    mkdir: () => firmwareApi.createSdDirectory(SD_DIRS.rules),
+    upload: (file) => firmwareApi.uploadSdFile(RULES_FILE, file),
+    download: () => firmwareApi.downloadSdFile(RULES_FILE),
+  },
+});
 
 function saveRules(rules: readonly Rule[]) {
   const text = exportRules(rules);
@@ -42,7 +39,7 @@ function saveRules(rules: readonly Rule[]) {
   } catch {
     // Not saved (quota, private mode): the rules last for this page only.
   }
-  writeSd(text);
+  sd.write(text);
 }
 
 export type SaveResult = { ok: true } | { ok: false; reason: string };
@@ -88,26 +85,17 @@ class RulesStore {
     this.commit(drafts.map((draft) => ({ id: newRuleId(), ...draft })));
   }
 
-  /** Loads the SD file once the device answers: it wins over the browser copy. No file yet: the browser's rules are copied to the card. */
+  /** Loads the SD file once the device answers: it wins over the browser copy, unless the browser copy has edits the card never got. Those are written to the card instead. */
   async syncFromSd() {
+    const text = await sd.pull(exportRules(this.list), this.list.length > 0);
+    if (text === null) return;
+    const parsed = parseRules(text);
+    if (!parsed.ok) return;
+    this.list = parsed.rules.map((draft) => ({ id: newRuleId(), ...draft }));
     try {
-      const res = await firmwareApi.downloadSdFile(RULES_FILE);
-      if (res.status === 404) {
-        if (this.list.length > 0) writeSd(exportRules(this.list));
-        return;
-      }
-      if (!res.ok) return;
-      const text = await res.text();
-      const parsed = parseRules(text);
-      if (!parsed.ok) return;
-      this.list = parsed.rules.map((draft) => ({ id: newRuleId(), ...draft }));
-      try {
-        localStorage.setItem(KEY, text);
-      } catch {
-        // Cache only.
-      }
+      localStorage.setItem(KEY, text);
     } catch {
-      // No card, busy or not signed in: keep the browser copy.
+      // Cache only.
     }
   }
 
