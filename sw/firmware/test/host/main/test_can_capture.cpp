@@ -211,6 +211,56 @@ static void test_busy_does_not_cut_the_size_cap_decision(void)
   TEST_ASSERT_EQUAL(End::limit, end);
 }
 
+// A queue of `rows` fixed 10-byte rows read through a small buffer, like the stop path with more than one chunk queued.
+struct FakeQueue
+{
+  int rows;
+  size_t receive(char* dst, size_t max)
+  {
+    size_t n = 0;
+    while (rows > 0 && n + 10 <= max) { std::memcpy(dst + n, "abcdefghi\n", 10); n += 10; rows--; }
+    return n;
+  }
+};
+
+static void test_stop_drain_writes_every_queued_chunk(void)
+{
+  FakeQueue q{50};
+  char      buf[64];
+  size_t    len = 0, bytes = 0;
+  End       end = End::stop;
+  const uint32_t dropped = drainRows(buf, sizeof(buf), len, end, 3, [&](char* d, size_t m) { return q.receive(d, m); },
+                                     [&] { return static_cast<uint32_t>(bytes); }, [&](size_t n) { bytes += n; return Append::done; });
+  TEST_ASSERT_EQUAL(500, bytes);
+  TEST_ASSERT_EQUAL(0, dropped);
+  TEST_ASSERT_EQUAL(0, q.rows);
+  TEST_ASSERT_EQUAL(End::stop, end);
+}
+
+static void test_stop_drain_counts_rows_it_cannot_write(void)
+{
+  // Busy lease: gives up after maxBusy attempts and counts everything left (chunk + queue).
+  FakeQueue q{50};
+  char      buf[64];
+  size_t    len = 0;
+  int       calls = 0;
+  End       end = End::stop;
+  uint32_t  dropped = drainRows(buf, sizeof(buf), len, end, 3, [&](char* d, size_t m) { return q.receive(d, m); },
+                                [] { return 0u; }, [&](size_t) { calls++; return Append::busy; });
+  TEST_ASSERT_EQUAL(3, calls);
+  TEST_ASSERT_EQUAL(50, dropped);
+  TEST_ASSERT_EQUAL(End::stop, end);
+  // Card error after one good chunk: the failed chunk and the queue are counted, the end is the error.
+  q = FakeQueue{50};
+  len = 0;
+  end = End::stop;
+  int n = 0;
+  dropped = drainRows(buf, sizeof(buf), len, end, 3, [&](char* d, size_t m) { return q.receive(d, m); }, [] { return 0u; },
+                      [&](size_t) { return n++ == 0 ? Append::done : Append::sdError; });
+  TEST_ASSERT_EQUAL(44, dropped);  // 6 rows written (one 60-byte chunk), 44 lost
+  TEST_ASSERT_EQUAL(End::sdError, end);
+}
+
 extern "C" void run_can_capture_tests(void)
 {
   RUN_TEST(test_names_are_strict);
@@ -224,4 +274,6 @@ extern "C" void run_can_capture_tests(void)
   RUN_TEST(test_busy_lease_keeps_rows_and_capture_running);
   RUN_TEST(test_card_gone_and_write_error_still_end_the_capture);
   RUN_TEST(test_busy_does_not_cut_the_size_cap_decision);
+  RUN_TEST(test_stop_drain_writes_every_queued_chunk);
+  RUN_TEST(test_stop_drain_counts_rows_it_cannot_write);
 }

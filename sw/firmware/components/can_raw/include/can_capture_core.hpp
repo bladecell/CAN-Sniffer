@@ -53,6 +53,52 @@ bool flushRows(const char* buf, size_t& len, uint32_t written, End& end, bool& b
   return end == End::none;
 }
 
+inline uint32_t countRows(const char* buf, size_t len)
+{
+  uint32_t n = 0;
+  for (size_t i = 0; i < len; i++) { n += buf[i] == '\n'; }
+  return n;
+}
+
+// The final drain on stop or stream end: keeps writing while rows remain and the writes succeed. `receive(dst, max)` pulls
+// queued bytes (0 when empty), `written()` is the file size so far. A busy lease is retried `maxBusy` times in all, then
+// the rest is given up; a write error or the size cap sets `end` and ends the drain. Rows not written are returned (the
+// caller adds them to `dropped`); the rest of the queue is read and counted, so the loop is bounded by the queue size.
+template <class R, class W, class F>
+uint32_t drainRows(char* buf, size_t cap, size_t& len, End& end, int maxBusy, R&& receive, W&& written, F&& append)
+{
+  uint32_t dropped = 0;
+  int      tries   = 0;
+  for (;;)
+  {
+    if (len < cap) { len += receive(buf + len, cap - len); }
+    if (len == 0) { return dropped; }
+    const uint32_t rows  = countRows(buf, len);
+    size_t         wrote = 0;
+    End            fail  = End::none;
+    bool           busy  = false;
+    flushRows(buf, len, written(), fail, busy, [&](size_t n) {
+      const Append r = append(n);
+      if (r == Append::done) { wrote = n; }
+      return r;
+    });
+    if (busy)
+    {
+      if (++tries < maxBusy) { continue; }
+      dropped += rows;  // the lease stayed busy: this chunk is given up
+      len = 0;
+    }
+    else
+    {
+      dropped += rows - countRows(buf, wrote);
+      if (fail == End::none) { continue; }
+      end = fail;
+    }
+    for (size_t n; (n = receive(buf, cap)) > 0;) { dropped += countRows(buf, n); }
+    return dropped;
+  }
+}
+
 // "cap_NNNNNN.csv" and nothing else: no path part, no other digits count, no other suffix. Used for every name that reaches the
 // SD card from a URL, so a hostile name ("../x", "cap_1.csv", "cap_000001.csv/") never becomes a path.
 inline bool parseName(const char* name, uint32_t& index)

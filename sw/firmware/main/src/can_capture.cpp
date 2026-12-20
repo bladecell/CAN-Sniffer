@@ -133,14 +133,10 @@ void captureTask(void*)
   for (int i = 0; i < 200 && gInObserver.load() != 0; i++) { vTaskDelay(1); }
   if (end == End::stop || end == End::stream)  // an error or the cap leaves the rest unwritten
   {
-    int tries = 0;
-    for (;;)
-    {
-      if (len < kWriteBytes) { len += xStreamBufferReceive(gQueue, gWrite + len, kWriteBytes - len, 0); }
-      bool busy = false;
-      if (len == 0 || !flush(len, end, busy)) { break; }
-      if (busy && ++tries >= kStopBusyTries) { break; }  // the lease stayed busy: the rest is given up
-    }
+    gDropped.fetch_add(can_capture::drainRows(
+        gWrite, kWriteBytes, len, end, kStopBusyTries,
+        [](char* dst, size_t max) { return xStreamBufferReceive(gQueue, dst, max, 0); }, [] { return gBytes.load(); },
+        appendToFile));
   }
   gEnd.store(static_cast<int>(end));
   if (end == End::noSd || end == End::sdError) { ESP_LOGW(TAG, "Capture %s ended on a card error", gName); }
