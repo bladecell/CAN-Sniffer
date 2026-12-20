@@ -8,7 +8,7 @@
   import { ChartScroll } from "$lib/telemetryChart/scroll.svelte";
   import { chartFrames } from "$lib/chartFrames.svelte";
   import { rangeOf } from "$lib/dashboardCardForm";
-  import { chartWindowRead, formatReading, readState, traceShape, type ReadState } from "$lib/dashboardCardView";
+  import { chartReadState, chartWindowRead, formatReading, readState, traceShape, type ReadState } from "$lib/dashboardCardView";
   import { pidSources } from "./cardSources.svelte";
   import CardTitle from "./CardTitle.svelte";
 
@@ -90,9 +90,7 @@
   const dotX = (x: number) => Math.min(x + offset, W);
 
   const hasSamples = $derived(series.some((s) => s.latest !== null));
-  const groupState = $derived<ReadState>(
-    hasSamples ? "value" : "nodata",
-  );
+  const groupState = $derived<ReadState>(chartReadState(series.map((s) => s.latest), polling));
   const titleName = $derived(series.map((s) => s.name).join(" / "));
   const showLegend = $derived(card.style !== "lanes" && (card.h >= 3 || card.w >= 4));
 </script>

@@ -32,6 +32,16 @@ export function worstLevel(levels: (Level | null)[]): Level | null {
   return worst;
 }
 
+/** Several PIDs share one state word: value while any has a reading (or there are none), else off when all are off, else no data. */
+export function groupReadState(states: readonly ReadState[]): ReadState {
+  return states.length === 0 || states.some((s) => s === "value") ? "value" : states.every((s) => s === "off") ? "off" : "nodata";
+}
+
+/** A chart series without a sample reads off while the device is not polling, else no data. */
+export function chartReadState(latest: readonly (number | null)[], polling: boolean | null): ReadState {
+  return groupReadState(latest.map((v) => (v !== null ? "value" : polling === false ? "off" : "nodata")));
+}
+
 /** Polling state is not shown on cards: a stored value stays a value. */
 export function readState(entry: PidValue | undefined, _polling: boolean | null): ReadState {
   if (!entry || !entry.isValid || !entry.isSupported) return "nodata";

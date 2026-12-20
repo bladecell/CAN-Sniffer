@@ -9,6 +9,7 @@
     GAUGE_SWEEP,
     fitFont,
     formatReading,
+    groupReadState,
     levelOf,
     readState,
     sweepPath,
@@ -117,9 +118,7 @@
   const ringColor = (it: Item) => (items.length === 1 && it.level === "crit" ? "var(--crit)" : items.length === 1 && it.level === "warn" ? "var(--warn)" : it.color);
   const combined = $derived(items.map((it) => it.name).join(" / "));
   // Several PIDs share one state word: value while any has a reading, else off or no data.
-  const groupState = $derived<ReadState>(
-    items.length === 0 || items.some((it) => it.state === "value") ? "value" : items.every((it) => it.state === "off") ? "off" : "nodata",
-  );
+  const groupState = $derived<ReadState>(groupReadState(items.map((it) => it.state)));
   const plain = (n: number) => Number(n.toFixed(1)).toLocaleString("en");
   const ring = (r: number) => 2 * Math.PI * r;
 

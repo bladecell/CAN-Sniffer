@@ -26,6 +26,8 @@ import {
   worstLevel,
   updatesPerSecond,
   loadReadState,
+  chartReadState,
+  groupReadState,
   statusItems,
   type StatusInputs,
 } from "./dashboardCardView";
@@ -60,6 +62,30 @@ describe("levelOf", () => {
   test("no level without thresholds or a value", () => {
     expect(levelOf(91, undefined)).toBeNull();
     expect(levelOf(null, { warn: 1, critical: 2 })).toBeNull();
+  });
+});
+
+describe("chartReadState", () => {
+  test("all series empty and polling off is off", () => {
+    expect(chartReadState([null, null], false)).toBe("off");
+  });
+  test("all series empty while polling or unknown is no data", () => {
+    expect(chartReadState([null], true)).toBe("nodata");
+    expect(chartReadState([null, null], null)).toBe("nodata");
+  });
+  test("any series with a reading is a value, polling or not", () => {
+    expect(chartReadState([null, 3], false)).toBe("value");
+    expect(chartReadState([0], true)).toBe("value");
+  });
+  test("a card without series is a value", () => {
+    expect(chartReadState([], false)).toBe("value");
+  });
+});
+
+describe("groupReadState", () => {
+  test("mixed off and no data is no data", () => {
+    expect(groupReadState(["off", "nodata"])).toBe("nodata");
+    expect(groupReadState(["off", "off"])).toBe("off");
   });
 });
 
