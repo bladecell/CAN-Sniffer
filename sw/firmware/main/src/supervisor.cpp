@@ -696,7 +696,7 @@ esp_err_t SUPERVISOR::load_pid_def_from_json(const char* path)
     }
 
     int    http_status    = 200;
-    cJSON* error_response = m_pid_def_put(rootArray, &http_status);
+    cJSON* error_response = m_pid_def_replace(rootArray, &http_status);
     bool   success        = error_response == nullptr && http_status == 204;
     cJSON_Delete(error_response);
     cJSON_Delete(rootArray);

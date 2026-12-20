@@ -1499,7 +1499,8 @@ static MiddlewareJsonResult pid_save_failure(const pid_apply::Result& r)
     return json_result(root, status);
 }
 
-cJSON* m_pid_def_put(cJSON* data, int* http_status)
+// Parse and replace the live set; saves to the active file only when `save` is set (PUT), never for a load.
+static cJSON* pid_def_apply(cJSON* data, int* http_status, bool save)
 {
     if (http_status != nullptr)
     {
@@ -1517,10 +1518,12 @@ cJSON* m_pid_def_put(cJSON* data, int* http_status)
         return pid_put_error(parsed.reason);
     }
 
-    SUPERVISOR&             sup   = SUPERVISOR::getInstance();
-    const pid_apply::Result saved = pid_apply::replaceAndSave(
-        sup.get_pid_def_path().c_str(), [&]() { return OBD2::getInstance().replacePIDDefinitions(definitions); },
-        pid_save_step(sup), pid_persist_step(sup));
+    SUPERVISOR& sup     = SUPERVISOR::getInstance();
+    auto        replace = [&]() { return OBD2::getInstance().replacePIDDefinitions(definitions); };
+    const pid_apply::Result saved =
+        save ? pid_apply::replaceAndSave(sup.get_pid_def_path().c_str(), replace, pid_save_step(sup),
+                                         pid_persist_step(sup))
+             : pid_apply::replaceOnly(replace);
 
     if (!saved.replaced)
     {
@@ -1548,6 +1551,16 @@ cJSON* m_pid_def_put(cJSON* data, int* http_status)
         *http_status = 204;
     }
     return nullptr;
+}
+
+cJSON* m_pid_def_put(cJSON* data, int* http_status)
+{
+    return pid_def_apply(data, http_status, true);
+}
+
+cJSON* m_pid_def_replace(cJSON* data, int* http_status)
+{
+    return pid_def_apply(data, http_status, false);
 }
 
 MiddlewareJsonResult m_pid_def_post(cJSON* data)

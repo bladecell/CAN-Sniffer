@@ -1,4 +1,4 @@
-// pid_apply.hpp: PUT /pid_def replaces the live set, then saves it to the active file in the same call.
+// pid_apply.hpp: loading a file only replaces the live set. PUT /pid_def replaces the live set, then saves it to the active file in the same call.
 // A /defaults file is read-only: the save goes to its /userdata copy, which becomes the active path.
 #pragma once
 
@@ -65,16 +65,24 @@ void saveTarget(Result& r, Save save, Persist persist)
   }
 }
 
-template <class Replace, class Save, class Persist>
-Result replaceAndSave(const char* activePath, Replace replace, Save save, Persist persist)
+// Load path (boot, POST /pid_def/load): replace the live set only. Never writes a file or repoints the active path.
+template <class Replace>
+Result replaceOnly(Replace replace)
 {
   Result r;
   r.error = replace();
-  if (r.error != ESP_OK)
+  r.replaced = r.error == ESP_OK;
+  return r;
+}
+
+template <class Replace, class Save, class Persist>
+Result replaceAndSave(const char* activePath, Replace replace, Save save, Persist persist)
+{
+  Result r = replaceOnly(replace);
+  if (!r.replaced)
   {
     return r;
   }
-  r.replaced = true;
   if (!resolveTarget(activePath, r.target, sizeof(r.target), r.saveAs))
   {
     r.error = ESP_ERR_INVALID_ARG;

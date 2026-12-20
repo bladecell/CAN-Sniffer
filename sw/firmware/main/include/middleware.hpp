@@ -42,6 +42,8 @@ MiddlewareJsonResult m_pid_def_post(cJSON* data);
 // The caller owns and must delete a returned tree. A successful call reports
 // HTTP 204 through http_status and transfers no JSON ownership.
 cJSON* m_pid_def_put(cJSON* data, int* http_status);
+// Replace the live set only (file load): writes no file and leaves the active path alone.
+cJSON* m_pid_def_replace(cJSON* data, int* http_status);
 // Sets the auto poll intent; the body is {auto_poll, polling} read after the setter ran (HTTP 200), or an error body and 503 when OBD2 is stopped or busy.
 MiddlewareJsonResult m_auto_poll_set(bool on);
 MiddlewareJsonResult m_can_bus_get();

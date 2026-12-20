@@ -108,8 +108,30 @@ static void test_apply_bad_active_path_is_error_not_crash(void)
   TEST_ASSERT_EQUAL(0, f.saves);
 }
 
+// Loading a file (boot, POST /pid_def/load) only replaces the live set: no save callback exists, so no file is written.
+static void test_load_replaces_without_save_or_persist(void)
+{
+  int replaces = 0;
+  const auto r = pid_apply::replaceOnly([&]() { replaces++; return ESP_OK; });
+  TEST_ASSERT_EQUAL(ESP_OK, r.error);
+  TEST_ASSERT_TRUE(r.replaced);
+  TEST_ASSERT_EQUAL(1, replaces);
+  TEST_ASSERT_EQUAL_STRING("", r.target);
+  TEST_ASSERT_FALSE(r.saveAs);
+  TEST_ASSERT_FALSE(r.pathNotPersisted);
+}
+
+static void test_load_replace_failure_reports_error(void)
+{
+  const auto r = pid_apply::replaceOnly([]() { return ESP_ERR_NO_MEM; });
+  TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, r.error);
+  TEST_ASSERT_FALSE(r.replaced);
+}
+
 extern "C" void run_pid_apply_tests(void)
 {
+  RUN_TEST(test_load_replaces_without_save_or_persist);
+  RUN_TEST(test_load_replace_failure_reports_error);
   RUN_TEST(test_apply_saves_active_file_after_replace);
   RUN_TEST(test_apply_replace_failure_saves_nothing);
   RUN_TEST(test_apply_read_only_active_saves_as_and_repoints);
