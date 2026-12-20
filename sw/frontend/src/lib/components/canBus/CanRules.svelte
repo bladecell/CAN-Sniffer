@@ -146,7 +146,7 @@
     link.href = url;
     link.download = "can-rules.json";
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   /** Import replaces the rules. One bad rule in the file saves nothing, and the reason says which one. */

@@ -15,9 +15,11 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
     onFileSelect?: (path: string) => void;
     parentPath?: string;
     onUploadSuccess?: () => void;
+    /** Set on child nodes: the root owns the one file input. */
+    requestUpload?: (folder: string) => void;
   }
 
-  let { node, isRoot = true, allowedExtensions = [".json"], onFileSelect, parentPath = "", onUploadSuccess }: Props = $props();
+  let { node, isRoot = true, allowedExtensions = [".json"], onFileSelect, parentPath = "", onUploadSuccess, requestUpload }: Props = $props();
 
   let isUploading = $state(false);
   let fileInputForUpload = $state<HTMLInputElement | null>(null);
@@ -71,14 +73,15 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
     }
   });
 
+  const toggleId = $props.id();
+  let open = $state(true);
+
   function triggerAddFolder(e: Event) {
     e.preventDefault();
     e.stopPropagation();
     isCreatingFolder = true;
     newFolderName = "New Folder";
-    // Force folder to open
-    const checkbox = document.getElementById(generateId(node.path || "root")) as HTMLInputElement;
-    if (checkbox) checkbox.checked = true;
+    open = true;
   }
 
   async function commitAddFolder() {
@@ -113,15 +116,19 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
 
   
 
-  function triggerUpload(folderPath: string, e: Event) {
-    e.preventDefault();
-    e.stopPropagation();
+  function startUpload(folderPath: string) {
     let fp = folderPath || "/";
     if (!fp.startsWith("/")) fp = "/" + fp;
     uploadTargetFolder = fp;
-    if (fileInputForUpload) {
-      fileInputForUpload.click();
-    }
+    fileInputForUpload?.click();
+  }
+
+  const upload = (folderPath: string) => (requestUpload ?? startUpload)(folderPath);
+
+  function triggerUpload(folderPath: string, e: Event) {
+    e.preventDefault();
+    e.stopPropagation();
+    upload(folderPath);
   }
 
   async function handleFileSelected(e: Event) {
@@ -154,10 +161,6 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
     return node.path || ((parentPath.endsWith('/') ? parentPath : parentPath + '/') + (node.name || ''));
   }
 
-  function generateId(path: string) {
-    return 'folder-' + path.replace(/[^a-zA-Z0-9]/g, '-');
-  }
-
   function isClickable(name: string | undefined) {
     if (!name) return false;
     if (allowedExtensions.length === 0) return true;
@@ -182,9 +185,8 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
 {#snippet entry()}
   <li class="tree-item">
     {#if node.children}
-      {@const folderId = generateId(node.path || "root")}
-      <input type="checkbox" id={folderId} class="tree-toggle" checked />
-      <label for={folderId} class="tree-label" onmouseleave={cancelDelete}>
+      <input type="checkbox" id={toggleId} class="tree-toggle" bind:checked={open} aria-label={displayName} />
+      <label for={toggleId} class="tree-label" onmouseleave={cancelDelete}>
         <Icon name="folder-closed" class="icon folder-closed-icon" />
         <Icon name="folder-open" class="icon folder-open-icon" />
         <span class="folder-name-span ellipsis">{displayName}</span>
@@ -229,21 +231,24 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
             </li>
           {/if}
           {#each node.children as child (nodeKey(child))}
-            <FileTree node={child} isRoot={false} {allowedExtensions} {onFileSelect} parentPath={node.path || parentPath} {onUploadSuccess} />
+            <FileTree node={child} isRoot={false} {allowedExtensions} {onFileSelect} parentPath={node.path || parentPath} {onUploadSuccess} requestUpload={requestUpload ?? startUpload} />
           {/each}
         </ul>
       </div>
     {:else}
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div
-        class="file-item"
-        class:is-clickable={isClickable(node.name)}
-        onclick={() => handleFileClick(node)}
-        onmouseleave={cancelDelete}
-      >
-        <Icon name="file-doc" class="icon" />
-        <span class="folder-name-span ellipsis">{displayName}</span>
+      <div class="file-item" class:is-clickable={isClickable(node.name)} onmouseleave={cancelDelete}>
+        {#if isClickable(node.name)}
+          <button type="button" class="file-main" onclick={() => handleFileClick(node)}>
+            <Icon name="file-doc" class="icon" />
+            <span class="folder-name-span ellipsis">{displayName}</span>
+          </button>
+        {:else}
+          <span class="file-main">
+            <Icon name="file-doc" class="icon" />
+            <span class="folder-name-span ellipsis">{displayName}</span>
+          </span>
+        {/if}
         <div class="action-buttons">
           {#if confirmDeletePath === getFileFullPath()}
             <button class="icon-action-btn confirm-yes-btn" onclick={executeDelete} title="Confirm Delete" aria-label="Confirm">
@@ -263,8 +268,8 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
   </li>
 {/snippet}
 
-<input type="file" bind:this={fileInputForUpload} style="display: none;" onchange={handleFileSelected} />
 {#if isRoot}
+  <input type="file" bind:this={fileInputForUpload} hidden onchange={handleFileSelected} />
   <div class="tree-container">
     <ul class="tree-root-ul">
       {@render entry()}
@@ -377,8 +382,42 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
     display: none;
   }
 
+  /* Visually hidden but focusable: Space toggles the folder. */
   .tree-toggle {
-    display: none;
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    pointer-events: none;
+  }
+
+  .tree-toggle:focus-visible {
+    outline: none;
+  }
+
+  .tree-toggle:focus-visible ~ .tree-label {
+    outline: 3px solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  .file-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+
+  button.file-main {
+    cursor: pointer;
   }
 
   .tree-children-wrapper {
@@ -424,7 +463,10 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
     transition: opacity 0.2s, background-color 0.2s, color 0.2s;
   }
   .tree-label:hover .icon-action-btn,
-  .file-item:hover .icon-action-btn {
+  .file-item:hover .icon-action-btn,
+  .tree-label:focus-within .icon-action-btn,
+  .file-item:focus-within .icon-action-btn,
+  .tree-toggle:focus-visible ~ .tree-label .icon-action-btn {
     opacity: 1;
   }
   .icon-action-btn:hover {
@@ -469,6 +511,19 @@ import { firmwareApi } from "$lib/firmwareApi.svelte";
     }
     .icon-action-btn:active {
       opacity: 1;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .tree-label,
+    .file-item {
+      height: 44px;
+    }
+    .icon-action-btn {
+      opacity: 0.8;
+      min-width: 44px;
+      min-height: 44px;
+      justify-content: center;
     }
   }
 </style>

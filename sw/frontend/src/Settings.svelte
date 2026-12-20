@@ -165,13 +165,13 @@
       </section>
     {:else}
     <div class="st-split">
-      <div class="st-rail" role="tablist" aria-orientation="vertical" aria-label="Settings groups">
+      <div class="st-rail" role="group" aria-label="Settings groups">
         {#each RAIL as section (section.label)}
           {@const ids = section.ids.filter((id) => visible.includes(id))}
           {#if ids.length > 0}
             <div class="st-rail-label">{section.label}</div>
             {#each ids as id (id)}
-              <button type="button" class="st-tab" role="tab" aria-selected={id === activeId} onclick={() => (picked = id)}>
+              <button type="button" class="st-tab" aria-current={id === activeId ? "true" : undefined} onclick={() => (picked = id)}>
                 <Icon name={GROUP[id].icon} size={24} />{GROUP[id].title}
               </button>
             {/each}

@@ -47,10 +47,14 @@
   });
   const sectionLabel = $derived(section.title || `Section ${index + 1}`);
   let confirmDelete = $state(false);
+  $effect(() => {
+    if (!editing) confirmDelete = false;
+  });
 
   function rename(title: string) {
     const err = dashboardDocStore.renameSection(section.id, title);
     if (err) onError(err);
+    return err;
   }
   function duplicate() {
     const err = dashboardDocStore.duplicateSection(section.id);
@@ -80,7 +84,9 @@
         placeholder="Section title (optional)"
         aria-label="Title for section {index + 1}"
         value={section.title}
-        onchange={(e) => rename(e.currentTarget.value)}
+        onchange={(e) => {
+          if (rename(e.currentTarget.value)) e.currentTarget.value = section.title;
+        }}
       />
       <button type="button" class="db-icon" aria-label="Duplicate section {index + 1}" onclick={duplicate}>
         <Icon name="copy" size={20} />

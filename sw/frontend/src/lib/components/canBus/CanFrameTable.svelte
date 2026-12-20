@@ -276,7 +276,12 @@
     onclick={() => onselect(key)}
     ondblclick={() => ondetails(key)}
     onkeydown={(e) => {
+      if (e.target !== e.currentTarget) return;
       if (e.key === "Enter") ondetails(key);
+      else if (e.key === " ") {
+        e.preventDefault();
+        onselect(key);
+      }
     }}
   >
     {#if show.t}<td class="mono muted">{relTime(row.t, startUs)}</td>{/if}

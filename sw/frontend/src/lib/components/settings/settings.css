@@ -178,10 +178,10 @@
   height: 24px;
   flex: none;
 }
-.st-tab[aria-selected='true'] {
+.st-tab[aria-current='true'] {
   color: var(--accent-text);
 }
-.st-tab[aria-selected='true']::before {
+.st-tab[aria-current='true']::before {
   content: '';
   position: absolute;
   left: 5px;
