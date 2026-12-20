@@ -308,6 +308,37 @@ static void test_poll_restore_rule(void)
   TEST_ASSERT_FALSE(shouldRestorePoll(false, false));
 }
 
+static void test_poll_share_accel_first_then_trip(void)
+{
+  PollShare p;
+  p.join(true);                // 0-100 armed: it turned polling on
+  p.join(false);               // trip started: polling already on
+  TEST_ASSERT_FALSE(p.leave());  // the run ends: the trip still needs polling
+  TEST_ASSERT_TRUE(p.leave());   // the trip ends: last holder, and polling was ours
+}
+
+static void test_poll_share_trip_first_then_accel(void)
+{
+  PollShare p;
+  p.join(true);                // trip turned polling on
+  p.join(false);               // 0-100 armed on top
+  TEST_ASSERT_FALSE(p.leave());  // trip stopped: the run keeps its speed
+  TEST_ASSERT_TRUE(p.leave());
+}
+
+static void test_poll_share_users_own_polling_stays_on(void)
+{
+  PollShare p;
+  p.join(false);
+  p.join(false);
+  TEST_ASSERT_FALSE(p.leave());
+  TEST_ASSERT_FALSE(p.leave());
+  TEST_ASSERT_FALSE(p.leave());  // unbalanced leave is ignored
+  p.join(true);                  // reusable after reaching zero
+  TEST_ASSERT_TRUE(p.leave());
+  TEST_ASSERT_FALSE(p.leave());
+}
+
 static void test_start_cooldown_window(void)
 {
   TEST_ASSERT_EQUAL_UINT32(10000, kStartCooldownMs);
@@ -467,6 +498,9 @@ extern "C" void run_recorder_core_tests(void)
   RUN_TEST(test_list_details_perf_read_error_keeps_entry_without_result);
   RUN_TEST(test_list_details_zero_budget_returns_empty_partial);
   RUN_TEST(test_poll_restore_rule);
+  RUN_TEST(test_poll_share_accel_first_then_trip);
+  RUN_TEST(test_poll_share_trip_first_then_accel);
+  RUN_TEST(test_poll_share_users_own_polling_stays_on);
   RUN_TEST(test_start_cooldown_window);
   RUN_TEST(test_start_cooldown_survives_tick_wrap);
 }

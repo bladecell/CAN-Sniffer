@@ -36,6 +36,34 @@ enum class State : uint8_t
 // Auto poll is only turned off again by whoever turned it on, and only if it is still on.
 constexpr bool shouldRestorePoll(bool weEnabledIt, bool stillOn) { return weEnabledIt && stillOn; }
 
+// Features that need polling (a trip, a 0-100 run) join while they run. Polling is turned off by the last one to leave, and only
+// if one of them turned it on: whoever finishes first no longer pulls it from under the others.
+class PollShare
+{
+ public:
+  void join(bool weEnabledIt)
+  {
+    uint32_t v = v_.load();
+    while (!v_.compare_exchange_weak(v, (v + 1) | (weEnabledIt ? kEnabled : 0u))) {}
+  }
+  // True: this was the last holder and the recorder turned polling on; the caller turns it off.
+  bool leave()
+  {
+    uint32_t v = v_.load();
+    for (;;)
+    {
+      if ((v & kCount) == 0) { return false; }  // unbalanced leave: ignore
+      const uint32_t n = (v & kCount) == 1 ? 0u : v - 1;
+      if (v_.compare_exchange_weak(v, n)) { return (v & kCount) == 1 && (v & kEnabled) != 0; }
+    }
+  }
+
+ private:
+  static constexpr uint32_t kEnabled = 0x80000000u;
+  static constexpr uint32_t kCount   = 0x7fffffffu;
+  std::atomic<uint32_t>     v_{0};
+};
+
 constexpr const char* stateName(State s)
 {
   return s == State::Idle ? "idle" : s == State::Recording ? "recording" : s == State::Stopping ? "stopping" : "error";

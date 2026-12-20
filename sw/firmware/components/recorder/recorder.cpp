@@ -127,7 +127,6 @@ struct Recorder::Session
   char     jsonName[24] = {};
   char     csvPath[48] = {};
   char     jsonPath[48] = {};
-  bool     enabledAutoPoll = false;
   std::atomic<int> firstOpen{0};  // 0 pending, 1 the first file is open, 2 it could not be opened
   std::atomic<bool> stopReq{false};
   std::atomic<bool> finished{false};
@@ -400,15 +399,17 @@ esp_err_t Recorder::start(const Config& config)
   }
 
   auto& obd = OBD2::getInstance();
+  bool enabledPoll = false;
   if (!obd.isAutoPoll())
   {
-    s->enabledAutoPoll = obd.setAutoPoll(true) == ESP_OK;  // remember: only then do we turn it off again
-    if (!s->enabledAutoPoll) { ESP_LOGW(TAG, "Could not enable auto poll; recording only what is polled"); }
+    enabledPoll = obd.setAutoPoll(true) == ESP_OK;  // remember: only then do we turn it off again
+    if (!enabledPoll) { ESP_LOGW(TAG, "Could not enable auto poll; recording only what is polled"); }
   }
+  pollShare_.join(enabledPoll);  // the trip holds polling until it ends, even when a 0-100 run turned it on
 
   if (!state_.move(State::Idle, State::Recording) && !state_.move(State::Error, State::Recording))
   {
-    if (s->enabledAutoPoll) { obd.setAutoPoll(false); }
+    if (pollShare_.leave() && obd.isAutoPoll()) { obd.setAutoPoll(false); }
     delete s;
     return ESP_ERR_INVALID_STATE;
   }
@@ -421,7 +422,7 @@ esp_err_t Recorder::start(const Config& config)
     session_ = nullptr;
     state_.move(State::Recording, State::Error);
     lastError_.store(ESP_ERR_NO_MEM);
-    if (s->enabledAutoPoll) { obd.setAutoPoll(false); }
+    if (pollShare_.leave() && obd.isAutoPoll()) { obd.setAutoPoll(false); }
     delete s;
     return ESP_ERR_NO_MEM;
   }
@@ -482,7 +483,7 @@ esp_err_t Recorder::stopLocked()
   if (!s->finished.load()) { return ESP_ERR_TIMEOUT; }  // the writer still owns the session: retry later
 
   // Only undo what we did: if someone turned auto poll off meanwhile there is nothing to restore.
-  if (shouldRestorePoll(s->enabledAutoPoll, OBD2::getInstance().isAutoPoll())) { OBD2::getInstance().setAutoPoll(false); }
+  if (pollShare_.leave() && OBD2::getInstance().isAutoPoll()) { OBD2::getInstance().setAutoPoll(false); }
   session_ = nullptr;
   delete s;
   marked_ = true;
@@ -762,9 +763,10 @@ esp_err_t Recorder::armAccel()
     runGated(gate_fn_.load(), [&] { enabledPoll = obd.setAutoPoll(true) == ESP_OK; });
     if (!enabledPoll) { return ESP_ERR_INVALID_RESPONSE; }  // Raw mode or OBD not running: there will be no speed
   }
+  pollShare_.join(enabledPoll);  // held until the run ends, so a trip stopping first does not take the speed away
   auto undoPoll = [&]
   {
-    if (recorder_core::shouldRestorePoll(enabledPoll, obd.isAutoPoll())) { obd.setAutoPoll(false); }
+    if (pollShare_.leave() && obd.isAutoPoll()) { obd.setAutoPoll(false); }
   };
   accel_timer::ArmResult r = accel_timer::ArmResult::Busy;
   for (uint32_t waited = 0;; waited += 100)
@@ -786,7 +788,7 @@ esp_err_t Recorder::armAccel()
     case accel_timer::ArmResult::NoSpeed: undoPoll(); return ESP_ERR_INVALID_RESPONSE;
     case accel_timer::ArmResult::Moving: undoPoll(); return ESP_ERR_NOT_ALLOWED;
   }
-  accelOwnsPoll_.store(enabledPoll);
+  accelHoldsPoll_.store(true);
   accelStop_.store(false);
   accelRun_.store(0);
   accelError_.store(ESP_OK);
@@ -794,7 +796,7 @@ esp_err_t Recorder::armAccel()
   if (xTaskCreate(accelEntry, "accel", kAccelStackBytes, this, tskIDLE_PRIORITY, nullptr) != pdPASS)
   {
     accelTask_.store(false);
-    accelOwnsPoll_.store(false);
+    accelHoldsPoll_.store(false);
     if (xSemaphoreTake(accelLock_, pdMS_TO_TICKS(100)) == pdTRUE)
     {
       accel_->disarm();
@@ -873,7 +875,7 @@ void Recorder::accelLoop()
     if (st != accel_timer::State::Armed && st != accel_timer::State::Running) { break; }  // aborted before the start: nothing to save
   }
   // Run over (saved, aborted or disarmed): give polling back if we were the ones who turned it on.
-  if (accelOwnsPoll_.exchange(false) && recorder_core::shouldRestorePoll(true, OBD2::getInstance().isAutoPoll()))
+  if (accelHoldsPoll_.exchange(false) && pollShare_.leave() && OBD2::getInstance().isAutoPoll())
   {
     OBD2::getInstance().setAutoPoll(false);
   }

@@ -160,7 +160,8 @@ private:
   SemaphoreHandle_t           accelLock_ = nullptr; // serialises AccelTimer calls; never held across SD access
   recorder_core::CallbackGate accelGate_;           // open between init() and deinit()
   std::atomic<bool>           accelTask_{false};    // the accel task exists (armed, running or saving)
-  std::atomic<bool>           accelOwnsPoll_{false};  // armAccel turned auto poll on; the accel task turns it off at its end
+  std::atomic<bool>           accelHoldsPoll_{false};  // armAccel joined pollShare_; the accel task leaves it at its end
+  recorder_core::PollShare    pollShare_;           // trip and 0-100 run: the last to leave turns polling off
   std::atomic<bool>           accelStop_{false};    // deinit asks the task to finish
   std::atomic<uint32_t>       accelRun_{0};
   std::atomic<esp_err_t>      accelError_{ESP_OK};
