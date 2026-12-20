@@ -85,6 +85,22 @@ describe("cards", () => {
     const d = ok(ops.updateCard(base(), "d1", "c1", { type: "value", pids: [9], style: "spark", w: 1, h: 1 }));
     expect(d.dashboards[0].sections[0].cards[0]).toMatchObject({ pids: [9], style: "spark", w: 2, h: 1, id: "c1" });
   });
+  test("resize keeps valueMap, hidden and the other card fields", () => {
+    const valueMap = [{ op: "=", value: 1, text: "Open" }];
+    const doc = base();
+    doc.dashboards[0].sections[0].cards = [
+      { ...mk("c1"), valueMap, thresholds: { warn: 5, critical: 9 } },
+      { id: "st", type: "status", w: 3, h: 2, pids: [], style: "list", hidden: ["sd"] },
+      { id: "ga", type: "gauge", w: 3, h: 3, pids: [1], style: "arc", range: { min: 0, max: 8000 } },
+    ];
+    let d = ok(ops.resizeCard(doc, "d1", "c1", 4, 2));
+    expect(d.dashboards[0].sections[0].cards[0]).toMatchObject({ w: 4, h: 2, valueMap, thresholds: { warn: 5, critical: 9 } });
+    d = ok(ops.resizeCard(d, "d1", "st", 4, 3));
+    expect(d.dashboards[0].sections[0].cards[1]).toMatchObject({ w: 4, h: 3, hidden: ["sd"] });
+    d = ok(ops.resizeCard(d, "d1", "ga", 4, 3));
+    expect(d.dashboards[0].sections[0].cards[2]).toMatchObject({ w: 4, h: 3, range: { min: 0, max: 8000 } });
+    expect(ops.resizeCard(d, "d1", "nope", 2, 2).ok).toBe(false);
+  });
   test("move between sections at an index, and within a section", () => {
     let d = ok(ops.moveCard(base(), "d1", "c1", "s2", 0));
     expect(ids(d, "d1", "s1")).toEqual(["c2"]);

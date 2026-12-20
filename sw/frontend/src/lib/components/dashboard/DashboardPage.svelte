@@ -223,9 +223,6 @@
   const sheetCard = $derived(sheet && (sheet.kind === "card-edit" || sheet.kind === "size") ? findCard(sheet.cardId) : undefined);
   const sheetSections = $derived(refs.map((r) => ({ id: r.id, label: r.label })));
 
-  function resizeCard(card: Card, w: number, h: number) {
-    fail(store.updateCard(card.id, { type: card.type, style: card.style, pids: card.pids, w, h, thresholds: card.thresholds, items: card.items, range: card.range }));
-  }
 </script>
 
 <div class="rv-wrap db-page">
@@ -368,7 +365,7 @@
   {@const target = sheetCard}
   <Sheet open title="Card size" subtitle="Whole columns and rows, inside the card's range." onClose={() => (sheet = null)}>
     <div class="db-form">
-      <SizePicker min={sizeLimits(target).min} max={sizeLimits(target).max} w={target.w} h={target.h} onChange={(w, h) => resizeCard(target, w, h)} />
+      <SizePicker min={sizeLimits(target).min} max={sizeLimits(target).max} w={target.w} h={target.h} onChange={(w, h) => fail(store.resizeCard(target.id, w, h))} />
     </div>
   </Sheet>
 {:else if sheet?.kind === "new-dashboard"}

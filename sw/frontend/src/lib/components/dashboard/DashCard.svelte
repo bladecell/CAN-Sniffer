@@ -8,7 +8,6 @@
   import type { SelectMenuOption } from "$lib/selectMenu";
   import { dashboardDocStore } from "$lib/dashboardDocStore.svelte";
   import { clampSize, type Card } from "$lib/dashboardModel";
-  import type { CardInput } from "$lib/dashboardOps";
   import { columnPitch, keyResize, resizeTo, stepIndex, type SectionRef } from "$lib/dashboardGrid";
   import { editFaceName, STYLE_LABELS, TYPE_LABELS } from "$lib/dashboardCardForm";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
@@ -38,11 +37,6 @@
   let announcement = $state("");
   const clamp = (w: number, h: number) => clampSize(card, w, h);
 
-  // The card's own fields, with a new size. Everything else is kept as it is.
-  function withSize(w: number, h: number): CardInput {
-    return { type: card.type, style: card.style, pids: card.pids, w, h, thresholds: card.thresholds, items: card.items, range: card.range };
-  }
-
   // Edit mode draws a face (name, type and size) instead of the live card, as in the mockup. The names need the PID list.
   $effect(() => {
     if (editing && connectionStore.reachable && vehicleStore.pidDefinitions.length === 0) void vehicleStore.loadDefinitions();
@@ -51,7 +45,7 @@
 
   function resize(w: number, h: number) {
     if (w === card.w && h === card.h) return;
-    const err = dashboardDocStore.updateCard(card.id, withSize(w, h));
+    const err = dashboardDocStore.resizeCard(card.id, w, h);
     if (err) onError(err);
   }
 

@@ -157,6 +157,7 @@ export function createDashboardController(deps: ControllerDeps) {
     moveSection: (sid: string, toIndex: number) => inActive((d, did) => ops.moveSection(d, did, sid, toIndex)),
     addCard: (sid: string, input: CardInput) => inActive((d, did) => ops.addCard(d, did, sid, input)),
     updateCard: (cid: string, input: CardInput) => inActive((d, did) => ops.updateCard(d, did, cid, input)),
+    resizeCard: (cid: string, w: number, h: number) => inActive((d, did) => ops.resizeCard(d, did, cid, w, h)),
     removeCard: (cid: string) => inActive((d, did) => ops.removeCard(d, did, cid)),
     duplicateCard: (cid: string) => inActive((d, did) => ops.duplicateCard(d, did, cid)),
     moveCard: (cid: string, toSid: string, toIndex: number) => inActive((d, did) => ops.moveCard(d, did, cid, toSid, toIndex)),

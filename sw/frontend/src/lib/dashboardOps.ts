@@ -132,6 +132,14 @@ export function updateCard(doc: DashboardsDoc, did: string, cid: string, input: 
   });
 }
 
+/** Changes only the size (clamped). Every other field, including valueMap and hidden, stays. */
+export function resizeCard(doc: DashboardsDoc, did: string, cid: string, w: number, h: number): OpResult {
+  const at = locate(doc, did, cid);
+  if (!at) return fail("Card not found.");
+  const card = doc.dashboards.find((x) => x.id === did)!.sections.find((s) => s.id === at.sid)!.cards[at.index];
+  return updateCard(doc, did, cid, { ...card, w, h });
+}
+
 export const removeCard = (doc: DashboardsDoc, did: string, cid: string): OpResult => {
   const at = locate(doc, did, cid);
   if (!at) return fail("Card not found.");
