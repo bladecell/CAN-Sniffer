@@ -3,7 +3,7 @@
   import { connectionStore } from "$lib/connectionStore.svelte";
   import { telemetryStore, createRowObject, type PidRow } from "$lib/telemetryStore.svelte";
   import { untrack, setContext } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
+  import { isPhone } from "$lib/viewport.svelte";
   import { safeHexColor } from "$lib/color";
     import Sheet from "$lib/components/Sheet.svelte";
   import PidSidebar from "$lib/components/telemetry/PidSidebar.svelte";
@@ -37,7 +37,6 @@
   const view = new TelemetryView();
   setContext(TELEMETRY_VIEW, view);
 
-  const phone = new MediaQuery("max-width: 859px");
 
   // The Replays tab plots a trip from the SD card in the same plots, with its own window and clock (TripPlayer).
   const tripView = new TelemetryView(true);
@@ -54,7 +53,7 @@
 
   let sideCollapsed = $state(true);
   let phoneTab = $state<PhoneTab>("chart");
-  const showChart = $derived(!phone.current || phoneTab === "chart");
+  const showChart = $derived(!isPhone.current || phoneTab === "chart");
   let editorOpen = $state(false);
 
   let innerH = $state(800);
@@ -251,7 +250,7 @@
   /** A replay was picked in the Replays tab: the page switches to replay mode, on the PIDs tab (desktop) or the chart (phone). */
   function openReplay(name: string) {
     rec = true;
-    if (phone.current) phoneTab = "chart";
+    if (isPhone.current) phoneTab = "chart";
     else {
       railPanel = "pids";
       sideCollapsed = false;
@@ -308,8 +307,8 @@
 <svelte:window bind:innerHeight={innerH} onkeydown={onWindowKey} onpointerdown={onWindowPointer} />
 
 <section class="tel">
-  <div class="wb" class:collapsed={sideCollapsed && !phone.current}>
-    {#if !phone.current}
+  <div class="wb" class:collapsed={sideCollapsed && !isPhone.current}>
+    {#if !isPhone.current}
       <aside class="side" aria-label="PID list">
         <PidSidebar variant="rail" bind:panel={railPanel} bind:collapsed={sideCollapsed} onReplay={openReplay} replay={replayList} onNew={newPid} onEdit={editPid} />
       </aside>
@@ -321,7 +320,7 @@
         {#if rec}<button type="button" class="btn" onclick={backToLive}>Back to live</button>{/if}
       </div>
 
-      {#if phone.current}
+      {#if isPhone.current}
         <PidTabs variant="strip" chart replay={rec} bind:panel={phoneTab} />
       {/if}
 

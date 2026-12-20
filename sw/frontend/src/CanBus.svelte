@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
+  import { isPhone } from "$lib/viewport.svelte";
   import Icon from "$lib/Icon.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
   import { connectionStore } from "$lib/connectionStore.svelte";
@@ -17,15 +17,14 @@
   import { captures } from "$lib/canBus/captureStore.svelte";
 
   type Tab = "ov" | "ids" | "cap" | "info" | "send" | "rules";
-  const phone = new MediaQuery("max-width: 859px");
   // Phone only: "ov" is the Overview tab (header + status tiles). Desktop always shows those beside the panel.
-  let tab = $state<Tab>(phone.current ? "ov" : "ids");
+  let tab = $state<Tab>(isPhone.current ? "ov" : "ids");
   let sideOpen = $state(false);
-  const sideShown = $derived(phone.current || sideOpen);
-  const showOverview = $derived(!phone.current || tab === "ov");
+  const sideShown = $derived(isPhone.current || sideOpen);
+  const showOverview = $derived(!isPhone.current || tab === "ov");
 
   const RAIL: { id: Tab; label: string; icon: string }[] = $derived([
-    ...(phone.current ? [{ id: "ov" as const, label: "Overview", icon: "grid" }] : []),
+    ...(isPhone.current ? [{ id: "ov" as const, label: "Overview", icon: "grid" }] : []),
     { id: "ids", label: "IDs", icon: "microchip" },
     { id: "rules", label: "Rules", icon: "filter" },
     { id: "info", label: "ID details", icon: "circle-info" },
@@ -35,7 +34,7 @@
 
   // Desktop: a second click on the selected tab hides the panel; the rail stays.
   function pick(id: Tab) {
-    if (!phone.current && tab === id) sideOpen = !sideOpen;
+    if (!isPhone.current && tab === id) sideOpen = !sideOpen;
     else {
       tab = id;
       sideOpen = true;
@@ -116,7 +115,7 @@
       {/each}
     </nav>
 
-    {#if tab !== "ov" || !phone.current}
+    {#if tab !== "ov" || !isPhone.current}
     <aside class="card cb-side" class:closed={!sideShown} inert={!sideShown} aria-label="CAN panel">
       {#if tab === "ids" || tab === "ov"}
         <CanIdList

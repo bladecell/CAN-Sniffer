@@ -4,6 +4,8 @@ import {
   ROW,
   GROUP_IDS,
   settingsLoadDue,
+  groupSummary,
+  settingsReading,
   buildCanPatch,
   buildHwFilterPatch,
   buildSleepPatch,
@@ -323,4 +325,38 @@ describe("hotspot password on an open hotspot", () => {
   test("keeps the saved security otherwise", () => {
     expect(buildWifiPatch({ ...saved, auth_mode: 4 }, { ...wifiDraft(saved), password: "longenough" }).patch).toEqual({ password: "longenough" });
   });
+});
+
+describe("groupSummary", () => {
+  const doc = {
+    wifi: { ssid: "Car", channel: 1, mode: 0, sta_ssid: "" },
+    can: { bitrate: 500000, rx_queue_size: 1, tx_queue_depth: 1, hwFilter: null, debug: null },
+    system: { pid_def_path: "", dtc_desc_path: null, dashboards_path: null, power: null, auto_poll: null },
+  };
+  const base = { theme: "dark" as const, accentLabel: "Orange", doc: null, reading: "Reading settings", autoPoll: undefined, loggedIn: false, appVersion: undefined };
+  test("device groups fall back to the reading text without a doc", () => {
+    expect(groupSummary("wifi", base)).toBe("Reading settings");
+    expect(groupSummary("can", base)).toBe("Reading settings");
+    expect(groupSummary("sleep", base)).toBe("Reading settings");
+  });
+  test("with a doc", () => {
+    expect(groupSummary("wifi", { ...base, doc })).toBe("Hotspot Car");
+    expect(groupSummary("can", { ...base, doc })).toBe("500 kbps bus");
+    const power = { ...doc.system, power: { sleep_enabled: true } as never };
+    expect(groupSummary("sleep", { ...base, doc: { ...doc, system: power } })).toBe("Sleeps when idle");
+  });
+  test("static and store-backed groups", () => {
+    expect(groupSummary("look", base)).toBe("Dark, Orange");
+    expect(groupSummary("recorder", { ...base, autoPoll: true })).toBe("Auto poll on");
+    expect(groupSummary("recorder", base)).toBe("Auto poll off");
+    expect(groupSummary("access", { ...base, loggedIn: true })).toBe("Logged in");
+    expect(groupSummary("device", { ...base, appVersion: "1.2.3" })).toBe("Firmware 1.2.3");
+    expect(groupSummary("device", base)).toBe("Firmware");
+  });
+});
+
+test("settingsReading", () => {
+  expect(settingsReading(false, true)).toBe("Log in to change");
+  expect(settingsReading(true, false)).toBe("Not connected");
+  expect(settingsReading(true, true)).toBe("Reading settings");
 });

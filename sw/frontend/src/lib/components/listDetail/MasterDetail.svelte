@@ -7,6 +7,7 @@
   import { slide } from "svelte/transition";
   import { rowAttrs, type RowCtl } from "./masterDetail";
   import { accordion } from "../accordion";
+  import { isPhone } from "$lib/viewport.svelte";
   import "./listDetail.css";
 
   interface Props {
@@ -38,14 +39,7 @@
   }: Props = $props();
 
   // Phone (single column): each row expands in place and the detail pane is hidden.
-  let phone = $state(false);
-  $effect(() => {
-    const query = matchMedia("(max-width: 859px)");
-    const update = () => (phone = query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  });
+  const phone = $derived(isPhone.current);
 
   let openKey = $state<string | null>(null);
   const uid = `md${++seq}`;

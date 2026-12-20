@@ -553,3 +553,47 @@ export function scanAge(scannedAt: number, now: number): { seconds: number; stal
   const ms = Math.max(0, now - scannedAt);
   return { seconds: Math.floor(ms / 1000), stale: ms > SCAN_STALE_MS };
 }
+
+const THEME_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
+
+/** Why the settings document is not shown yet. */
+export function settingsReading(canUse: boolean, reachable: boolean): string {
+  if (!canUse) return "Log in to change";
+  return reachable ? "Reading settings" : "Not connected";
+}
+
+export interface SummaryInput {
+  theme: keyof typeof THEME_LABEL;
+  accentLabel: string;
+  doc: SettingsDoc | null;
+  /** Shown when `doc` is missing: the `settingsReading` text. */
+  reading: string;
+  autoPoll: boolean | null | undefined;
+  loggedIn: boolean;
+  appVersion: string | null | undefined;
+}
+
+/** One-line state of a settings group, for the phone list and the wide header. */
+export function groupSummary(id: GroupId, s: SummaryInput): string {
+  const { doc, reading } = s;
+  switch (id) {
+    case "look":
+      return `${THEME_LABEL[s.theme]}, ${s.accentLabel}`;
+    case "wifi":
+      return doc ? `Hotspot ${doc.wifi.ssid}` : reading;
+    case "modem":
+      return "Needs the HW v2 board";
+    case "can":
+      return doc ? `${bitrateLabel(doc.can.bitrate)} bus` : reading;
+    case "sleep":
+      return doc?.system.power ? (doc.system.power.sleep_enabled ? "Sleeps when idle" : "Stays awake") : reading;
+    case "recorder":
+      return s.autoPoll ? "Auto poll on" : "Auto poll off";
+    case "storage":
+      return "Card and DTC file";
+    case "access":
+      return s.loggedIn ? "Logged in" : "Log in to change";
+    case "device":
+      return s.appVersion ? `Firmware ${s.appVersion}` : "Firmware";
+  }
+}

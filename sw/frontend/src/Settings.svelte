@@ -7,8 +7,9 @@
   import { appearance } from "$lib/appearance.svelte";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { trackStuck } from "$lib/layers";
+  import { isPhone } from "$lib/viewport.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
-  import { GROUP, GROUP_IDS, RAIL, bitrateLabel, groupShown, settingsLoadDue, type GroupId } from "$lib/settingsModel";
+  import { GROUP, GROUP_IDS, RAIL, groupShown, groupSummary, settingsReading, settingsLoadDue, type GroupId } from "$lib/settingsModel";
   import AppearanceGroup from "$lib/components/settings/AppearanceGroup.svelte";
   import WifiGroup from "$lib/components/settings/WifiGroup.svelte";
   import ModemGroup from "$lib/components/settings/ModemGroup.svelte";
@@ -21,12 +22,10 @@
   import { settingsNav } from "$lib/settingsNav.svelte";
   import "$lib/components/settings/settings.css";
 
-  const THEME_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
   const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   let query = $state("");
   const q = $derived(query.trim());
-  let wide = $state(true);
   let picked = $state<GroupId>("look");
   /** Phone only: the group page that is open, or null for the grouped list. */
   let openId = $state<GroupId | null>(null);
@@ -37,14 +36,6 @@
   /** Wide: the picked group, or the first match when the picked one is filtered out. */
   const activeId = $derived<GroupId | undefined>(visible.includes(picked) ? picked : visible[0]);
 
-
-  $effect(() => {
-    const mq = matchMedia("(min-width: 860px)");
-    const update = () => (wide = mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  });
 
   // A link from elsewhere (the crash alert): open the group, then scroll to its row.
   $effect(() => {
@@ -73,33 +64,17 @@
 
   const accentLabel = $derived(ACCENTS.find((a) => a.id === appearance.accent)?.label ?? "Orange");
 
-  function reading(): string {
-    if (!canUse) return "Log in to change";
-    return connectionStore.reachable ? "Reading settings" : "Not connected";
-  }
-
-  function summary(id: GroupId): string {
-    switch (id) {
-      case "look":
-        return `${THEME_LABEL[appearance.theme]}, ${accentLabel}`;
-      case "wifi":
-        return doc ? `Hotspot ${doc.wifi.ssid}` : reading();
-      case "modem":
-        return "Needs the HW v2 board";
-      case "can":
-        return doc ? `${bitrateLabel(doc.can.bitrate)} bus` : reading();
-      case "sleep":
-        return doc?.system.power ? (doc.system.power.sleep_enabled ? "Sleeps when idle" : "Stays awake") : reading();
-      case "recorder":
-        return vehicleStore.obd2Status?.auto_poll ? "Auto poll on" : "Auto poll off";
-      case "storage":
-        return "Card and DTC file";
-      case "access":
-        return auth.view.loggedIn ? "Logged in" : "Log in to change";
-      case "device":
-        return vehicleStore.system.app_version ? `Firmware ${vehicleStore.system.app_version}` : "Firmware";
-    }
-  }
+  const readingText = $derived(settingsReading(canUse, connectionStore.reachable));
+  const summary = (id: GroupId) =>
+    groupSummary(id, {
+      theme: appearance.theme,
+      accentLabel,
+      doc,
+      reading: readingText,
+      autoPoll: vehicleStore.obd2Status?.auto_poll,
+      loggedIn: auth.view.loggedIn,
+      appVersion: vehicleStore.system.app_version,
+    });
 
   /** Phone: the Cellular & GNSS row is disabled (no modem API yet), so it does not open. */
   function openOnPhone(id: GroupId) {
@@ -163,7 +138,7 @@
         <button type="button" class="btn" onclick={() => settingsStore.load()}>Try again</button>
       </div>
     {:else}
-      <p class="st-none">{reading()}</p>
+      <p class="st-none">{readingText}</p>
     {/if}
   {:else if id === "wifi"}
     <WifiGroup q={q} doc={doc} />
@@ -175,7 +150,7 @@
 {/snippet}
 
 <div class="st-root">
-  {#if wide}
+  {#if !isPhone.current}
     <section class="st-card st-head">
       <div>
         <h1>Settings{@render link()}</h1>

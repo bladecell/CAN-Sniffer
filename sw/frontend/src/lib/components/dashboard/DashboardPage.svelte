@@ -7,6 +7,7 @@
   import SidebarHint from "$lib/components/telemetry/SidebarHint.svelte";
   import ViewHeader from "$lib/components/listDetail/ViewHeader.svelte";
   import { auth } from "$lib/auth.svelte";
+  import { isPhone } from "$lib/viewport.svelte";
   import { dashboardDocStore as store } from "$lib/dashboardDocStore.svelte";
   import { type Card, sizeLimits } from "$lib/dashboardModel";
   import { TEMPLATES, templateById, templateForName, type TemplateId } from "$lib/dashboardTemplates";
@@ -47,7 +48,8 @@
   let confirmReset = $state(false);
   let editName = $state("");
   let editError = $state("");
-  let phone = $state(false);
+  // Phones show one section per row and use the size picker instead of the corner handle.
+  const phone = $derived(isPhone.current);
   // The layout picked on the first-run page or in the template sheet.
   let pickId = $state<TemplateId>(TEMPLATES[0].id);
   const picked = $derived(templateById(pickId));
@@ -57,18 +59,8 @@
     if (connectionStore.reachable) untrack(() => void store.syncIfStale());
   });
 
-  // Phones show one section per row and use the size picker instead of the corner handle.
-  onMount(() => {
-    const mq = window.matchMedia("(max-width: 859px)");
-    const sync = () => (phone = mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => {
-      mq.removeEventListener("change", sync);
-      // Leaving the dashboard view ends edit mode; the unsaved draft is discarded, as with Cancel.
-      store.cancel();
-    };
-  });
+  // Leaving the dashboard view ends edit mode; the unsaved draft is discarded, as with Cancel.
+  onMount(() => () => store.cancel());
 
   // The layout is read from the device (open GET); the local copy shows until it answers.
   $effect(() => {
