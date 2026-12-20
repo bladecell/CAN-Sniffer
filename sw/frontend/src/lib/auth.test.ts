@@ -651,6 +651,85 @@ describe("remembered PIN (opt-in, localStorage)", () => {
     h.auth.closeDialog();
   });
 
+  test("resume failing with NETWORK settles a queued gated call without a dialog", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const down = harness(async (url) => {
+      if (url === "/api/v1/auth/login") {
+        await gate;
+        throw new Error("offline");
+      }
+      return json(200, { state: "claimed", authenticated: false });
+    }, PIN);
+    const resuming = down.auth.resume();
+    await until(() => down.calls.some((c) => c.url === "/api/v1/auth/login"));
+    const queued = down.auth.ensureLogin();
+    release();
+    await resuming;
+    expect(await queued).toBe(false);
+    expect(down.auth.view.dialog).toBe("none");
+  });
+
+  test("resume failing with LOGIN_BACKOFF or BAD_PIN while a gated call waits opens the dialog", async () => {
+    for (const [status, code, extra] of [[429, "LOGIN_BACKOFF", { "Retry-After": "5" }], [401, "BAD_PIN", {}]] as const) {
+      let release = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      const h = harness(async (url) => {
+        if (url !== "/api/v1/auth/login") return json(200, { state: "claimed", authenticated: false });
+        await gate;
+        return json(status, { code }, extra);
+      }, PIN);
+      const resuming = h.auth.resume();
+      await until(() => h.calls.some((c) => c.url === "/api/v1/auth/login"));
+      const queued = h.auth.ensureLogin();
+      release();
+      await resuming;
+      expect(h.auth.view.dialog).toBe("login");
+      expect(h.auth.view.error).toBe(code);
+      h.auth.closeDialog();
+      expect(await queued).toBe(false);
+    }
+  });
+
+  test("a gated call whose silent login hits a network error is refused without a dialog", async () => {
+    const h = harness((url) => {
+      if (url === "/api/v1/auth/login") throw new Error("offline");
+      return empty(204);
+    }, PIN);
+    const res = await h.auth.gatedFetch("/api/v1/settings");
+    expect(res.status).toBe(401);
+    expect(h.auth.view.dialog).toBe("none");
+    expect(h.stored.pin).toBe(PIN);
+  });
+
+  test("NOT_CLAIMED from the silent login opens the claim dialog for the waiting call", async () => {
+    const h = harness(loginRoute(403, { code: "NOT_CLAIMED" }), PIN);
+    const pending = h.auth.gatedFetch("/api/v1/settings");
+    await until(() => h.auth.view.dialog === "claim");
+    h.auth.closeDialog();
+    expect((await pending).status).toBe(401);
+  });
+
+  test("after a network failure the next gated call and the next resume try the saved PIN again", async () => {
+    let up = false;
+    const h = harness((url) => {
+      if (url === "/api/v1/auth/login") {
+        if (!up) throw new Error("offline");
+        return json(200, session(TOKEN));
+      }
+      return url === "/api/v1/auth" ? json(200, { state: "claimed", authenticated: false }) : empty(204);
+    }, PIN);
+    expect((await h.auth.gatedFetch("/api/v1/settings")).status).toBe(401);
+    expect(loginCalls(h)).toBe(1);
+    await h.auth.resume();
+    expect(loginCalls(h)).toBe(2);
+    up = true;
+    const res = await h.auth.gatedFetch("/api/v1/settings");
+    expect(res.status).toBe(204);
+    expect(loginCalls(h)).toBe(3);
+    expect(h.auth.view.dialog).toBe("none");
+  });
+
   test("429 keeps the stored PIN, shows the wait, and is not retried in a loop", async () => {
     const h = harness(loginRoute(429, { code: "LOGIN_BACKOFF" }, { "Retry-After": "5" }), PIN);
     const pending = h.auth.gatedFetch("/api/v1/settings");

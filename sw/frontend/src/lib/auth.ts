@@ -246,7 +246,7 @@ export function createAuth(deps: AuthDeps) {
       if (view.dialog !== "none" || silentBusy) return;
       const saved = silentPin();
       if (saved !== null) {
-        void silentLogin(saved);
+        void trySavedPin(saved);
         return;
       }
       // Show a prompt from cached state; a slow status request must not hide the gated route's next step.
@@ -462,32 +462,34 @@ export function createAuth(deps: AuthDeps) {
     if (error) set({ error });
   }
 
-  /** One automatic login with the saved PIN. On failure the dialog opens and the user decides; nothing retries. */
-  async function silentLogin(pin: string): Promise<void> {
+  /**
+   * One automatic login with the saved PIN per gated call or resume. Every failure settles the queued gated calls.
+   * An unreachable device or an unknown error refuses them and keeps the PIN eligible for the next attempt;
+   * any other failure (rejected PIN, rate limit, not claimed) opens the dialog that explains it.
+   */
+  async function trySavedPin(pin: string): Promise<void> {
     silentTried = true;
     silentBusy = true;
     const error = await postLogin(pin, true);
     silentBusy = false;
     if (error === null) return;
     if (error === "BAD_PIN") set({ notice: "saved_pin_removed" });
-    set({ error, dialog: dialogFor(view.state) });
+    const transient = error === "NETWORK" || error === "UNKNOWN";
+    if (transient) silentTried = false;
+    if (waiters.length === 0) return;
+    if (transient) settleWaiters(false);
+    else set({ error, dialog: dialogFor(view.state) });
   }
 
   /**
    * After a reconnect: re-read the status, and if the session is gone (device reboot, idle limit passed
-   * during the outage) log in again with the saved PIN. Never opens the dialog: a failure leaves the
-   * next gated call to prompt.
+   * during the outage) log in again with the saved PIN. Opens the dialog only for a gated call already waiting.
    */
   async function resume(): Promise<void> {
     await refresh();
     if (silentBusy || liveToken()) return;
     const saved = silentPin();
-    if (saved === null) return;
-    silentTried = true;
-    silentBusy = true;
-    const error = await postLogin(saved, true);
-    silentBusy = false;
-    if (error === "BAD_PIN") set({ notice: "saved_pin_removed" });
+    if (saved !== null) await trySavedPin(saved);
   }
 
   /** Stops remembering the PIN. The current session, if any, is kept. */
