@@ -2764,6 +2764,13 @@ static MiddlewareJsonResult can_sender_start(const cJSON* payload)
 {
     // 32 frames of 540 bytes would be too big for the stack of a worker: it is a static inside the sender, copied here once.
     static raw_tx::Plan plan;
+    // The static is shared: one start at a time, or a second request overwrites the plan before startSender copies it.
+    static SingleFlight startFlight;
+    SingleFlight::Guard slot(startFlight);
+    if (!slot.held())
+    {
+        return json_result(json_error_body("Another sender start is in progress", "BUSY"), 503);
+    }
     const raw_tx::Error parsed = raw_tx::parsePlan(payload, plan);
     if (parsed != raw_tx::Error::none)
     {
