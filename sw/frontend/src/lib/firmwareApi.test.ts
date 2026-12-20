@@ -20,12 +20,12 @@ describe("firmware API client", () => {
     await api.sdInfo(); await api.sdTree(); await api.sdTree("logs", { depth: 2, limit: 20, offset: 4 });
     await api.downloadSdFile("logs/trip.csv"); await api.uploadSdFile("logs/trip.csv", new Blob());
     await api.createSdDirectory("logs/new"); await api.deleteSdFile("logs/trip.csv");
-    await api.deleteSdFile("logs/old", true); await api.copySdFile("a", "b"); await api.formatSdCard();
+    await api.deleteSdFile("logs/old", true); await api.copySdFile("a", "b"); await api.moveSdFile("a", "b"); await api.formatSdCard();
     await api.getSettings(); await api.patchSettings({ can: {} }); await api.startWifiScan(); await api.wifiScan();
     await api.recorder(); await api.startRecorder(); await api.stopRecorder(); await api.recorderTrips(); await api.patchRecorder({ trigger: "auto" });
     await api.armAccel(); await api.disarmAccel();
     await api.coredump(); await api.coredumpRaw(); await api.eraseCoredump();
-    expect(calls).toHaveLength(56);
+    expect(calls).toHaveLength(57);
     expect(calls).toContain("GET /api/v1/system/coredump");
     expect(calls).toContain("GET /api/v1/system/coredump/raw");
     expect(calls).toContain("DELETE /api/v1/system/coredump");
@@ -93,6 +93,7 @@ describe("firmware API client", () => {
     await api.loadPidDefinitions();
     await api.reboot();
     await api.copySdFile("a", "b");
+    await api.moveSdFile("a", "b");
     await api.formatSdCard();
     await api.wifiScan();
     await api.getSettings();
@@ -114,6 +115,7 @@ describe("firmware API client", () => {
       ["POST", "/api/v1/pid_def/load", true],
       ["POST", "/api/v1/system/reboot", true],
       ["POST", "/api/v1/sd_card/copy", true],
+      ["POST", "/api/v1/sd_card/move", true],
       ["POST", "/api/v1/sd_card/format", true],
       ["GET", "/api/v1/wifi/scan", true],
       ["GET", "/api/v1/settings", true],
@@ -128,12 +130,13 @@ describe("firmware API client", () => {
       ["GET", "/api/v1/recorder/trips", true],
       ["PATCH", "/api/v1/recorder", true],
     ]);
-    expect(calls[18].init?.body).toBe('{"trigger":"auto","continuous_polling":true}');
-    expect(calls[14].init?.body).toBeUndefined();
-    expect(calls[15].init?.body).toBe('{"pids":[{"pid":12},{"pid":13,"min_interval_ms":500}]}');
-    expect(calls[11].init?.method).toBeUndefined();
-    expect(calls[12].init?.body).toBeInstanceOf(Blob);
-    expect(new Headers(calls[12].init?.headers).get("Content-Type")).toBe("application/octet-stream");
+    expect(calls[19].init?.body).toBe('{"trigger":"auto","continuous_polling":true}');
+    expect(calls[15].init?.body).toBeUndefined();
+    expect(calls[16].init?.body).toBe('{"pids":[{"pid":12},{"pid":13,"min_interval_ms":500}]}');
+    expect(calls[6].init?.body).toBe('{"source":"a","destination":"b"}');
+    expect(calls[12].init?.method).toBeUndefined();
+    expect(calls[13].init?.body).toBeInstanceOf(Blob);
+    expect(new Headers(calls[13].init?.headers).get("Content-Type")).toBe("application/octet-stream");
   });
 
   test("OTA: status is open; uploads go to the target route with progress and no retry", async () => {

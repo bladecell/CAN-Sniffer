@@ -899,6 +899,19 @@ esp_err_t p_sd_card_copy_handler(httpd_req_t* req, void* arg)
     return send_json_response(req, resp);
 }
 
+esp_err_t p_sd_card_move_handler(httpd_req_t* req, void* arg)
+{
+    cJSON* root = get_validated_json_payload(req, 2048);
+    if (root == nullptr)
+    {
+        return ESP_OK;
+    }
+
+    MiddlewareJsonResult resp = m_sd_card_move(root);
+    cJSON_Delete(root);
+    return send_json_response(req, resp);
+}
+
 esp_err_t g_can_bus_index_handler(httpd_req_t* req, void* arg)
 {
     return send_json_response(req, m_can_bus_get());

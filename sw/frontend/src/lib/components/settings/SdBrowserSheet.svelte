@@ -4,7 +4,7 @@
   import Sheet from "$lib/components/Sheet.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import { alertStore } from "$lib/alertStore.svelte";
-  import { parseJsonResponseAllowEmpty } from "$lib/api";
+  import { ApiError, parseJsonResponseAllowEmpty } from "$lib/api";
   import { firmwareApi } from "$lib/firmwareApi.svelte";
   import { sdCardStore } from "$lib/sdCardStore.svelte";
   import { entryPath, parseListing, uploadPlan, type SdEntry } from "$lib/sdBrowser";
@@ -143,11 +143,11 @@
     nameDlg = null;
     busy = true;
     try {
-      await parseJsonResponseAllowEmpty(await firmwareApi.copySdFile(from, to));
-      if (kind === "rename") await parseJsonResponseAllowEmpty(await firmwareApi.deleteSdFile(from));
+      await parseJsonResponseAllowEmpty(await (kind === "copy" ? firmwareApi.copySdFile : firmwareApi.moveSdFile)(from, to));
       active = value.trim();
     } catch (err) {
-      alertStore.add(`${kind === "copy" ? "Copy" : "Rename"} failed: ${sdCardStore.explain(err)}`, "error");
+      const text = err instanceof ApiError && err.code === "EXISTS" ? "A file with this name exists." : sdCardStore.explain(err);
+      alertStore.add(`${kind === "copy" ? "Copy" : "Rename"} failed: ${text}`, "error");
     }
     busy = false;
     await load();

@@ -60,6 +60,7 @@ MiddlewareJsonResult m_keep_awake_set(const cJSON* payload);
 uint32_t m_system_sleep_reserve();
 void m_system_sleep_finish(uint32_t token, bool responseSent);
 MiddlewareJsonResult m_sd_card_copy(cJSON* payload);
+MiddlewareJsonResult m_sd_card_move(cJSON* payload);
 MiddlewareJsonResult m_sdcard_info_get();
 MiddlewareJsonResult m_sdcard_format_post();
 // Directory tree below `path`, bounded by `limits` (depth, entry count, top-level offset). The body has "truncated".

@@ -40,6 +40,7 @@
 #include "http_error.hpp"
 #include "can_capture.hpp"
 #include "in_use_guard.hpp"
+#include "sd_move.hpp"
 #include "can_capture_core.hpp"
 #include "can_mode_http.hpp"
 #include "can_mode_service.hpp"
@@ -2049,30 +2050,89 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
     return json_result(root, status);
 }
 
-MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
+// Body {"source","destination"} of /sd_card/copy and /sd_card/move to two absolute paths (272 bytes each: "/sdcard/" plus a
+// path of at most 255 characters, the settings path limit). Paths are relative to the SD mount point, like the <path> of
+// /sd_card/file. Hostile or directory paths are refused before any file is touched. Returns false with the 400 in `bad`.
+static bool sd_two_paths(cJSON* payload, char (&src_path)[272], char (&dest_path)[272], MiddlewareJsonResult& bad)
 {
     if (payload == nullptr || !cJSON_IsObject(payload))
     {
-        return json_result(json_error_body("Payload must be a JSON object"), 400);
+        bad = json_result(json_error_body("Payload must be a JSON object"), 400);
+        return false;
     }
-
     cJSON* src_node  = cJSON_GetObjectItem(payload, "source");
     cJSON* dest_node = cJSON_GetObjectItem(payload, "destination");
-
     if (!cJSON_IsString(src_node) || !cJSON_IsString(dest_node))
     {
-        return json_result(json_error_body("Missing or invalid 'source' or 'destination'"), 400);
+        bad = json_result(json_error_body("Missing or invalid 'source' or 'destination'"), 400);
+        return false;
     }
-
-    // Paths in the body are relative to the SD mount point, like the <path> of /sd_card/file. Hostile or directory paths
-    // are refused before any file is touched.
-    // 272 bytes each: "/sdcard/" plus a path of at most 255 characters (the settings path limit). Longer paths are refused.
-    char src_path[272];
-    char dest_path[272];
     if (!sd_path::absoluteFile("/sdcard", src_node->valuestring, src_path, sizeof(src_path)) ||
         !sd_path::absoluteFile("/sdcard", dest_node->valuestring, dest_path, sizeof(dest_path)))
     {
-        return json_result(json_error_body("source and destination must be valid relative file paths"), 400);
+        bad = json_result(json_error_body("source and destination must be valid relative file paths"), 400);
+        return false;
+    }
+    return true;
+}
+
+// POST /sd_card/move: one rename() on the card (files only), refused when the destination exists (409 EXISTS) or either
+// path is in use (409 IN_USE). A destination in a missing directory is 400.
+MiddlewareJsonResult m_sd_card_move(cJSON* payload)
+{
+    char                 src_path[272];
+    char                 dest_path[272];
+    MiddlewareJsonResult bad;
+    if (!sd_two_paths(payload, src_path, dest_path, bad))
+    {
+        return bad;
+    }
+
+    sd_move::Status st;
+    {
+        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true);
+        if (!operation)
+        {
+            return sd_operation_error(operation.status());
+        }
+        st = sd_move::run(src_path, dest_path, sd_path_in_use);
+        if (st == sd_move::Status::Ok || st == sd_move::Status::Failed)
+        {
+            SDCard::getInstance().report_io(st == sd_move::Status::Ok ? ESP_OK : ESP_FAIL);
+        }
+    }
+    using S = sd_move::Status;
+    switch (st)
+    {
+        case S::Ok:
+        {
+            cJSON* root = cJSON_CreateObject();
+            if (root == nullptr)
+            {
+                return json_result(nullptr, 500);
+            }
+            cJSON_AddStringToObject(root, "status", "success");
+            return json_result(root, 200);
+        }
+        case S::InUse:    return m_sd_file_in_use();
+        case S::Exists:   return json_result(json_error_body("A file with that name exists", "EXISTS"), 409);
+        case S::NotFound: return json_result(json_error_body("Source file not found"), 404);
+        case S::NotAFile: return json_result(json_error_body("Only files can be moved"), 400);
+        case S::SameFile: return json_result(json_error_body("source and destination are the same file"), 400);
+        case S::NoParent: return json_result(json_error_body("Destination folder not found"), 400);
+        case S::Failed:   break;
+    }
+    return json_result(json_error_body("Move failed"), 500);
+}
+
+MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
+{
+    char                 src_path[272];
+    char                 dest_path[272];
+    MiddlewareJsonResult bad;
+    if (!sd_two_paths(payload, src_path, dest_path, bad))
+    {
+        return bad;
     }
     if (sd_path_in_use(dest_path))
     {

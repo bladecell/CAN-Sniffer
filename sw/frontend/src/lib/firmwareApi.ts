@@ -96,6 +96,8 @@ export function createFirmwareApi(deps: FirmwareApiDeps) {
     createSdDirectory: (path: string) => gated(sdCardFileEndpoint(path, true), { method: "PUT", body: "" }),
     deleteSdFile: (path: string, directory = false) => gated(sdCardFileEndpoint(path, directory), body("DELETE")),
     copySdFile: (source: string, destination: string) => gated<Json>("/api/v1/sd_card/copy", body("POST", { source, destination })),
+    /** One rename on the card, files only. 409 EXISTS (destination exists), 409 IN_USE, 404 source missing, 400 bad path, directory source or missing destination folder. */
+    moveSdFile: (source: string, destination: string) => gated<Json>("/api/v1/sd_card/move", body("POST", { source, destination })),
     formatSdCard: () => gated<Json>("/api/v1/sd_card/format", body("POST")),
     getSettings: () => gated<Json>("/api/v1/settings"),
     patchSettings: (settings: Json) => gated<Json>("/api/v1/settings", body("PATCH", settings)),

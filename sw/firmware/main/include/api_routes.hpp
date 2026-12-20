@@ -16,7 +16,7 @@
 // slot, and so does the WebSocket route /ws. When the table is full httpd_register_uri_handler fails and routes are lost
 // (2026-10-30: the 49th handler disabled the whole web server). test_api_routes.cpp keeps the routes plus kExtraUriHandlers
 // under this limit with kUriHandlerHeadroom to spare; raise the limit here when it fails. Cost: one httpd_uri_t (about 32 B) per slot.
-constexpr unsigned kMaxUriHandlers   = 84;  // 72 routes + /ws at most (was 80 up to 69 routes, 74 up to 67 routes, 74 up to 64 routes, 64 up to 48 routes; 48 before that: full at 47 + /ws)
+constexpr unsigned kMaxUriHandlers   = 84;  // 73 routes + /ws at most (was 80 up to 69 routes, 74 up to 67 routes, 74 up to 64 routes, 64 up to 48 routes; 48 before that: full at 47 + /ws)
 constexpr unsigned kExtraUriHandlers = 1;  // /ws, registered outside the table
 constexpr unsigned kUriHandlerHeadroom = 8;
 
@@ -78,6 +78,7 @@ constexpr unsigned kUriHandlerHeadroom = 8;
   X("/api/v1/system/coredump/raw",  GET,    g_coredump_raw_handler,          1)                \
   X("/api/v1/sd_card/info",         GET,    g_sd_card_info_handler,          0)                \
   X("/api/v1/sd_card/copy",         POST,   p_sd_card_copy_handler,          1)                \
+  X("/api/v1/sd_card/move",         POST,   p_sd_card_move_handler,          1)                \
   X("/api/v1/sd_card/format",       POST,   p_sd_card_format_handler,        1)                \
   X("/api/v1/sd_card/tree",         GET,    g_sd_card_file_tree_handler,     1)                \
   X("/api/v1/sd_card/tree/*",       GET,    g_sd_card_file_tree_handler,     1)                \

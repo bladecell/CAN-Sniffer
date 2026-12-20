@@ -139,7 +139,7 @@ void test_routes_fit_the_http_handler_table_with_headroom(void)
 
 void test_route_count_matches_docs(void)
 {
-  TEST_ASSERT_EQUAL_UINT32(72, kCount);  // docs/api.md: GET / plus 71 under /api/v1
+  TEST_ASSERT_EQUAL_UINT32(73, kCount);  // docs/api.md: GET / plus 72 under /api/v1
 }
 // The access-control decision (docs/decisions.md 2026-10-18), spelled out. A route is gated if and only if it is listed;
 // adding a route forces a decision here.
@@ -154,7 +154,7 @@ const GatedRoute kGated[] = {
     {"GET", "/api/v1/sd_card/tree"},      {"GET", "/api/v1/sd_card/tree/*"},
     {"GET", "/api/v1/sd_card/file/*"},    {"PUT", "/api/v1/sd_card/file/*"},
     {"DELETE", "/api/v1/sd_card/file/*"}, {"POST", "/api/v1/sd_card/format"},
-    {"POST", "/api/v1/sd_card/copy"}, {"POST", "/api/v1/system/reboot"},
+    {"POST", "/api/v1/sd_card/copy"}, {"POST", "/api/v1/sd_card/move"}, {"POST", "/api/v1/system/reboot"},
     {"POST", "/api/v1/system/sleep"},      {"POST", "/api/v1/system/keep_awake"},
     {"GET", "/api/v1/system/coredump"}, {"DELETE", "/api/v1/system/coredump"},  // CRASH-REP2: the dump holds RAM contents
     {"GET", "/api/v1/system/coredump/raw"},
