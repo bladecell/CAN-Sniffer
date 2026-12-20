@@ -105,7 +105,7 @@ void test_write_read_replace_delete_round_trip(void)
 
   FILE*  fp   = nullptr;
   size_t size = 0;
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(f.dirs, ref("userdata/mine.json"), fp, size)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/mine.json"), fp, size)));
   TEST_ASSERT_NOT_NULL(fp);
   TEST_ASSERT_EQUAL_UINT32(slurp(path).size(), size);
   fclose(fp);
@@ -118,8 +118,32 @@ void test_write_read_replace_delete_round_trip(void)
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::remove(f.dirs, ref("userdata/mine.json"), nullptr)));
   TEST_ASSERT_EQUAL_STRING("<missing>", slurp(path).c_str());
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::remove(f.dirs, ref("userdata/mine.json"), nullptr)));
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(f.dirs, ref("userdata/mine.json"), fp, size)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/mine.json"), fp, size)));
   TEST_ASSERT_NULL(fp);
+}
+
+void test_read_waits_for_a_save_in_progress(void)
+{
+  Fixture f;
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Created), static_cast<int>(putText(f, "userdata/mine.json", kOnePid)));
+  const std::string path = f.userdata + "/mine.json";
+  // A PUT stopped between its two renames: the old copy as .bak and the new one as .tmp.
+  TEST_ASSERT_EQUAL_INT(0, rename(path.c_str(), (path + ".bak").c_str()));
+  FILE* t = fopen((path + ".tmp").c_str(), "w");
+  fputs("[]", t);
+  fclose(t);
+
+  SingleFlight::Guard save(pfs::flight());  // that PUT still holds the slot
+  TEST_ASSERT_TRUE(save.held());
+  FILE*  fp   = nullptr;
+  size_t size = 0;
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Busy), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/mine.json"), fp, size)));
+  TEST_ASSERT_NULL(fp);
+  TEST_ASSERT_EQUAL_INT(-1, access(path.c_str(), F_OK));  // recover() did not run under the writer
+  TEST_ASSERT_EQUAL_INT(0, access((path + ".bak").c_str(), F_OK));
+  TEST_ASSERT_EQUAL_INT(503, pfs::describe(pfs::Status::Busy).http);
+  // /defaults never runs recover(), so a save elsewhere does not block it.
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("defaults/none.json"), fp, size)));
 }
 
 void test_defaults_are_read_only_but_readable(void)
@@ -134,7 +158,7 @@ void test_defaults_are_read_only_but_readable(void)
   TEST_ASSERT_EQUAL_STRING("[]", slurp(d).c_str());
   FILE*  fp   = nullptr;
   size_t size = 0;
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(f.dirs, ref("defaults/pid_def.json"), fp, size)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("defaults/pid_def.json"), fp, size)));
   TEST_ASSERT_EQUAL_UINT32(2, size);
   fclose(fp);
 }
@@ -234,7 +258,7 @@ void test_non_regular_targets_never_crash(void)
   size_t size = 0;
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::IoError), static_cast<int>(putText(f, "userdata/dir.json", "[]")));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::remove(f.dirs, ref("userdata/dir.json"), nullptr)));
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(f.dirs, ref("userdata/dir.json"), fp, size)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/dir.json"), fp, size)));
   TEST_ASSERT_NULL(fp);
 }
 
@@ -257,7 +281,7 @@ void test_missing_directory_and_oversize_file_are_errors_not_crashes(void)
   fclose(w);
   FILE*  fp   = nullptr;
   size_t size = 0;
-  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::TooLarge), static_cast<int>(pfs::openRead(f.dirs, ref("userdata/huge.json"), fp, size)));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::TooLarge), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/huge.json"), fp, size)));
   TEST_ASSERT_NULL(fp);
 }
 }  // namespace
@@ -266,6 +290,7 @@ extern "C" void run_pid_file_store_tests(void)
 {
   RUN_TEST(test_names_are_strict);
   RUN_TEST(test_write_read_replace_delete_round_trip);
+  RUN_TEST(test_read_waits_for_a_save_in_progress);
   RUN_TEST(test_defaults_are_read_only_but_readable);
   RUN_TEST(test_active_file_cannot_be_deleted_but_can_be_replaced);
   RUN_TEST(test_stored_active_file_cannot_be_deleted);

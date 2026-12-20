@@ -15,6 +15,7 @@
 #include "cJSON.h"
 #include "input_limits.hpp"
 #include "pid_json.hpp"
+#include "single_flight.hpp"
 #include "storage_paths.hpp"
 
 namespace pid_file_store
@@ -52,7 +53,16 @@ enum class Status
   IsActive,
   NoMem,
   IoError,
+  Busy,  // another PID file read, write or delete holds flight()
 };
+
+// One PID file read, write or delete at a time. A read runs atomic_file::recover(), which must never see a write between
+// its two renames, so openRead, put and remove need a held Guard on this slot, and a GET keeps it until its stream ends.
+inline SingleFlight& flight()
+{
+  static SingleFlight f;
+  return f;
+}
 
 struct Problem
 {
@@ -74,6 +84,7 @@ inline Problem describe(Status s)
     case Status::NotFound: return {404, "NOT_FOUND", "No such PID file"};
     case Status::IsActive: return {409, "ACTIVE_FILE", "This is the active PID file; activate another one first"};
     case Status::NoMem: return {500, "NO_MEMORY", "Out of memory"};
+    case Status::Busy: return {503, "BUSY", "Another PID file change or read is running"};
     default: return {500, "IO_ERROR", "The PID file could not be read or written"};
   }
 }
@@ -256,8 +267,8 @@ inline Status remove(const Dirs& dirs, const Ref& ref, const char* activePath, c
   return unlink(path) == 0 ? Status::Ok : Status::IoError;
 }
 
-// Opens one file for reading. Files above PID_FILE_MAX (the load limit) are refused.
-inline Status openRead(const Dirs& dirs, const Ref& ref, FILE*& f, size_t& size)
+// Opens one file for reading. Files above PID_FILE_MAX (the load limit) are refused. `slot` must hold flight() for /userdata (Busy otherwise).
+inline Status openRead(const SingleFlight::Guard& slot, const Dirs& dirs, const Ref& ref, FILE*& f, size_t& size)
 {
   f    = nullptr;
   size = 0;
@@ -268,6 +279,10 @@ inline Status openRead(const Dirs& dirs, const Ref& ref, FILE*& f, size_t& size)
   }
   if (!ref.defaults)
   {
+    if (!slot.held())
+    {
+      return Status::Busy;
+    }
     atomic_file::recover(path);
   }
   struct stat st;

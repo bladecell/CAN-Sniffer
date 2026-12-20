@@ -1840,9 +1840,6 @@ MiddlewareJsonResult m_pid_files_get()
     return json_result(root, 200);
 }
 
-// One PID file write or delete at a time: the temp file name is per target.
-static SingleFlight pidFileFlight;
-
 static MiddlewareJsonResult pid_file_problem(pid_file_store::Status s, const char* reason = nullptr, int http = 0)
 {
     const pid_file_store::Problem p = pid_file_store::describe(s);
@@ -1861,7 +1858,7 @@ MiddlewareJsonResult m_pid_file_put(const char* rest, const cJSON* array)
     {
         return pid_file_problem(pid_file_store::Status::ReadOnly);
     }
-    SingleFlight::Guard slot(pidFileFlight);
+    SingleFlight::Guard slot(pid_file_store::flight());
     if (!slot.held())
     {
         return json_result(json_error_body("Another PID file change is running", "BUSY"), 503);
@@ -1975,7 +1972,7 @@ MiddlewareJsonResult m_pid_file_delete(const char* rest)
     {
         return pid_file_problem(pid_file_store::Status::BadName);
     }
-    SingleFlight::Guard slot(pidFileFlight);
+    SingleFlight::Guard slot(pid_file_store::flight());
     if (!slot.held())
     {
         return json_result(json_error_body("Another PID file change is running", "BUSY"), 503);

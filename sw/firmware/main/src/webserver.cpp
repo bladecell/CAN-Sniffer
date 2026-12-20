@@ -1150,9 +1150,11 @@ esp_err_t g_pid_file_read_handler(httpd_req_t* req, void* arg)
     {
         return send_pid_file_problem(req, pid_file_store::Status::BadName);
     }
+    // Held until the stream ends: no PUT or DELETE renames the file under the open handle, recover() never meets a half-done save.
+    SingleFlight::Guard slot(pid_file_store::flight());
     FILE*             fd   = nullptr;
     size_t            size = 0;
-    const auto        st   = pid_file_store::openRead(pid_file_store::Dirs{}, ref, fd, size);
+    const auto        st   = pid_file_store::openRead(slot, pid_file_store::Dirs{}, ref, fd, size);
     if (st != pid_file_store::Status::Ok)
     {
         return send_pid_file_problem(req, st);
