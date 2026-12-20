@@ -58,6 +58,7 @@ void run_settings_merge_tests(void);
 void run_input_limits_tests(void);
 void run_single_flight_tests(void);
 void run_response_rules_tests(void);
+void run_in_use_guard_tests(void);
 void run_ws_broadcast_tests(void);
 void run_recorder_core_tests(void);
 void run_recorder_http_tests(void);
@@ -117,6 +118,7 @@ void app_main(void)
     run_input_limits_tests();
     run_single_flight_tests();
     run_response_rules_tests();
+    run_in_use_guard_tests();
     run_ws_broadcast_tests();
     run_recorder_core_tests();
     run_recorder_http_tests();

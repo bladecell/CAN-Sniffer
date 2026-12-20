@@ -107,6 +107,9 @@ public:
   };
   AccelStatus getAccelStatus();
 
+  // Paths of the trip CSV and sidecar being written, for the generic SD delete/upload guard. False when no session is live.
+  bool activeFiles(char (&csv)[48], char (&json)[48]) const;
+
   State  getState() const { return state_.get(); }
   Status getStatus() const;
 

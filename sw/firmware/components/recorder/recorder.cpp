@@ -492,6 +492,17 @@ esp_err_t Recorder::stopLocked()
   return ESP_OK;
 }
 
+bool Recorder::activeFiles(char (&csv)[48], char (&json)[48]) const
+{
+  if (state_.get() == State::Idle) { return false; }
+  char csvName[24];
+  char jsonName[24];
+  const uint32_t index = trip_.load();
+  return formatTripName(csvName, sizeof(csvName), index, false) && formatTripName(jsonName, sizeof(jsonName), index, true) &&
+         snprintf(csv, sizeof(csv), "%s/%s", kTripDir, csvName) < static_cast<int>(sizeof(csv)) &&
+         snprintf(json, sizeof(json), "%s/%s", kTripDir, jsonName) < static_cast<int>(sizeof(json));
+}
+
 Recorder::Status Recorder::getStatus() const
 {
   return {state_.get(), lastError_.load(), trip_.load(), rows_.load(), dropped_.load(), fileBytes_.load()};

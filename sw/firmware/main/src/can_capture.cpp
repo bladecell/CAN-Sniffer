@@ -323,6 +323,11 @@ esp_err_t list(FileInfo* out, size_t max, size_t& count, bool& truncated)
   return ESP_OK;
 }
 
+bool activePath(char* out, size_t cap)
+{
+  return gTaskRunning.load() && snprintf(out, cap, "%s/%s", kDir, gName) < static_cast<int>(cap);
+}
+
 Remove remove(const char* name)
 {
   char path[48];

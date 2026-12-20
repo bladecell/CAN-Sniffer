@@ -56,6 +56,8 @@ enum class Remove
   failed     // 500
 };
 Remove remove(const char* name);
+// Path of the capture being written; false when none runs.
+bool activePath(char* out, size_t cap);
 // "/logs/captures/<name>" for a valid name; false (nothing written) for anything else.
 bool pathFor(const char* name, char* out, size_t cap);
 }  // namespace can_capture_service

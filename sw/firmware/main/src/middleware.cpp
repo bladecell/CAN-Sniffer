@@ -39,6 +39,7 @@
 #include "freertos/task.h"
 #include "http_error.hpp"
 #include "can_capture.hpp"
+#include "in_use_guard.hpp"
 #include "can_capture_core.hpp"
 #include "can_mode_http.hpp"
 #include "can_mode_service.hpp"
@@ -778,8 +779,33 @@ MiddlewareJsonResult m_sdcard_file_tree_get(const char* path, const sd_tree::Lim
     return json_result(root);
 }
 
+bool sd_path_in_use(const char* path)
+{
+    char busy[48];
+    if (can_capture_service::activePath(busy, sizeof(busy)) && in_use_guard::hits(path, busy))
+    {
+        return true;
+    }
+    char json[48];
+    if (Recorder::getInstance().activeFiles(busy, json) && (in_use_guard::hits(path, busy) || in_use_guard::hits(path, json)))
+    {
+        return true;
+    }
+    const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
+    return in_use_guard::hits(path, active.c_str());
+}
+
+MiddlewareJsonResult m_sd_file_in_use()
+{
+    return json_result(json_error_body("That file is in use", "IN_USE"), 409);
+}
+
 MiddlewareJsonResult m_sdcard_file_delete_delete(const char* path)
 {
+    if (sd_path_in_use(path))
+    {
+        return m_sd_file_in_use();
+    }
     auto& sd        = SDCard::getInstance();
     auto  operation = sd.acquire_operation(SD_OPERATION_TIMEOUT, true);
     if (!operation)
@@ -1985,6 +2011,7 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
             return json_result(json_error_body(kPidPathReason), 400);
         }
         target.set(obj->valuestring);
+        repoint = strcmp(target.c_str(), storedPidPath().c_str()) != 0 || strcmp(target.c_str(), SUPERVISOR::getInstance().get_pid_def_path().c_str()) != 0;
     }
 
     ret = SUPERVISOR::getInstance().load_pid_def_from_json(target.c_str());
@@ -2011,7 +2038,6 @@ MiddlewareJsonResult m_pid_def_load(cJSON* payload)
         cJSON_AddStringToObject(root, "status", "success");
         cJSON_AddStringToObject(root, "pid_def_path", target.c_str());
     }
-        repoint = strcmp(target.c_str(), storedPidPath().c_str()) != 0 || strcmp(target.c_str(), SUPERVISOR::getInstance().get_pid_def_path().c_str()) != 0;
     else
     {
         cJSON_AddStringToObject(root, "status", "error");
@@ -2050,6 +2076,10 @@ MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
         !sd_path::absoluteFile("/sdcard", dest_node->valuestring, dest_path, sizeof(dest_path)))
     {
         return json_result(json_error_body("source and destination must be valid relative file paths"), 400);
+    }
+    if (sd_path_in_use(dest_path))
+    {
+        return m_sd_file_in_use();
     }
 
     esp_err_t err = ESP_OK;

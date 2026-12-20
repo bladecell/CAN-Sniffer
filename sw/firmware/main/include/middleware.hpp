@@ -64,6 +64,10 @@ MiddlewareJsonResult m_sdcard_info_get();
 MiddlewareJsonResult m_sdcard_format_post();
 // Directory tree below `path`, bounded by `limits` (depth, entry count, top-level offset). The body has "truncated".
 MiddlewareJsonResult m_sdcard_file_tree_get(const char* path, const sd_tree::Limits& limits);
+// True when a generic SD write to `path` (file, or a directory ending in '/') would hit the running capture, the trip being
+// recorded or the active PID file.
+bool sd_path_in_use(const char* path);
+MiddlewareJsonResult m_sd_file_in_use();  // 409 IN_USE
 MiddlewareJsonResult m_sdcard_file_delete_delete(const char* path);
 MiddlewareJsonResult m_vin_get();
 MiddlewareJsonResult m_dtc_get(int mode);
