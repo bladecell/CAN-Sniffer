@@ -7,6 +7,13 @@ import type { PidValue } from "./types";
 
 export type Level = "ok" | "warn" | "crit";
 export type ReadState = "value" | "nodata" | "off";
+/** A one-shot read: not tried since the connection opened, done, or failed. */
+export type LoadState = "unread" | "ok" | "failed";
+
+/** Only a finished read is a value. An unread or failed one is no data, never an empty result. */
+export function loadReadState(load: LoadState): ReadState {
+  return load === "ok" ? "value" : "nodata";
+}
 
 const RANK: Record<Level, number> = { ok: 0, warn: 1, crit: 2 };
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -287,4 +294,87 @@ export function zoneStops(range: { min: number; max: number }, t: Thresholds): {
 export function updatesPerSecond(delta: number, elapsedMs: number): number {
   if (!Number.isFinite(delta) || !Number.isFinite(elapsedMs) || delta <= 0 || elapsedMs <= 0) return 0;
   return Math.round((delta * 1000) / elapsedMs);
+}
+
+const LOW_HEAP_BYTES = 32 * 1024;
+
+export interface StatusItem {
+  key: string;
+  label: string;
+  value: string;
+  level: Level | null;
+  /** Shown muted: no reading yet, or the value needs a login. */
+  muted: boolean;
+  /** The state of a checked item: healthy (check), warning or critical. Items that only inform have none. */
+  tone?: "ok" | Level;
+  /** Mockup detail text, shown at 5 columns (list) or 4 rows (chips). */
+  detail?: string;
+}
+
+export interface StatusInputs {
+  /** CAN state text from the live stream, null when not connected. */
+  canState: string | null;
+  canBitrate: number | null;
+  systemRead: LoadState;
+  sdCardDetected: boolean;
+  sdUnavailable: boolean;
+  /** Used / total text for the SD card, when known. */
+  sdDetail?: string;
+  heapFree: number;
+  heapMinFree: number;
+  uptimeS: number;
+  /** Adds the Wi-Fi rows. */
+  withWifi: boolean;
+  locked: boolean;
+  wifi: { mode: number; ssid: string; sta_ssid: string } | null;
+}
+
+export function statusItems(i: StatusInputs): StatusItem[] {
+  const list: StatusItem[] = [];
+  const ok = i.systemRead === "ok";
+  const sdBad = i.sdUnavailable || !i.sdCardDetected;
+  const lowHeap = i.heapFree < LOW_HEAP_BYTES;
+  list.push({
+    key: "can",
+    label: "CAN link",
+    value: i.canState === null ? "No data" : i.canState.replace(/^CAN /, ""),
+    level: i.canState === null ? null : i.canState === "CAN Connected" ? null : "crit",
+    muted: i.canState === null,
+    tone: i.canState === null ? undefined : i.canState === "CAN Connected" ? "ok" : "crit",
+    detail: i.canBitrate !== null && i.canBitrate > 0 ? `${Math.round(i.canBitrate / 1000)} kbit/s` : undefined,
+  });
+  list.push({
+    key: "sd",
+    label: "SD card",
+    value: !ok ? "No data" : i.sdUnavailable ? "Unavailable" : i.sdCardDetected ? "Ready" : "No card",
+    level: ok && sdBad ? "crit" : null,
+    muted: !ok,
+    tone: !ok ? undefined : sdBad ? "crit" : "ok",
+    detail: ok && i.sdCardDetected && !i.sdUnavailable ? i.sdDetail : undefined,
+  });
+  list.push({
+    key: "heap",
+    label: "Free heap",
+    value: !ok ? "No data" : `${Math.round(i.heapFree / 1024)} KB`,
+    level: ok && lowHeap ? "warn" : null,
+    muted: !ok,
+    tone: ok && lowHeap ? "warn" : undefined,
+    detail: ok ? `lowest ${Math.round(i.heapMinFree / 1024)} KB` : undefined,
+  });
+  list.push({ key: "uptime", label: "Uptime", value: !ok ? "No data" : uptimeLabel(i.uptimeS), level: null, muted: !ok, detail: "since boot" });
+  if (i.withWifi) {
+    const w = i.wifi;
+    const row = (key: string, label: string, text: string | undefined, detail: string): StatusItem => ({
+      key,
+      label,
+      value: i.locked ? "Log in to view" : text ?? "No data",
+      level: null,
+      muted: i.locked || !w,
+      detail,
+    });
+    list.push(row("mode", "Wi-Fi mode", w ? wifiModeLabel(w.mode) : undefined, "from Settings"));
+    list.push(row("ap", "AP name", w ? w.ssid || "—" : undefined, "access point"));
+    list.push(row("sta", "Network", w ? w.sta_ssid || "—" : undefined, "not live"));
+  }
+  return list;
 }

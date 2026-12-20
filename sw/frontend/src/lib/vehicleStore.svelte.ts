@@ -14,6 +14,7 @@ import { firmwareApi } from "./firmwareApi.svelte";
 import { livePids } from "./livePidStore.svelte";
 import { onConnectionDrop, onConnectionOpen } from "./connectionEvents";
 import { idle as clearIdle, press as clearPress, settle as clearSettle, tick as clearTick, cancel as clearCancel, type ClearState } from "./clearFlow";
+import type { LoadState } from "./dashboardCardView";
 import { parseObd2Status, parseCanBusStatus, parseDtcGroups, parseDtcDescriptions, buildDtcData, emptyDtcData } from "./guards";
 
 export class VehicleStore {
@@ -56,6 +57,8 @@ export class VehicleStore {
     constructor() {
         onConnectionDrop(() => {
             this.epoch++;
+            this.systemRead = "unread";
+            this.dtcRead = "unread";
             this.definitionsRetries = 0;
         });
     }
@@ -63,6 +66,9 @@ export class VehicleStore {
     private uptimeSample: UptimeSample | null = null;
     /** A reboot was seen since the definitions were last read. */
     private definitionsStale = false;
+
+    /** Whether `system` holds a real reading: its defaults are zeros. Back to unread when the connection drops. */
+    systemRead = $state<LoadState>("unread");
 
     requestSystem = singleFlight(() => this.once("system", () => this.readSystem(), true, Boolean));
 
@@ -75,9 +81,11 @@ export class VehicleStore {
             if (this.uptimeSample && rebooted(this.uptimeSample, result.uptime_s, now)) this.definitionsStale = true;
             this.uptimeSample = { uptimeS: result.uptime_s, at: now };
             this.system = result;
+            this.systemRead = "ok";
             return true;
         } catch (e) {
             console.error("Failed to load system status", e);
+            this.systemRead = "failed";
             return false;
         }
     }
@@ -241,6 +249,8 @@ export class VehicleStore {
 
     dtc = $state<DtcData>(emptyDtcData());
     totalDTCs = $state(0);
+    /** Whether `dtc` holds a real reading: zero codes and no read look the same. Back to unread when the connection drops. */
+    dtcRead = $state<LoadState>("unread");
     private dtcLatest = createLatest();
     /** Descriptions already fetched; the DTC file is static, so each code is asked for once per page load. */
     private descCache = new Map<string, string>();
@@ -285,9 +295,12 @@ export class VehicleStore {
                 this.dtc.confirmed.dtc_count +
                 this.dtc.pending.dtc_count +
                 this.dtc.permanent.dtc_count;
+            this.dtcRead = "ok";
             return true;
         } catch (e) {
             console.error("Failed to load DTC", e);
+            // A superseded read says nothing: the newer one decides.
+            if (isCurrent()) this.dtcRead = "failed";
             return false;
         }
     }

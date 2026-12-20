@@ -11,14 +11,13 @@
   const items = $derived(card.items ?? []);
   const hasVin = $derived(items.some((i) => i.t === "vin"));
 
-  // The DTC count is "No data" until the first read has finished. The store alone cannot tell zero from unread.
-  let dtcRead = $state(false);
+  // The DTC count is "No data" until a read has finished, and after a failed one.
+  const dtcRead = $derived(vehicleStore.dtcRead === "ok");
   pidSources();
   // The header chip always shows the fault count, so the DTCs are read whether or not the card lists them.
-  loadWhileMounted(async () => {
+  loadWhileMounted(() => {
     if (hasVin) void vehicleStore.getVin();
-    await vehicleStore.getDTC();
-    dtcRead = true;
+    return vehicleStore.getDTC();
   });
   const chip = $derived(faultChip(dtcRead ? vehicleStore.totalDTCs : null));
 

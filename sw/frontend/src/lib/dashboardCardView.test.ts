@@ -25,6 +25,9 @@ import {
   zoneStops,
   worstLevel,
   updatesPerSecond,
+  loadReadState,
+  statusItems,
+  type StatusInputs,
 } from "./dashboardCardView";
 import type { PidValue } from "./types";
 
@@ -386,5 +389,70 @@ describe("mapValue", () => {
     expect(mapValue(undefined, 1)).toBeNull();
     expect(mapValue(rules, null)).toBeNull();
     expect(mapValue(rules, NaN)).toBeNull();
+  });
+});
+
+describe("loadReadState", () => {
+  test("only a finished read is a value; unread and failed are no data", () => {
+    expect(loadReadState("ok")).toBe("value");
+    expect(loadReadState("unread")).toBe("nodata");
+    expect(loadReadState("failed")).toBe("nodata");
+  });
+});
+
+describe("statusItems", () => {
+  const base: StatusInputs = {
+    canState: "CAN Connected",
+    canBitrate: 500000,
+    systemRead: "ok",
+    sdCardDetected: true,
+    sdUnavailable: false,
+    heapFree: 100 * 1024,
+    heapMinFree: 80 * 1024,
+    uptimeS: 90,
+    withWifi: false,
+    locked: false,
+    wifi: null,
+  };
+  const byKey = (i: StatusInputs, key: string) => statusItems(i).find((x) => x.key === key)!;
+
+  test.each(["failed", "unread"] as const)("a %s system read shows No data, not No card or 0 KB", (systemRead) => {
+    // The zeroed default the store holds before a read.
+    const zero = { ...base, systemRead, sdCardDetected: false, heapFree: 0, heapMinFree: 0, uptimeS: 0 };
+    for (const key of ["sd", "heap", "uptime"]) {
+      const it = byKey(zero, key);
+      expect(it.value).toBe("No data");
+      expect(it.muted).toBe(true);
+      expect(it.level).toBeNull();
+      expect(it.tone).toBeUndefined();
+    }
+  });
+
+  test("a finished read shows the readings", () => {
+    expect(byKey(base, "sd").value).toBe("Ready");
+    expect(byKey(base, "heap").value).toBe("100 KB");
+    expect(byKey(base, "uptime").value).toBe("1 min");
+  });
+
+  test("a finished read with no card is critical, low heap is a warning", () => {
+    const sd = byKey({ ...base, sdCardDetected: false }, "sd");
+    expect(sd.value).toBe("No card");
+    expect(sd.level).toBe("crit");
+    expect(byKey({ ...base, sdUnavailable: true }, "sd").value).toBe("Unavailable");
+    expect(byKey({ ...base, heapFree: 1024 }, "heap").level).toBe("warn");
+  });
+
+  test("CAN link follows the stream, not the system read", () => {
+    expect(byKey({ ...base, systemRead: "failed", canState: null }, "can").value).toBe("No data");
+    expect(byKey({ ...base, canState: "CAN Bus Off" }, "can").level).toBe("crit");
+  });
+
+  test("Wi-Fi rows are added on request and ask for a login when locked", () => {
+    expect(statusItems(base).map((x) => x.key)).toEqual(["can", "sd", "heap", "uptime"]);
+    const wifi = { mode: 2, ssid: "car", sta_ssid: "" };
+    const open = statusItems({ ...base, withWifi: true, wifi });
+    expect(open.slice(4).map((x) => x.value)).toEqual(["Access point", "car", "—"]);
+    expect(statusItems({ ...base, withWifi: true, locked: true, wifi })[4].value).toBe("Log in to view");
+    expect(statusItems({ ...base, withWifi: true })[4].value).toBe("No data");
   });
 });

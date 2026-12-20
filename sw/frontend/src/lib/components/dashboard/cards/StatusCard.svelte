@@ -6,7 +6,7 @@
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { sdCardStore } from "$lib/sdCardStore.svelte";
   import { vehicleStore } from "$lib/vehicleStore.svelte";
-  import { uptimeLabel, wifiModeLabel, worstLevel, type Level } from "$lib/dashboardCardView";
+  import { statusItems, worstLevel } from "$lib/dashboardCardView";
   import { statusVisible } from "$lib/dashboardCardLayout";
   import { sdView } from "$lib/settingsModel";
   import { loadWhileMounted } from "./cardSources.svelte";
@@ -14,12 +14,7 @@
 
   let { card }: { card: Card } = $props();
 
-  // Each read is tracked here, so "No data" means this card has not finished one.
-  let systemRead = $state(false);
-  loadWhileMounted(async () => {
-    await vehicleStore.requestSystem();
-    systemRead = true;
-  });
+  loadWhileMounted(() => vehicleStore.requestSystem());
   // The bus bitrate is the one detail that comes from GET /can_bus, not from the WebSocket frame.
   loadWhileMounted(() => vehicleStore.getCanStatus());
 
@@ -35,70 +30,22 @@
     if (connectionStore.reachable && auth.canUseGated) untrack(() => void settingsStore.ensure());
   });
 
-  const LOW_HEAP_BYTES = 32 * 1024;
-
-  interface Item {
-    key: string;
-    label: string;
-    value: string;
-    level: Level | null;
-    /** Shown muted: no reading yet, or the value needs a login. */
-    muted: boolean;
-    /** The state of a checked item: healthy (check), warning or critical. Items that only inform have none. */
-    tone?: "ok" | Level;
-    /** Mockup detail text, shown at 5 columns (list) or 4 rows (chips). */
-    detail?: string;
-  }
-
-  const canState = $derived(connectionStore.connected ? connectionStore.wsCanStatus.state : null);
-  const sys = $derived(vehicleStore.system);
-  const wifi = $derived(settingsStore.doc?.wifi ?? null);
-
-  const items = $derived.by<Item[]>(() => {
-    const list: Item[] = [];
-    list.push({
-      key: "can",
-      label: "CAN link",
-      value: canState === null ? "No data" : canState.replace(/^CAN /, ""),
-      level: canState === null ? null : canState === "CAN Connected" ? null : "crit",
-      muted: canState === null,
-      tone: canState === null ? undefined : canState === "CAN Connected" ? "ok" : "crit",
-      detail: vehicleStore.canStatus && vehicleStore.canStatus.bitrate > 0 ? `${Math.round(vehicleStore.canStatus.bitrate / 1000)} kbit/s` : undefined,
-    });
-    list.push({
-      key: "sd",
-      label: "SD card",
-      value: !systemRead ? "No data" : sdCardStore.unavailable ? "Unavailable" : sys.sd_card_detected ? "Ready" : "No card",
-      level: !systemRead ? null : sdCardStore.unavailable || !sys.sd_card_detected ? "crit" : null,
-      muted: !systemRead,
-      tone: !systemRead ? undefined : sdCardStore.unavailable || !sys.sd_card_detected ? "crit" : "ok",
-      detail: sys.sd_card_detected && !sdCardStore.unavailable ? sdDetail : undefined,
-    });
-    list.push({
-      key: "heap",
-      label: "Free heap",
-      value: !systemRead ? "No data" : `${Math.round(sys.heap_free / 1024)} KB`,
-      level: !systemRead ? null : sys.heap_free < LOW_HEAP_BYTES ? "warn" : null,
-      muted: !systemRead,
-      tone: !systemRead ? undefined : sys.heap_free < LOW_HEAP_BYTES ? "warn" : undefined,
-      detail: systemRead ? `lowest ${Math.round(sys.heap_min_free / 1024)} KB` : undefined,
-    });
-    list.push({
-      key: "uptime",
-      label: "Uptime",
-      value: !systemRead ? "No data" : uptimeLabel(sys.uptime_s),
-      level: null,
-      muted: !systemRead,
-      detail: "since boot",
-    });
-    if (card.style === "list" || card.h >= 3) {
-      const locked = !auth.canUseGated;
-      list.push({ key: "mode", label: "Wi-Fi mode", value: locked ? "Log in to view" : wifi ? wifiModeLabel(wifi.mode) : "No data", level: null, muted: locked || !wifi, detail: "from Settings" });
-      list.push({ key: "ap", label: "AP name", value: locked ? "Log in to view" : wifi ? wifi.ssid || "—" : "No data", level: null, muted: locked || !wifi, detail: "access point" });
-      list.push({ key: "sta", label: "Network", value: locked ? "Log in to view" : wifi ? wifi.sta_ssid || "—" : "No data", level: null, muted: locked || !wifi, detail: "not live" });
-    }
-    return list;
-  });
+  const items = $derived(
+    statusItems({
+      canState: connectionStore.connected ? connectionStore.wsCanStatus.state : null,
+      canBitrate: vehicleStore.canStatus?.bitrate ?? null,
+      systemRead: vehicleStore.systemRead,
+      sdCardDetected: vehicleStore.system.sd_card_detected,
+      sdUnavailable: sdCardStore.unavailable,
+      sdDetail,
+      heapFree: vehicleStore.system.heap_free,
+      heapMinFree: vehicleStore.system.heap_min_free,
+      uptimeS: vehicleStore.system.uptime_s,
+      withWifi: card.style === "list" || card.h >= 3,
+      locked: !auth.canUseGated,
+      wifi: settingsStore.doc?.wifi ?? null,
+    }),
+  );
 
   // Check, warning triangle and critical circle, so the tone never rests on colour alone.
   const TONE_PATH = {

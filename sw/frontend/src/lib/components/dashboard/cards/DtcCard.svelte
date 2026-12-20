@@ -15,20 +15,16 @@
   import { vehicleStore } from "$lib/vehicleStore.svelte";
   import { dtcRows, dtcSummary } from "$lib/diagnosticsView";
   import { DTC_GAP_PX, DTC_MORE_PX, DTC_ROW_PX, dtcVisible } from "$lib/dashboardCardLayout";
-  import type { Level, ReadState } from "$lib/dashboardCardView";
+  import { loadReadState, type Level, type ReadState } from "$lib/dashboardCardView";
   import { loadWhileMounted } from "./cardSources.svelte";
   import CardTitle from "./CardTitle.svelte";
 
   let { card }: { card: Card } = $props();
 
-  // The store cannot tell zero codes from a read that has not happened yet, so the card tracks its own first read.
-  let read = $state(false);
-  loadWhileMounted(async () => {
-    await vehicleStore.getDTC();
-    read = true;
-  });
+  loadWhileMounted(() => vehicleStore.getDTC());
 
-  const cardState = $derived<ReadState>(read ? "value" : "nodata");
+  const cardState = $derived<ReadState>(loadReadState(vehicleStore.dtcRead));
+  const read = $derived(cardState === "value");
   const summary = $derived(read ? dtcSummary(vehicleStore.dtc) : null);
   const level = $derived<Level | null>(summary === null || summary.tone === "ok" ? null : summary.tone);
   const count = $derived(read ? vehicleStore.totalDTCs : null);
