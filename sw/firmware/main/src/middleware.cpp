@@ -793,7 +793,7 @@ bool sd_path_in_use(const char* path)
         return true;
     }
     const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
-    return in_use_guard::hits(path, active.c_str());
+    return in_use_guard::hitsActivePid(path, active.c_str());
 }
 
 MiddlewareJsonResult m_sd_file_in_use()

@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstring>
 
+#include "storage_paths.hpp"
+
 namespace in_use_guard
 {
 
@@ -39,6 +41,11 @@ inline bool hits(const char* request, const char* busy)
   if (rl == 0) { return true; }  // the card root contains everything
   if (request[rl - 1] == '/') { return bl >= rl && sameText(request, busy, rl); }
   return rl == bl && sameText(request, busy, rl);
+}
+
+inline bool hitsActivePid(const char* request, const char* active)
+{
+  return storage_paths::usesSdCard(active) && hits(request, active);
 }
 
 }  // namespace in_use_guard
