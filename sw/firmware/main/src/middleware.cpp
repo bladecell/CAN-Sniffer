@@ -777,20 +777,29 @@ MiddlewareJsonResult m_sdcard_file_tree_get(const char* path, const sd_tree::Lim
     return json_result(root);
 }
 
+// Caller holds the SD operation lease, so the card cannot be remounted between the lookups and the write.
 bool sd_path_in_use(const char* path)
 {
+    const auto resolve = [](const char* prefix, char* name, size_t cap)
+    {
+        const esp_err_t err = SDCard::getInstance().resolve_name(prefix, name, cap);
+        return err == ESP_OK ? in_use_guard::Lookup::Found
+               : err == ESP_ERR_NOT_FOUND ? in_use_guard::Lookup::Missing
+                                          : in_use_guard::Lookup::Error;
+    };
     char busy[48];
-    if (can_capture_service::activePath(busy, sizeof(busy)) && in_use_guard::hits(path, busy))
+    if (can_capture_service::activePath(busy, sizeof(busy)) && in_use_guard::hits(path, busy, resolve))
     {
         return true;
     }
     char json[48];
-    if (Recorder::getInstance().activeFiles(busy, json) && (in_use_guard::hits(path, busy) || in_use_guard::hits(path, json)))
+    if (Recorder::getInstance().activeFiles(busy, json) &&
+        (in_use_guard::hits(path, busy, resolve) || in_use_guard::hits(path, json, resolve)))
     {
         return true;
     }
     const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
-    return in_use_guard::hitsActivePid(path, active.c_str());
+    return in_use_guard::hitsActivePid(path, active.c_str(), resolve);
 }
 
 MiddlewareJsonResult m_sd_file_in_use()
@@ -800,15 +809,15 @@ MiddlewareJsonResult m_sd_file_in_use()
 
 MiddlewareJsonResult m_sdcard_file_delete_delete(const char* path)
 {
-    if (sd_path_in_use(path))
-    {
-        return m_sd_file_in_use();
-    }
     auto& sd        = SDCard::getInstance();
     auto  operation = sd.acquire_operation(SD_OPERATION_TIMEOUT, true);
     if (!operation)
     {
         return sd_operation_error(operation.status());
+    }
+    if (sd_path_in_use(path))
+    {
+        return m_sd_file_in_use();
     }
 
     const size_t    path_len = strlen(path);
@@ -2118,11 +2127,6 @@ MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
     {
         return bad;
     }
-    if (sd_path_in_use(dest_path))
-    {
-        return m_sd_file_in_use();
-    }
-
     esp_err_t err = ESP_OK;
     {
         // Admission failure is a 503; only an admitted transfer can time out.
@@ -2131,6 +2135,10 @@ MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
         if (admission != ESP_OK)
         {
             return sd_operation_error(admission);
+        }
+        if (sd_path_in_use(dest_path))
+        {
+            return m_sd_file_in_use();
         }
 
         struct stat source_stat;

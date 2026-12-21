@@ -147,6 +147,9 @@ public:
     esp_err_t write_file(const char* relative_path, const void* data, size_t size, bool append);
     esp_err_t read_file(const char* relative_path, void* buffer, size_t max_size, size_t* bytes_read);
     esp_err_t get_file_stat(const char* relative_path, struct stat* st);
+    // Stored (long) name of the entry `relative_path` names, resolving 8.3 aliases and trailing dots/spaces. ESP_OK with the
+    // name in `name`, ESP_ERR_NOT_FOUND when confirmed absent, any other error when it cannot be told (not mounted, I/O).
+    esp_err_t resolve_name(const char* relative_path, char* name, size_t cap);
     // Builds a directory tree while retaining the caller's SD operation. The
     // output is only populated on success; filesystem failures are returned
     // to the caller instead of being represented as an empty tree.

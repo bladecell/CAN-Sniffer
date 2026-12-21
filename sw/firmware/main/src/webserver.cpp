@@ -1914,12 +1914,6 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
     // If the path ends with '/', treat it as a directory creation request
     const bool is_directory = path_len > 0 && relative_path[path_len - 1] == '/';
 
-    // Creating a directory changes no file, so only a file upload can hit one in use.
-    if (!is_directory && sd_path_in_use(relative_path))
-    {
-        return send_json_response(req, m_sd_file_in_use());
-    }
-
     if (is_directory)
     {
         if (content_length != 0)
@@ -1962,6 +1956,7 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
     const char*   response_reason   = nullptr;
     bool          send_response     = true;
     bool          created           = false;
+    bool          in_use            = false;
 
     {
         // Keep the lease through stat, write, close and any partial-file cleanup.
@@ -1970,6 +1965,11 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
         {
             response_status = 503;
             response_reason = operation.status() == ESP_ERR_TIMEOUT ? "SD card busy" : "SD Card not mounted";
+        }
+        else if (sd_path_in_use(relative_path))
+        {
+            // Creating a directory changes no file, so only a file upload is checked. The lease is held, so aliases resolve.
+            in_use = true;
         }
         else
         {
@@ -2072,6 +2072,10 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
         return ESP_FAIL;
     }
 
+    if (in_use)
+    {
+        return send_json_response(req, m_sd_file_in_use());
+    }
     if (response_status != 200)
     {
         return send_json_response(req, make_upload_result("error", response_reason, response_status));
