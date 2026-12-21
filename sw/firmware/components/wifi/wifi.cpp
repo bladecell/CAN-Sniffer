@@ -98,7 +98,7 @@ esp_err_t WIFI::init(const Config& config)
     m_config = config;
     m_scan = {};
     m_scanFault = false;
-    m_reconnectPending = false;
+    m_reconnect.clearReconnect();
 
     ERROR_CHECK(esp_netif_init(), "Failed to initialize netif", return ESP_ERR_INVALID_STATE);
     esp_err_t ret = esp_event_loop_create_default();
@@ -293,7 +293,7 @@ esp_err_t WIFI::stop()
         return ESP_ERR_INVALID_STATE;
     }
 
-    m_apGate.cancel();
+    m_reconnect.cancelApSwitch();
     setState(State::STOPPING);
 
     if (m_config.mode == WIFI_MODE_STA || m_config.mode == WIFI_MODE_APSTA)
@@ -386,7 +386,7 @@ struct WIFI::DeinitOps
         w.m_clients.clear();
         xSemaphoreGive(w.m_mutex);
         w.m_scan = {};
-        w.m_reconnectPending = false;
+        w.m_reconnect.clearReconnect();
     }
 };
 
@@ -513,13 +513,14 @@ void WIFI::handleStaGotIP(ip_event_got_ip_t* event)
 void WIFI::handleStaDisconnected(wifi_event_sta_disconnected_t* event)
 {
     LifecycleGuard guard(m_lifecycleMutex, 0);
-    if (m_closing.load()) { return; }
-    if (!guard.locked || m_scanActive)
+    const auto context = reconnectContext(guard.locked);
+    const auto action = m_reconnect.onStaEvent(Reconnect::StaEvent::Disconnected, context,
+                                               !context.busy && m_config.mode == WIFI_MODE_AP);
+    if (action != Reconnect::Action::NotifyDisconnected)
     {
-        deferConnection();
+        scheduleReconnect(action);
         return;
     }
-    if (!wifi_scan::mayReconnect(m_config.mode == WIFI_MODE_AP, m_closing.load(), m_scanActive)) { return; }
     ESP_LOGW("WIFI", "Disconnected! Reason: %s (%d)", get_wifi_reason_str(event->reason), event->reason);
     setState(State::STA_DISCONNECTED);
 
@@ -528,8 +529,7 @@ void WIFI::handleStaDisconnected(wifi_event_sta_disconnected_t* event)
         cb();
     }
 
-    m_reconnectPending = true;
-    resumeConnection();
+    scheduleReconnect(m_reconnect.onDisconnectNotified(m_closing));
 }
 
 void WIFI::internal_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data)
@@ -543,47 +543,40 @@ void WIFI::internal_event_handler(void* arg, esp_event_base_t event_base, int32_
     }
 
     LifecycleGuard guard(manager->m_lifecycleMutex, 0);
-    if (manager->m_closing.load()) { return; }
-    if (!guard.locked || manager->m_scanActive)
+    const auto context = manager->reconnectContext(guard.locked);
+    const auto event = event_id == WIFI_INT_EVENT_RESUME ? Reconnect::StaEvent::Resume : Reconnect::StaEvent::Other;
+    const auto action = manager->m_reconnect.onStaEvent(event, context,
+        !context.busy && manager->m_config.mode == WIFI_MODE_AP,
+        !context.busy && manager->m_retry_count >= manager->m_config.sta_max_retry);
+    switch (action)
     {
-        manager->deferConnection();
-        return;
-    }
-
-    if (event_id == WIFI_INT_EVENT_RESUME && manager->m_apGate.pending())
-    {
-        // Bounded fallback for a STA_STOP that never arrived. A RESUME queued before the switch began is too early.
-        manager->completeApSwitch(true);
-        return;
-    }
-
-    if (!wifi_scan::mayReconnect(manager->m_config.mode == WIFI_MODE_AP, manager->m_closing.load(), manager->m_scanActive))
-    {
-        manager->m_reconnectPending = false;
-        return;
-    }
-
-    if (event_id != WIFI_INT_EVENT_RESUME || !manager->m_reconnectPending.exchange(false)) { return; }
-    if (manager->m_retry_count >= manager->m_config.sta_max_retry)
-    {
-        ESP_LOGI(TAG, "Internal Event: Executing AP Fallback");
-        manager->switchToAP();
-    }
-    else
-    {
-        ESP_LOGI(TAG, "Internal Event: Retrying STA Connection");
-        ++manager->m_retry_count;
-        manager->setState(State::STA_CONNECTING);
-        if (esp_wifi_connect() != ESP_OK) { manager->deferConnection(); }
+        case Reconnect::Action::CheckApTimeout:
+            manager->completeApSwitch(true);
+            break;
+        case Reconnect::Action::StartApSwitch:
+            ESP_LOGI(TAG, "Internal Event: Executing AP Fallback");
+            manager->switchToAP();
+            break;
+        case Reconnect::Action::RetrySta:
+            ESP_LOGI(TAG, "Internal Event: Retrying STA Connection");
+            ++manager->m_retry_count;
+            manager->setState(State::STA_CONNECTING);
+            if (esp_wifi_connect() != ESP_OK)
+            {
+                manager->scheduleReconnect(manager->m_reconnect.defer(manager->m_closing));
+            }
+            break;
+        default:
+            manager->scheduleReconnect(action);
+            break;
     }
 }
 
 esp_err_t WIFI::switchToAP()
 {
     LifecycleGuard guard(m_lifecycleMutex, 0);
-    if (!guard.locked || m_scanActive || m_closing.load() || m_deinitializing.load())
+    if (!m_reconnect.canStartApSwitch(reconnectContext(guard.locked)))
     {
-        m_reconnectPending = !m_closing.load();
         return ESP_ERR_INVALID_STATE;
     }
     ESP_LOGI(TAG, "Switching to AP Mode...");
@@ -597,38 +590,18 @@ esp_err_t WIFI::switchToAP()
         setState(State::ERROR);
         return stopRet;
     }
-    if (!m_apGate.begin(stopRet == ESP_OK, esp_timer_get_time()))
-    {
-        m_reconnectPending = true;
-        deferConnection();
-        return ESP_OK;
-    }
-    return finishSwitchToAP();
+    const auto action = m_reconnect.onApDriverStopped(stopRet == ESP_OK, esp_timer_get_time(), m_closing);
+    if (action == Reconnect::Action::FinishApSwitch) { return finishSwitchToAP(); }
+    scheduleReconnect(action);
+    return ESP_OK;
 }
 
 void WIFI::completeApSwitch(bool timeout)
 {
     LifecycleGuard guard(m_lifecycleMutex, 0);
-    if (!guard.locked || m_scanActive)
-    {
-        // Keep the gate pending; the one-shot retries.
-        if (m_apGate.pending()) { m_reconnectPending = true; deferConnection(); }
-        return;
-    }
-    if (m_closing.load() || m_deinitializing.load())
-    {
-        m_apGate.cancel();
-        return;
-    }
-    const bool proceed = timeout ? m_apGate.completeOnTimeout(esp_timer_get_time()) : m_apGate.complete();
-    if (!proceed)
-    {
-        if (timeout && m_apGate.pending()) { m_reconnectPending = true; deferConnection(); }
-        return;
-    }
-    m_reconnectPending = false;
-    // finishSwitchToAP() sets State::ERROR itself on failure.
-    (void)finishSwitchToAP();
+    const auto action = m_reconnect.onApCompletion(reconnectContext(guard.locked), timeout, esp_timer_get_time);
+    if (action == Reconnect::Action::FinishApSwitch) { (void)finishSwitchToAP(); }
+    else { scheduleReconnect(action); }
 }
 
 esp_err_t WIFI::finishSwitchToAP()
@@ -655,15 +628,18 @@ err:
 
 void WIFI::resumeConnection()
 {
-    // Called with the lifecycle lock, never from the HTTP task's request filter.
-    if (m_closing.load() || !m_reconnectPending.load()) { return; }
-    if (esp_event_post(WIFI_INTERNAL_EVENT, WIFI_INT_EVENT_RESUME, nullptr, 0, 0) != ESP_OK) { deferConnection(); }
+    scheduleReconnect(m_reconnect.onResumeRequested(m_closing));
 }
 
-void WIFI::deferConnection()
+void WIFI::scheduleReconnect(Reconnect::Action action)
 {
-    m_reconnectPending = true;
-    if (!m_closing.load() && m_reconnectTimer)
+    if (action == Reconnect::Action::PostResume)
+    {
+        if (esp_event_post(WIFI_INTERNAL_EVENT, WIFI_INT_EVENT_RESUME, nullptr, 0, 0) == ESP_OK) { return; }
+        action = m_reconnect.defer(m_closing);
+    }
+
+    if (action == Reconnect::Action::ArmRetry && m_reconnectTimer)
     {
         // INVALID_STATE means a retry is already scheduled; no idle polling timer is kept running.
         const esp_err_t ret = esp_timer_start_once(m_reconnectTimer, 100000);
@@ -674,13 +650,7 @@ void WIFI::deferConnection()
 void WIFI::reconnectTimer(void* arg)
 {
     auto* manager = static_cast<WIFI*>(arg);
-    if (!manager->m_closing.load() && manager->m_reconnectPending.load())
-    {
-        if (esp_event_post(WIFI_INTERNAL_EVENT, WIFI_INT_EVENT_RESUME, nullptr, 0, 0) != ESP_OK)
-        {
-            manager->deferConnection();
-        }
-    }
+    manager->resumeConnection();
 }
 
 void WIFI::onClientConnected(const ClientConnectCallback& callback)

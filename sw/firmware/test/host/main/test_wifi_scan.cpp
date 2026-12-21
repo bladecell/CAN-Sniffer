@@ -53,12 +53,131 @@ static void test_completion_is_one_shot_and_teardown_rejects_late_events(void)
   TEST_ASSERT_EQUAL_INT(false, gate.accept());
 }
 
-static void test_ap_restoration_never_starts_sta_reconnect(void)
+static void test_busy_disconnect_defers_until_scan_releases_the_radio(void)
 {
-  TEST_ASSERT_EQUAL_INT(false, wifi_scan::mayReconnect(true, false, false));
-  TEST_ASSERT_EQUAL_INT(false, wifi_scan::mayReconnect(false, true, false));
-  TEST_ASSERT_EQUAL_INT(false, wifi_scan::mayReconnect(false, false, true));
-  TEST_ASSERT_EQUAL_INT(true, wifi_scan::mayReconnect(false, false, false));
+  using namespace wifi_scan;
+  using Action = ReconnectController::Action;
+  using Event = ReconnectController::StaEvent;
+  ReconnectController controller;
+  std::atomic<bool> closing{false}, deinitializing{false};
+  ReconnectController::Context context{true, closing, deinitializing};
+
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onStaEvent(Event::Disconnected, context, false));
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onStaEvent(Event::Resume, context, false));
+
+  context.busy = false;
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::RetrySta, controller.onStaEvent(Event::Resume, context, false));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onStaEvent(Event::Resume, context, false));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onResumeRequested(closing));
+}
+
+static void test_resume_post_failure_and_sta_connect_failure_schedule_one_shot_work(void)
+{
+  using Controller = wifi_scan::ReconnectController;
+  using Action = Controller::Action;
+  using Event = Controller::StaEvent;
+  Controller controller;
+  std::atomic<bool> closing{false}, deinitializing{false};
+  const Controller::Context idle{false, closing, deinitializing};
+
+  TEST_ASSERT_EQUAL_INT(Action::NotifyDisconnected, controller.onStaEvent(Event::Disconnected, idle, false));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onDisconnectNotified(closing));
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.defer(closing));  // Posting failed.
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::RetrySta, controller.onStaEvent(Event::Resume, idle, false));
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.defer(closing));  // Connect failed.
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::StartApSwitch, controller.onStaEvent(Event::Resume, idle, false, true));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onResumeRequested(closing));
+}
+
+static void test_ap_only_resume_clears_work_after_scan_restores_mode(void)
+{
+  using Controller = wifi_scan::ReconnectController;
+  using Action = Controller::Action;
+  using Event = Controller::StaEvent;
+  Controller controller;
+  std::atomic<bool> closing{false}, deinitializing{false};
+  Controller::Context context{true, closing, deinitializing};
+
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onStaEvent(Event::Disconnected, context, true));
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onStaEvent(Event::Resume, context, true));
+  context.busy = false;
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onStaEvent(Event::Resume, context, true));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onStaEvent(Event::Disconnected, context, true));
+}
+
+static void test_ap_stop_and_timeout_compete_to_finish_once_after_scan(void)
+{
+  using Controller = wifi_scan::ReconnectController;
+  using Action = Controller::Action;
+  using Event = Controller::StaEvent;
+  Controller controller;
+  std::atomic<bool> closing{false}, deinitializing{false};
+  Controller::Context context{false, closing, deinitializing};
+  int64_t now = 1000;
+  const auto clock = [&] { return now; };
+
+  TEST_ASSERT_EQUAL_INT(true, controller.canStartApSwitch(context));
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onApDriverStopped(true, now, closing));
+  TEST_ASSERT_EQUAL_INT(true, controller.apSwitchPending());
+  TEST_ASSERT_EQUAL_INT(Action::CheckApTimeout, controller.onStaEvent(Event::Resume, context, false, true));
+  now = 100999;
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onApCompletion(context, true, clock));
+  context.busy = true;
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onApCompletion(context, false, clock));
+  TEST_ASSERT_EQUAL_INT(true, controller.apSwitchPending());
+  context.busy = false;
+  TEST_ASSERT_EQUAL_INT(Action::FinishApSwitch, controller.onApCompletion(context, false, clock));
+  now = 101000;
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onApCompletion(context, true, clock));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onResumeRequested(closing));
+
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onApDriverStopped(true, 1000, closing));
+  TEST_ASSERT_EQUAL_INT(Action::FinishApSwitch, controller.onApCompletion(context, true, clock));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onApCompletion(context, false, clock));
+  TEST_ASSERT_EQUAL_INT(Action::FinishApSwitch, controller.onApDriverStopped(false, now, closing));
+}
+
+static void test_teardown_suppresses_actions_and_clears_deferred_work_before_reopen(void)
+{
+  using Controller = wifi_scan::ReconnectController;
+  using Action = Controller::Action;
+  using Event = Controller::StaEvent;
+  Controller controller;
+  std::atomic<bool> closing{false}, deinitializing{true};
+  Controller::Context context{false, closing, deinitializing};
+  const auto clock = [] { return int64_t{101000}; };
+
+  TEST_ASSERT_EQUAL_INT(false, controller.canStartApSwitch(context));
+  TEST_ASSERT_EQUAL_INT(Action::PostResume, controller.onResumeRequested(closing));
+  deinitializing = false;
+  TEST_ASSERT_EQUAL_INT(true, controller.canStartApSwitch(context));
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onApDriverStopped(true, 1000, closing));
+  deinitializing = true;
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onApCompletion(context, true, clock));
+  TEST_ASSERT_EQUAL_INT(false, controller.apSwitchPending());
+
+  deinitializing = false;
+  TEST_ASSERT_EQUAL_INT(Action::ArmRetry, controller.onApDriverStopped(true, 1000, closing));
+  closing = true;
+  context.busy = true;
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onStaEvent(Event::Disconnected, context, false));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onStaEvent(Event::Resume, context, false));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onApCompletion(context, false, clock));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onResumeRequested(closing));
+  TEST_ASSERT_EQUAL_INT(true, controller.apSwitchPending());
+  controller.cancelApSwitch();
+  controller.clearReconnect();
+  context.busy = false;
+  closing = false;
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onApCompletion(context, false, clock));
+  TEST_ASSERT_EQUAL_INT(Action::None, controller.onStaEvent(Event::Resume, context, false));
 }
 
 static void test_sta_without_ssid_falls_back_to_ap(void)
@@ -169,7 +288,11 @@ extern "C" void run_wifi_scan_tests(void)
   RUN_TEST(test_scan_admission);
   RUN_TEST(test_scan_expiry_and_hostile_ssid);
   RUN_TEST(test_completion_is_one_shot_and_teardown_rejects_late_events);
-  RUN_TEST(test_ap_restoration_never_starts_sta_reconnect);
+  RUN_TEST(test_busy_disconnect_defers_until_scan_releases_the_radio);
+  RUN_TEST(test_resume_post_failure_and_sta_connect_failure_schedule_one_shot_work);
+  RUN_TEST(test_ap_only_resume_clears_work_after_scan_restores_mode);
+  RUN_TEST(test_ap_stop_and_timeout_compete_to_finish_once_after_scan);
+  RUN_TEST(test_teardown_suppresses_actions_and_clears_deferred_work_before_reopen);
   RUN_TEST(test_sta_without_ssid_falls_back_to_ap);
   RUN_TEST(test_ap_fallback_waits_for_the_stop_event_once);
   RUN_TEST(test_stale_resume_before_the_deadline_does_not_finish_the_ap_switch);

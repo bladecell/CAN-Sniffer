@@ -83,10 +83,96 @@ private:
     std::atomic<int64_t> deadlineUs{0};
 };
 
-inline bool mayReconnect(bool apOnly, bool closing, bool scanning)
+// The adapter holds the lifecycle lock for driver actions. Busy events can only defer work.
+class ReconnectController
 {
-    return !apOnly && !closing && !scanning;
-}
+public:
+    enum class StaEvent { Disconnected, Resume, Other };
+    enum class Action
+    {
+        None, NotifyDisconnected, PostResume, ArmRetry, RetrySta, StartApSwitch, CheckApTimeout, FinishApSwitch
+    };
+
+    struct Context
+    {
+        bool busy;  // Lifecycle lock unavailable or scan still active.
+        const std::atomic<bool>& closing;
+        const std::atomic<bool>& deinitializing;
+    };
+
+    Action onStaEvent(StaEvent event, const Context& context, bool apOnly, bool retriesExhausted = false)
+    {
+        if (context.closing.load()) { return Action::None; }
+        if (context.busy) { return defer(context.closing); }
+        if (event == StaEvent::Resume && apSwitch_.pending()) { return Action::CheckApTimeout; }
+
+        const bool closed = context.closing.load();
+        if (apOnly || closed)
+        {
+            if (event != StaEvent::Disconnected) { clearReconnect(); }
+            return Action::None;
+        }
+        if (event == StaEvent::Disconnected) { return Action::NotifyDisconnected; }
+        if (event != StaEvent::Resume || !pending_.exchange(false)) { return Action::None; }
+        return retriesExhausted ? Action::StartApSwitch : Action::RetrySta;
+    }
+
+    Action onDisconnectNotified(const std::atomic<bool>& closing)
+    {
+        pending_.store(true);
+        return onResumeRequested(closing);
+    }
+
+    Action onResumeRequested(const std::atomic<bool>& closing) const
+    {
+        return !closing.load() && pending_.load() ? Action::PostResume : Action::None;
+    }
+
+    Action defer(const std::atomic<bool>& closing)
+    {
+        pending_.store(true);
+        return closing.load() ? Action::None : Action::ArmRetry;
+    }
+
+    bool canStartApSwitch(const Context& context)
+    {
+        if (context.busy || context.closing.load() || context.deinitializing.load())
+        {
+            pending_.store(!context.closing.load());
+            return false;
+        }
+        return true;
+    }
+
+    Action onApDriverStopped(bool wasRunning, int64_t nowUs, const std::atomic<bool>& closing)
+    {
+        return apSwitch_.begin(wasRunning, nowUs) ? Action::FinishApSwitch : defer(closing);
+    }
+
+    template <typename Clock>
+    Action onApCompletion(const Context& context, bool timeout, Clock nowUs)
+    {
+        if (context.busy) { return apSwitch_.pending() ? defer(context.closing) : Action::None; }
+        if (context.closing.load() || context.deinitializing.load())
+        {
+            cancelApSwitch();
+            return Action::None;
+        }
+        const bool proceed = timeout ? apSwitch_.completeOnTimeout(nowUs()) : apSwitch_.complete();
+        if (!proceed) { return timeout && apSwitch_.pending() ? defer(context.closing) : Action::None; }
+
+        clearReconnect();
+        return Action::FinishApSwitch;
+    }
+
+    void clearReconnect() { pending_.store(false); }
+    void cancelApSwitch() { apSwitch_.cancel(); }
+    bool apSwitchPending() const { return apSwitch_.pending(); }
+
+private:
+    std::atomic<bool> pending_{false};
+    ApSwitchGate apSwitch_;
+};
 
 // STA-only with no SSID cannot connect (esp_wifi_connect fails at once), so no disconnect event ever drives the retry-then-AP fallback.
 inline bool staNeedsApFallback(bool staOnly, bool ssidEmpty)
