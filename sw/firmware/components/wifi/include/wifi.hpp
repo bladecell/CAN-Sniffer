@@ -23,6 +23,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "wifi_ap_warning.hpp"
 #include "wifi_scan_policy.hpp"
 
 class WIFI
@@ -135,11 +136,7 @@ public:
     // applied config, so the AP fallback after a failed STA connect counts as well.
     bool isApOpen() const
     {
-        return (m_config.mode == WIFI_MODE_AP || m_config.mode == WIFI_MODE_APSTA) && m_config.auth_mode == WIFI_AUTH_OPEN;
-    }
-    std::string getSSID() const
-    {
-        return m_config.ssid;
+        return m_apWarning.isOpen();
     }
 
     // Client management
@@ -219,6 +216,8 @@ private:
 
     // Configuration
     Config m_config;
+    wifi::ApWarning m_apWarning;
+    void publishApWarning();  // Called with m_lifecycleMutex held after changing m_config.
 
     esp_err_t setAPConfig();
     esp_err_t setSTAConfig();

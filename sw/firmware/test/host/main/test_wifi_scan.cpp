@@ -1,3 +1,4 @@
+#include "../../../components/wifi/include/wifi_ap_warning.hpp"
 #include "../../../components/wifi/include/wifi_scan_policy.hpp"
 #include "../../../components/wifi/include/wifi_deinit_plan.hpp"
 #include "../../../main/include/wifi_scan_http.hpp"
@@ -10,6 +11,20 @@
 #else
 #include "unity.h"
 #endif
+
+static void test_open_ap_warning_tracks_published_config(void)
+{
+  wifi::ApWarning warning;
+  TEST_ASSERT_EQUAL_INT(false, warning.isOpen());
+  warning.publish(false, true);  // STA only, with an open AP configured for fallback.
+  TEST_ASSERT_EQUAL_INT(false, warning.isOpen());
+  warning.publish(true, true);  // Fallback enables that AP.
+  TEST_ASSERT_EQUAL_INT(true, warning.isOpen());
+  warning.publish(true, false);  // Reinit with a secured AP must not retain the old warning.
+  TEST_ASSERT_EQUAL_INT(false, warning.isOpen());
+  warning.publish(false, false);
+  TEST_ASSERT_EQUAL_INT(false, warning.isOpen());
+}
 
 static void test_scan_admission(void)
 {
@@ -285,6 +300,7 @@ static void test_deinit_keeps_mdns_up_when_the_driver_stop_fails(void)
 
 extern "C" void run_wifi_scan_tests(void)
 {
+  RUN_TEST(test_open_ap_warning_tracks_published_config);
   RUN_TEST(test_scan_admission);
   RUN_TEST(test_scan_expiry_and_hostile_ssid);
   RUN_TEST(test_completion_is_one_shot_and_teardown_rejects_late_events);

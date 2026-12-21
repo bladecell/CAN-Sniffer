@@ -96,6 +96,7 @@ esp_err_t WIFI::init(const Config& config)
     }
 
     m_config = config;
+    publishApWarning();
     m_scan = {};
     m_scanFault = false;
     m_reconnect.clearReconnect();
@@ -158,6 +159,12 @@ esp_err_t WIFI::init(const Config& config)
 err:
     setState(State::ERROR);
     return ret;
+}
+
+void WIFI::publishApWarning()
+{
+    m_apWarning.publish(m_config.mode == WIFI_MODE_AP || m_config.mode == WIFI_MODE_APSTA,
+                        m_config.auth_mode == WIFI_AUTH_OPEN);
 }
 
 esp_err_t WIFI::setAPConfig()
@@ -612,6 +619,7 @@ esp_err_t WIFI::finishSwitchToAP()
     }
 
     m_config.mode = WIFI_MODE_AP;
+    publishApWarning();
 
     ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP), "Failed to set WiFi mode", goto err);
 
