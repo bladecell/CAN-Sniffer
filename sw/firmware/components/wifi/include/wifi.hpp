@@ -167,8 +167,10 @@ private:
     void runScan();
     void scanDone(const wifi_event_sta_scan_done_t* event);
     esp_err_t cancelScan();
+    using Reconnect = wifi_scan::ReconnectController;
+    Reconnect::Context reconnectContext(bool locked) const { return {!locked || m_scanActive, m_closing, m_deinitializing}; }
     void resumeConnection();
-    void deferConnection();
+    void scheduleReconnect(Reconnect::Action action);
     void completeApSwitch(bool timeout);
     esp_err_t finishSwitchToAP();
     static void reconnectTimer(void* arg);
@@ -190,8 +192,7 @@ private:
     std::atomic<bool> m_closing{true};
     std::atomic<bool> m_deinitializing{false};
     struct DeinitOps;
-    std::atomic<bool> m_reconnectPending{false};
-    wifi_scan::ApSwitchGate m_apGate;
+    Reconnect m_reconnect;
     WIFI(const WIFI&)            = delete;
     WIFI& operator=(const WIFI&) = delete;
     // Event handler
