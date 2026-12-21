@@ -394,6 +394,7 @@ struct WIFI::DeinitOps
         xSemaphoreGive(w.m_mutex);
         w.m_scan = {};
         w.m_reconnect.clearReconnect();
+        w.m_apWarning.publish(false, false);
     }
 };
 
@@ -618,17 +619,19 @@ esp_err_t WIFI::finishSwitchToAP()
         m_netif_ap = esp_netif_create_default_wifi_ap();
     }
 
+    ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP), "Failed to set WiFi mode", goto err);
+
     m_config.mode = WIFI_MODE_AP;
     publishApWarning();
 
-    ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP), "Failed to set WiFi mode", goto err);
-
-    ERROR_CHECK(setAPConfig(), "Failed to set AP config", goto err);
+    ERROR_CHECK(setAPConfig(), "Failed to set AP config", goto errNoAp);
 
     setState(State::INITIALIZED);
-    ERROR_CHECK(start(), "Failed to start AP", goto err);
+    ERROR_CHECK(start(), "Failed to start AP", goto errNoAp);
 
     return ESP_OK;
+errNoAp:
+    m_apWarning.publish(false, false);  // The AP did not come up.
 err:
     setState(State::ERROR);
     return ESP_FAIL;
