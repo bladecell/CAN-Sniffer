@@ -1,5 +1,6 @@
 #include "webserver.hpp"
 
+#include <algorithm>
 #include <sys/param.h>
 #include <sys/stat.h>
 
@@ -1168,7 +1169,7 @@ static bool pump_stored_file(Response& response, FILE* file, size_t size)
         {
             return read == size && ferror(file) == 0 ? http_stream::Read::Done : http_stream::Read::Failed;
         }
-        n = fread(chunk, 1, capacity, file);
+        n = fread(chunk, 1, std::min(capacity, size - read), file);  // a file that grew never sends past `size`
         if (n == 0) { return http_stream::Read::Failed; }
         read += n;
         return http_stream::Read::Data;
