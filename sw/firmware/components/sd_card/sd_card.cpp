@@ -176,6 +176,8 @@ void SDCard::Operation::release()
         else
         {
             ESP_LOGE(TAG, "Refusing to release SD operation from a non-owner task");
+            // The lease stays held, but the stream handle must not leak.
+            sd_file::closeBefore(file_, [](esp_err_t) {});
         }
         owner_      = nullptr;
         owner_task_ = nullptr;
