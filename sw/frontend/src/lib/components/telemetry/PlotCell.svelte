@@ -256,7 +256,7 @@
 
 <style>
   /* Active plot: a 3 px accent bar inset 22 px top and bottom (mockup .mark). */
-  .cell[aria-current='true']::before {
+  .cell[aria-current='true']::after {
     content: '';
     position: absolute;
     left: 0;
@@ -274,9 +274,22 @@
     min-width: 0;
     padding: 10px 18px 6px 20px;
     border-radius: var(--r-card);
+    isolation: isolate;
+  }
+  /* Fill and blur sit on a ::before: a blurred cell would drop the blur of its tooltip (nested glass). */
+  .cell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
     background: var(--card);
     -webkit-backdrop-filter: var(--card-blur);
     backdrop-filter: var(--card-blur);
+  }
+  /* A tall tooltip may reach past its cell: that cell paints above the next one. */
+  .cell:not(.fs):has(:global(.tip)) {
+    z-index: 1;
   }
   /* Full screen: a viewport overlay. The overview stays pinned below it (PlotOverview). */
   /* Full screen covers the page and the nav dock. Opaque, so nothing shows through; the pinned overview sits at its bottom. */
@@ -289,7 +302,9 @@
     padding: calc(14px + env(safe-area-inset-top, 0px)) 30px 220px 32px;
     border-radius: 0;
     background: var(--float-solid);
-    overflow: hidden;
+  }
+  .cell.fs::before {
+    display: none;
   }
   /* One row of 44 px: the legend (names, ellipsis) and the tools. */
   .head {
