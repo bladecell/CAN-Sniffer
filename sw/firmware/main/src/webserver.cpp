@@ -11,8 +11,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
-#include <optional>
 #include <string>
 
 #include "api_routes.hpp"
@@ -61,6 +59,7 @@
 #include "sd_card.hpp"
 #include "settings_validation.hpp"
 #include "storage_paths.hpp"
+#include "stored_file_sd.hpp"
 #include "wifi.hpp"
 #include "wifi_scan_http.hpp"
 
@@ -1165,17 +1164,18 @@ esp_err_t g_pid_file_read_handler(httpd_req_t* req, void* arg)
     }
     // Held until the stream ends: no PUT or DELETE renames the file under the open handle, recover() never meets a half-done save.
     SingleFlight::Guard slot(pid_file_store::flight());
-    FILE*             fd   = nullptr;
+    auto              file = stored_file::flashFile();
     size_t            size = 0;
-    const auto        st   = pid_file_store::openRead(slot, pid_file_store::Dirs{}, ref, fd, size);
+    const auto        st   = pid_file_store::openRead(slot, pid_file_store::Dirs{}, ref, file, size);
     if (st != pid_file_store::Status::Ok)
     {
         return send_pid_file_problem(req, st);
     }
+    FILE* const fd = file.get();
     if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
         httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK)
     {
-        (void)fclose(fd);
+        file.reset();
         return send_pid_file_problem(req, pid_file_store::Status::IoError);
     }
     char   chunk[1024];
@@ -1189,13 +1189,13 @@ esp_err_t g_pid_file_read_handler(httpd_req_t* req, void* arg)
         }
         if (httpd_resp_send_chunk(req, chunk, got) != ESP_OK)
         {
-            (void)fclose(fd);
+            file.reset();
             return ESP_FAIL;
         }
         sent += got;
     }
     const bool complete = sent == size && ferror(fd) == 0;
-    (void)fclose(fd);
+    file.reset();
     if (!complete && sent == 0)
     {
         return send_pid_file_problem(req, pid_file_store::Status::IoError);
@@ -1240,21 +1240,20 @@ esp_err_t g_dashboards_handler(httpd_req_t* req, void* arg)
     const FixedText<256> configured = SUPERVISOR::getInstance().get_dashboards_path();
     const char*          paths[2]   = {nullptr, nullptr};
     const size_t         n          = dashboards_store::candidates(configured.c_str(), paths);
-    // Declared before the file so the file closes first; held while an SD file is streamed.
-    std::optional<SDCard::Operation> lease;
-    auto available = [&lease](const char* path) {
-        lease.reset();
-        if (!storage_paths::usesSdCard(path))
-        {
-            return true;
-        }
-        lease.emplace(SDCard::getInstance().acquire_operation(SD_FILE_READ_OPERATION_TIMEOUT, true));
-        return static_cast<bool>(*lease);
-    };
-    FILE*       fd     = nullptr;
+    auto        file   = stored_file::deviceFile();
     size_t      size   = 0;
     const char* served = nullptr;
-    const auto  st     = dashboards_store::openFirst(slot, paths, n, available, fd, size, served);
+    const auto open = [&](const char* path)
+    {
+        const auto medium = stored_file::mediumFor(path);
+        const auto admission = file.enterRead(path, medium, SD_FILE_READ_OPERATION_TIMEOUT);
+        if (admission != ESP_OK)
+        {
+            return medium == stored_file::Medium::Sd ? dashboards_store::Status::NotFound : dashboards_store::Status::Busy;
+        }
+        return dashboards_store::openRead(file, size);
+    };
+    const auto st = dashboards_store::openFirst(slot, paths, n, open, served);
     if (st != dashboards_store::Status::Ok)
     {
         const dashboards_store::Problem p = dashboards_store::describe(st);
@@ -1264,7 +1263,6 @@ esp_err_t g_dashboards_handler(httpd_req_t* req, void* arg)
     {
         ESP_LOGW(TAG, "Dashboards file %s not usable, serving %s", paths[0], served);
     }
-    std::unique_ptr<FILE, int (*)(FILE*)> file(fd, fclose);
     if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
         httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK ||
         httpd_resp_set_hdr(req, "X-Dashboards-Path", served) != ESP_OK)

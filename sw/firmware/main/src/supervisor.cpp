@@ -10,10 +10,8 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <optional>
 
 #include "application_components.hpp"
-#include "atomic_file.hpp"
 #include "battery.hpp"
 #include "sd_health.hpp"
 #include "webserver.hpp"
@@ -43,6 +41,7 @@
 #include "settings.hpp"
 #include "settings_validation.hpp"
 #include "storage_paths.hpp"
+#include "stored_file_sd.hpp"
 #include "utilities.h"
 
 static const char* TAG = "SUPERVISOR";
@@ -52,7 +51,6 @@ static const char* TAG = "SUPERVISOR";
 static RTC_NOINIT_ATTR uint32_t s_errorMagic;
 static RTC_NOINIT_ATTR uint32_t s_errorRestarts;
 
-#define MOUNT_POINT "/sdcard"
 
 namespace
 {
@@ -162,51 +160,6 @@ bool sleepWaitForButton(uint32_t ms, uint8_t sources)
     return pressed;
 }
 
-// SDCard accepts either leading-slash form for a relative path and one trailing
-// slash.  Normalize those accepted spellings before comparing copy endpoints.
-bool canonical_sd_relative_path(const char* path, std::string& canonical_path)
-{
-    if (!SDCard::is_path_under(path, MOUNT_POINT))
-    {
-        return false;
-    }
-
-    const char* relative_path = path + strlen(MOUNT_POINT);
-    if (SDCard::validate_relative_path(relative_path, true) != ESP_OK)
-    {
-        return false;
-    }
-
-    if (*relative_path == '/')
-    {
-        ++relative_path;
-    }
-
-    canonical_path = relative_path;
-    if (!canonical_path.empty() && canonical_path.back() == '/')
-    {
-        canonical_path.pop_back();
-    }
-
-    // FAT filename matching is case-insensitive for ASCII characters.  Do the
-    // fold locally instead of using locale-sensitive ctype helpers or probing
-    // the filesystem (which could race with the subsequent copy).
-    for (char& character : canonical_path)
-    {
-        const unsigned char byte = static_cast<unsigned char>(character);
-        if (byte >= static_cast<unsigned char>('a') && byte <= static_cast<unsigned char>('z'))
-        {
-            character = static_cast<char>(byte - ('a' - 'A'));
-        }
-    }
-
-    return true;
-}
-
-bool is_confirmed_missing_errno(int error_number)
-{
-    return error_number == ENOENT || error_number == ENOTDIR;
-}
 }  // namespace
 
 SUPERVISOR::SUPERVISOR() : core_(operations(this))
@@ -473,55 +426,21 @@ SUPERVISOR::PidDefinitionSaveResult SUPERVISOR::save_pid_def_to_json(const char*
         return {ESP_ERR_NO_MEM, false};
     }
 
-    const size_t len = strlen(jsonString);
-    esp_err_t    ret = ESP_OK;
-
+    const auto medium = stored_file::mediumFor(path);
+    auto file = stored_file::deviceFile();
+    const auto admission = file.enter(path, medium, SD_OPERATION_TIMEOUT_TICKS);
+    if (admission != ESP_OK)
     {
-        // Only the SD card needs the operation lease; /userdata is flash.
-        std::optional<SDCard::Operation> operation;
-        if (storage_paths::usesSdCard(path))
-        {
-            operation.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true));
-            if (!*operation)
-            {
-                free(jsonString);
-                return {operation->status(), operation->status() == ESP_ERR_TIMEOUT};
-            }
-        }
-
-        // Temp file, fsync, rename: a failed or interrupted save keeps the previous PID file (SUP-2).
-        const int64_t deadline = esp_timer_get_time() + sd_health::kOpDeadlineUs;
-        const auto    expired  = [deadline] { return esp_timer_get_time() >= deadline; };
-        switch (atomic_file::write(path, jsonString, len, expired))
-        {
-            case atomic_file::Result::Ok:
-                break;
-            case atomic_file::Result::TimedOut:
-                ESP_LOGE(TAG, "Saving PID definitions to %s exceeded %d ms; previous file kept", path,
-                         static_cast<int>(sd_health::kOpDeadlineUs / 1000));
-                ret = ESP_ERR_TIMEOUT;
-                break;
-            case atomic_file::Result::PathTooLong:
-                ret = ESP_ERR_INVALID_ARG;
-                break;
-            case atomic_file::Result::NoMem:
-                ret = ESP_ERR_NO_MEM;
-                break;
-            default:
-                ESP_LOGE(TAG, "Failed to save PID definitions to %s; previous file kept", path);
-                ret = ESP_FAIL;
-                break;
-        }
-        if (operation.has_value())
-        {
-            SDCard::getInstance().report_io(ret);
-        }
+        free(jsonString);
+        return {admission, medium == stored_file::Medium::Sd && admission == ESP_ERR_TIMEOUT};
     }
-
+    const auto ret = file.replace(jsonString, strlen(jsonString), true);
+    file.reset();
     free(jsonString);
 
     if (ret != ESP_OK)
     {
+        ESP_LOGE(TAG, "Saving PID definitions to %s failed: %s", path, esp_err_to_name(ret));
         return {ret, false};
     }
 
@@ -552,26 +471,17 @@ esp_err_t SUPERVISOR::load_pid_def_from_json(const char* path)
     size_t bytes_read = 0;
 
     {
-        std::optional<SDCard::Operation> operation;
-        if (storage_paths::usesSdCard(path))
+        auto file = stored_file::deviceFile();
+        const auto admission = file.enterRead(path, stored_file::mediumFor(path), SD_OPERATION_TIMEOUT_TICKS);
+        if (admission != ESP_OK)
         {
-            operation.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true));
-            if (!*operation)
-            {
-                return operation->status();
-            }
+            return admission;
         }
-
-        if (!storage_paths::readOnly(path))
-        {
-            atomic_file::recover(path);  // finish a save that power loss interrupted
-        }
-
         struct stat st;
-        if (stat(path, &st) != 0)
+        if (file.stat(st) != 0)
         {
             const int stat_errno = errno;
-            if (is_confirmed_missing_errno(stat_errno))
+            if (stored_file::missing(stat_errno))
             {
                 ESP_LOGW(TAG, "JSON file not found (expected on first boot or missing): %s", path);
                 return ESP_ERR_NOT_FOUND;
@@ -607,50 +517,23 @@ esp_err_t SUPERVISOR::load_pid_def_from_json(const char* path)
             }
         }
 
-        FILE* f = fopen(path, "r");
-        if (f == nullptr)
+        const int open_errno = file.openRead("r");
+        if (open_errno != 0)
         {
-            const int open_errno = errno;
             ESP_LOGE(TAG, "Failed to open file for reading: %s (errno %d)", path, open_errno);
             free(buffer);
-            return is_confirmed_missing_errno(open_errno) ? ESP_ERR_NOT_FOUND : ESP_FAIL;
+            return stored_file::missing(open_errno) ? ESP_ERR_NOT_FOUND : ESP_FAIL;
         }
 
-        errno              = 0;
-        bytes_read         = fread(buffer, 1, file_size, f);
-        bool read_complete = bytes_read == file_size && ferror(f) == 0;
-
-        // A successful fixed-size fread alone does not prove that the source
-        // did not grow after stat().  Require EOF and an unchanged file size.
-        if (read_complete)
-        {
-            errno = 0;
-            if (fgetc(f) != EOF)
-            {
-                read_complete = false;
-            }
-        }
-        if (ferror(f) != 0)
-        {
-            read_complete = false;
-        }
-
-        struct stat after_read;
-        errno               = 0;
-        const int fstat_ret = fstat(fileno(f), &after_read);
-        if (fstat_ret != 0 || after_read.st_size != st.st_size)
-        {
-            read_complete = false;
-        }
-
-        const int close = fclose(f);
-
-        if (!read_complete || close != 0)
+        const auto read = file.readExact(buffer, file_size);
+        const int close = file.close();
+        if (read != ESP_OK || close != 0)
         {
             ESP_LOGE(TAG, "Failed to read a complete, consistent JSON file from %s", path);
             free(buffer);
             return ESP_FAIL;
         }
+        bytes_read = file_size;
     }
 
     buffer[bytes_read] = '\0';
@@ -716,71 +599,6 @@ esp_err_t SUPERVISOR::load_pid_def_from_json(const char* path)
     }
 
     ESP_LOGI(TAG, "Successfully loaded PID definitions from %s", path);
-    return ESP_OK;
-}
-
-esp_err_t SUPERVISOR::copy_file(const char* src_path, const char* dest_path)
-{
-    if (src_path == nullptr || dest_path == nullptr)
-    {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    std::string canonical_source;
-    std::string canonical_destination;
-    if (!canonical_sd_relative_path(src_path, canonical_source) ||
-        !canonical_sd_relative_path(dest_path, canonical_destination))
-    {
-        ESP_LOGE("FileOps", "Refusing file copy outside /sdcard: %s -> %s", src_path, dest_path);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (canonical_source == canonical_destination)
-    {
-        ESP_LOGE("FileOps", "Refusing to copy a file onto itself: %s -> %s", src_path, dest_path);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    esp_err_t ret = ESP_FAIL;
-    {
-        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT_TICKS, true);
-        if (!operation)
-        {
-            return operation.status();
-        }
-
-        // Temp file in the destination directory, then rename over it: a failed copy, a full card or a destination that
-        // is the same file as the source under a FAT 8.3 alias leaves the old destination intact (identity cannot be
-        // tested on FAT: st_ino is not unique there).
-        const int64_t deadline = esp_timer_get_time() + sd_health::kOpDeadlineUs;
-        const auto    expired  = [deadline] { return esp_timer_get_time() >= deadline; };
-        switch (atomic_file::copy(src_path, dest_path, expired))
-        {
-            case atomic_file::Result::Ok:
-                ret = ESP_OK;
-                break;
-            case atomic_file::Result::TimedOut:
-                ret = ESP_ERR_TIMEOUT;
-                break;
-            case atomic_file::Result::PathTooLong:
-                ret = ESP_ERR_INVALID_ARG;
-                break;
-            case atomic_file::Result::NoMem:
-                ret = ESP_ERR_NO_MEM;
-                break;
-            default:
-                ret = ESP_FAIL;
-                break;
-        }
-        SDCard::getInstance().report_io(ret);
-    }
-    if (ret != ESP_OK)
-    {
-        ESP_LOGE("FileOps", "Copy %s -> %s failed: %s", src_path, dest_path, esp_err_to_name(ret));
-        return ret;
-    }
-
-    ESP_LOGI("FileOps", "Successfully copied %s to %s", src_path, dest_path);
     return ESP_OK;
 }
 

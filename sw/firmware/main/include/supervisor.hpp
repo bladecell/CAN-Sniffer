@@ -137,7 +137,6 @@ public:
     PidDefinitionSaveResult save_pid_def_to_json(const char* path);
     // `path` under /sdcard, /defaults or /userdata. Only /sdcard takes the SD lease; /defaults is read-only.
     esp_err_t               load_pid_def_from_json(const char* path);
-    esp_err_t               copy_file(const char* src_path, const char* dest_path);
 
     // Application event only: the core guards RUNNING -> NOT_CONNECTED.
     void notify_disconnected() { core_.disconnected(); }

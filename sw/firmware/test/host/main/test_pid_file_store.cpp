@@ -103,12 +103,12 @@ void test_write_read_replace_delete_round_trip(void)
   const std::string path = f.userdata + "/mine.json";
   TEST_ASSERT_TRUE(slurp(path).find("\"RPM\"") != std::string::npos);
 
-  FILE*  fp   = nullptr;
+  auto   fp   = stored_file::flashFile();
   size_t size = 0;
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/mine.json"), fp, size)));
-  TEST_ASSERT_NOT_NULL(fp);
+  TEST_ASSERT_NOT_NULL(fp.get());
   TEST_ASSERT_EQUAL_UINT32(slurp(path).size(), size);
-  fclose(fp);
+  fp.reset();
 
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(putText(f, "userdata/mine.json", "[]")));
   TEST_ASSERT_EQUAL_STRING("[]", slurp(path).c_str());
@@ -119,7 +119,7 @@ void test_write_read_replace_delete_round_trip(void)
   TEST_ASSERT_EQUAL_STRING("<missing>", slurp(path).c_str());
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::remove(f.dirs, ref("userdata/mine.json"), nullptr)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/mine.json"), fp, size)));
-  TEST_ASSERT_NULL(fp);
+  TEST_ASSERT_NULL(fp.get());
 }
 
 void test_read_waits_for_a_save_in_progress(void)
@@ -135,10 +135,10 @@ void test_read_waits_for_a_save_in_progress(void)
 
   SingleFlight::Guard save(pfs::flight());  // that PUT still holds the slot
   TEST_ASSERT_TRUE(save.held());
-  FILE*  fp   = nullptr;
+  auto   fp   = stored_file::flashFile();
   size_t size = 0;
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Busy), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/mine.json"), fp, size)));
-  TEST_ASSERT_NULL(fp);
+  TEST_ASSERT_NULL(fp.get());
   TEST_ASSERT_EQUAL_INT(-1, access(path.c_str(), F_OK));  // recover() did not run under the writer
   TEST_ASSERT_EQUAL_INT(0, access((path + ".bak").c_str(), F_OK));
   TEST_ASSERT_EQUAL_INT(503, pfs::describe(pfs::Status::Busy).http);
@@ -156,11 +156,32 @@ void test_defaults_are_read_only_but_readable(void)
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::ReadOnly), static_cast<int>(putText(f, "defaults/pid_def.json", kOnePid)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::ReadOnly), static_cast<int>(pfs::remove(f.dirs, ref("defaults/pid_def.json"), nullptr)));
   TEST_ASSERT_EQUAL_STRING("[]", slurp(d).c_str());
-  FILE*  fp   = nullptr;
+  auto   fp   = stored_file::flashFile();
   size_t size = 0;
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("defaults/pid_def.json"), fp, size)));
   TEST_ASSERT_EQUAL_UINT32(2, size);
-  fclose(fp);
+  fp.reset();
+}
+
+void test_pid_routes_share_the_supervisor_file_exclusion(void)
+{
+  Fixture f;
+  const auto pid = ref("userdata/mine.json");
+  const auto path = f.userdata + "/mine.json";
+  auto supervisor = stored_file::flashFile();
+  TEST_ASSERT_EQUAL(ESP_OK, supervisor.enter(path.c_str(), stored_file::Medium::Flash));
+  TEST_ASSERT_EQUAL(ESP_OK, supervisor.replace("[]", 2));
+  auto reader = stored_file::flashFile();
+  size_t size = 0;
+  SingleFlight::Guard route(pfs::flight());
+  TEST_ASSERT_EQUAL(static_cast<int>(pfs::Status::Busy), static_cast<int>(pfs::openRead(route, f.dirs, pid, reader, size)));
+  TEST_ASSERT_EQUAL(static_cast<int>(pfs::Status::Busy), static_cast<int>(putText(f, "userdata/mine.json", "[]")));
+  TEST_ASSERT_EQUAL(static_cast<int>(pfs::Status::Busy), static_cast<int>(pfs::remove(f.dirs, pid, nullptr)));
+  supervisor.reset();
+  TEST_ASSERT_EQUAL(static_cast<int>(pfs::Status::Ok), static_cast<int>(pfs::openRead(route, f.dirs, pid, reader, size)));
+  TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, supervisor.enter(path.c_str(), stored_file::Medium::Flash));
+  reader.reset();
+  TEST_ASSERT_EQUAL(ESP_OK, supervisor.enter(path.c_str(), stored_file::Medium::Flash));
 }
 
 void test_stored_active_file_cannot_be_deleted(void)
@@ -254,12 +275,12 @@ void test_non_regular_targets_never_crash(void)
 {
   Fixture f;
   TEST_ASSERT_EQUAL_INT(0, mkdir((f.userdata + "/dir.json").c_str(), 0700));
-  FILE*  fp   = nullptr;
+  auto   fp   = stored_file::flashFile();
   size_t size = 0;
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::IoError), static_cast<int>(putText(f, "userdata/dir.json", "[]")));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::remove(f.dirs, ref("userdata/dir.json"), nullptr)));
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::NotFound), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/dir.json"), fp, size)));
-  TEST_ASSERT_NULL(fp);
+  TEST_ASSERT_NULL(fp.get());
 }
 
 void test_missing_directory_and_oversize_file_are_errors_not_crashes(void)
@@ -279,10 +300,10 @@ void test_missing_directory_and_oversize_file_are_errors_not_crashes(void)
   FILE*             w = fopen(p.c_str(), "w");
   TEST_ASSERT_EQUAL_INT(0, ftruncate(fileno(w), static_cast<off_t>(input_limits::PID_FILE_MAX + 1)));
   fclose(w);
-  FILE*  fp   = nullptr;
+  auto   fp   = stored_file::flashFile();
   size_t size = 0;
   TEST_ASSERT_EQUAL_INT(static_cast<int>(pfs::Status::TooLarge), static_cast<int>(pfs::openRead(SingleFlight::Guard(pfs::flight()), f.dirs, ref("userdata/huge.json"), fp, size)));
-  TEST_ASSERT_NULL(fp);
+  TEST_ASSERT_NULL(fp.get());
 }
 }  // namespace
 
@@ -292,6 +313,7 @@ extern "C" void run_pid_file_store_tests(void)
   RUN_TEST(test_write_read_replace_delete_round_trip);
   RUN_TEST(test_read_waits_for_a_save_in_progress);
   RUN_TEST(test_defaults_are_read_only_but_readable);
+  RUN_TEST(test_pid_routes_share_the_supervisor_file_exclusion);
   RUN_TEST(test_active_file_cannot_be_deleted_but_can_be_replaced);
   RUN_TEST(test_stored_active_file_cannot_be_deleted);
   RUN_TEST(test_bad_bodies_are_rejected_and_keep_the_old_file);

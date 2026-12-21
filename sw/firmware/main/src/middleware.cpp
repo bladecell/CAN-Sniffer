@@ -1,6 +1,5 @@
 #include "middleware.hpp"
 
-#include <dirent.h>
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -11,9 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
-#include <memory>
 #include <new>
-#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -61,6 +58,7 @@
 #include "settings_validation.hpp"
 #include "single_flight.hpp"
 #include "storage_paths.hpp"
+#include "stored_file_sd.hpp"
 #include "string"
 #include "supervisor.hpp"
 #include "utilities.h"
@@ -919,41 +917,33 @@ MiddlewareJsonResult m_dtc_get(int mode)
     return json_result(root, valid_mode ? 200 : 422);
 }
 
-// One opened DTC description file. The SD lease (when the file is on the card) is held until the file is closed: members
-// are destroyed in reverse order, so the file closes before the lease is released.
 struct DtcDbFile
 {
-    std::optional<SDCard::Operation>         lease;
-    std::unique_ptr<FILE, int (*)(FILE*)> file{nullptr, fclose};
-    dtc_db::Header                           header{false, false, 0, nullptr};
-    esp_err_t                                lease_error = ESP_OK;  // acquire_operation() refused (busy, no card)
-    int                                      open_errno  = 0;       // fopen failed
+    stored_file::DeviceFile file = stored_file::deviceFile();
+    dtc_db::Header          header{false, false, 0, nullptr};
+    esp_err_t               lease_error = ESP_OK;
+    bool                    flash_busy  = false;
+    int                     open_errno  = 0;
 
-    bool usable() const { return file != nullptr && header.valid; }
+    bool usable() const { return file.get() != nullptr && header.valid; }
 
     // Opens `path` and checks the header against the file size (fstat: no FAT chain walk). Cost: one 128-byte read.
     void open(const char* path)
     {
-        file.reset();
-        lease.reset();
         header      = {false, false, 0, nullptr};
-        lease_error = ESP_OK;
         open_errno  = 0;
-        if (storage_paths::usesSdCard(path))
+        const auto medium = stored_file::mediumFor(path);
+        lease_error = file.enter(path, medium, SD_OPERATION_TIMEOUT);
+        flash_busy = medium == stored_file::Medium::Flash && lease_error == ESP_ERR_INVALID_STATE;
+        if (lease_error != ESP_OK)
         {
-            lease.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true));
-            if (!*lease)
-            {
-                lease_error = lease->status();
-                header.reason = lease_error == ESP_ERR_TIMEOUT ? "SD card busy" : "SD card not available";
-                return;
-            }
+            header.reason = flash_busy ? "Stored file busy" :
+                            lease_error == ESP_ERR_TIMEOUT ? "SD card busy" : "SD card not available";
+            return;
         }
-        errno = 0;
-        file.reset(fopen(path, "rb"));
-        if (!file)
+        open_errno = file.openRead();
+        if (open_errno != 0)
         {
-            open_errno    = errno;
             header.reason = is_confirmed_missing_errno(open_errno) ? "File not found" : "Failed to open the file";
             return;
         }
@@ -988,7 +978,7 @@ static void dtc_db_open_active(const FixedText<256>& configured, DtcDbFile& db, 
     {
         path = candidates[i];
         db.open(path);
-        if (db.usable())
+        if (db.usable() || db.flash_busy)
         {
             return;
         }
@@ -1027,6 +1017,11 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
 
     if (!db.usable())
     {
+        if (db.flash_busy)
+        {
+            cJSON_Delete(root);
+            return json_result(json_error_body("Stored file busy", "BUSY"), 503);
+        }
         if (db.lease_error != ESP_OK)
         {
             cJSON_Delete(root);
@@ -1075,9 +1070,7 @@ MiddlewareJsonResult m_dtc_description_get(const char* target_codes[], size_t co
         cJSON_AddItemToArray(dtcs_array, item);
     }
 
-    FILE* raw_file = db.file.release();
-    errno          = 0;
-    if (fclose(raw_file) != 0)
+    if (db.file.close() != 0)
     {
         cJSON_Delete(dtcs_array);
         return dtc_db_io_error(root, "Failed to close file ", path, "", 500);
@@ -1099,7 +1092,7 @@ MiddlewareJsonResult m_dtc_db_get(const char* path)
     if (path != nullptr)
     {
         db.open(path);
-        if (db.lease_error != ESP_OK)
+        if (!db.flash_busy && db.lease_error != ESP_OK)
         {
             return sd_operation_error(db.lease_error);
         }
@@ -1109,7 +1102,10 @@ MiddlewareJsonResult m_dtc_db_get(const char* path)
         dtc_db_open_active(configured, db, reported, skipped, skipped_reason);
     }
     db.file.reset();
-    db.lease.reset();
+    if (db.flash_busy)
+    {
+        return json_result(json_error_body("Stored file busy", "BUSY"), 503);
+    }
 
     cJSON* root = cJSON_CreateObject();
     if (root == nullptr)
@@ -1758,38 +1754,33 @@ constexpr size_t kMaxPidFiles = 48;
 // Appends "<dir>/<name>.json" regular files of one flat directory to `files`. A missing directory adds nothing.
 static bool list_pid_dir(const char* dir, cJSON* files, size_t& count, bool& truncated)
 {
-    DIR* d = opendir(dir);
-    if (d == nullptr)
-    {
-        return true;
-    }
     bool ok = true;
-    while (const struct dirent* e = readdir(d))
+    (void)stored_file::listDevice(dir, SD_OPERATION_TIMEOUT, [&](const char* name)
     {
-        if (!storage_paths::listableName(e->d_name))
+        if (!storage_paths::listableName(name))
         {
-            continue;
+            return true;
         }
         char path[storage_paths::kListNameMax + 20];
-        if (!storage_paths::joinPath(dir, e->d_name, path, sizeof(path)))
+        if (!storage_paths::joinPath(dir, name, path, sizeof(path)))
         {
-            continue;
+            return true;
         }
         struct stat st;
         if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
         {
-            continue;
+            return true;
         }
         if (count >= kMaxPidFiles)
         {
             truncated = true;
-            break;
+            return false;
         }
         cJSON* item = cJSON_CreateObject();
         if (item == nullptr)
         {
             ok = false;
-            break;
+            return false;
         }
         cJSON_AddItemToArray(files, item);  // owned by the array from here on
         count++;
@@ -1799,10 +1790,10 @@ static bool list_pid_dir(const char* dir, cJSON* files, size_t& count, bool& tru
             cJSON_AddBoolToObject(item, "read_only", storage_paths::readOnly(path)) == nullptr)
         {
             ok = false;
-            break;
+            return false;
         }
-    }
-    closedir(d);
+        return true;
+    });
     return ok;
 }
 
@@ -1819,16 +1810,9 @@ MiddlewareJsonResult m_pid_files_get()
     }
     size_t count     = 0;
     bool   truncated = false;
-    bool   ok        = list_pid_dir(storage_paths::kDefaults, files, count, truncated) &&
-                list_pid_dir(storage_paths::kUserdata, files, count, truncated);
-    if (ok)
-    {
-        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true);
-        if (operation)
-        {
-            ok = list_pid_dir("/sdcard/config", files, count, truncated);
-        }
-    }
+    const bool ok = list_pid_dir(storage_paths::kDefaults, files, count, truncated) &&
+                    list_pid_dir(storage_paths::kUserdata, files, count, truncated) &&
+                    list_pid_dir("/sdcard/config", files, count, truncated);
     const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
     if (!ok || cJSON_AddStringToObject(root, "status", "success") == nullptr ||
         cJSON_AddStringToObject(root, "pid_def_path", active.c_str()) == nullptr ||
@@ -1913,29 +1897,30 @@ MiddlewareJsonResult m_dashboards_put(const char* body, size_t len)
     {
         path.set(storage_paths::kDefaultDashboards);
     }
-    std::optional<SDCard::Operation> lease;
-    size_t                           freeBytes = SIZE_MAX;
-    if (storage_paths::usesSdCard(path.c_str()))
-    {
-        lease.emplace(SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true));
-        if (!*lease)
-        {
-            const esp_err_t err = lease->status();
-            return json_result(json_error_body(err == ESP_ERR_TIMEOUT ? "SD card busy" : "SD card not available", "SD_UNAVAILABLE"), 503);
-        }
-    }
-    else
+    auto file = stored_file::deviceFile();
+    const auto quota = [](size_t& freeBytes)
     {
         size_t total = 0;
         size_t used  = 0;
         if (esp_littlefs_info("userdata", &total, &used) != ESP_OK || used > total)
         {
-            return dashboards_problem(dashboards_store::Status::IoError);
+            return false;
         }
         freeBytes = total - used;
+        return true;
+    };
+    const auto target = dashboards_store::prepareWrite(file, path.c_str(), SD_OPERATION_TIMEOUT, quota);
+    if (target.sdError != ESP_OK)
+    {
+        return json_result(json_error_body(target.sdError == ESP_ERR_TIMEOUT ? "SD card busy" : "SD card not available",
+                                           "SD_UNAVAILABLE"), 503);
     }
-    const auto st = dashboards_store::put(slot, path.c_str(), body, len, freeBytes);
-    lease.reset();
+    if (target.status != dashboards_store::Status::Ok)
+    {
+        return dashboards_problem(target.status);
+    }
+    const auto st = dashboards_store::put(slot, file, path.c_str(), body, len, target.freeBytes);
+    file.reset();
     if (st != dashboards_store::Status::Ok && st != dashboards_store::Status::Created)
     {
         return dashboards_problem(st);
@@ -2140,13 +2125,12 @@ MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
 
     esp_err_t err = ESP_OK;
     {
-        // Keep this bounded lease through both the precheck and copy. The
-        // supervisor's recursive SD operation is consequently guaranteed not
-        // to turn a later SD-lock contention into a generic 504 timeout.
-        auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, true);
-        if (!operation)
+        // Admission failure is a 503; only an admitted transfer can time out.
+        auto file = stored_file::deviceFile();
+        const auto admission = file.enter(dest_path, stored_file::Medium::Sd, SD_OPERATION_TIMEOUT);
+        if (admission != ESP_OK)
         {
-            return sd_operation_error(operation.status());
+            return sd_operation_error(admission);
         }
 
         struct stat source_stat;
@@ -2160,7 +2144,16 @@ MiddlewareJsonResult m_sd_card_copy(cJSON* payload)
             return json_result(json_error_body("Failed to inspect source file"), 500);
         }
 
-        err = SUPERVISOR::getInstance().copy_file(src_path, dest_path);
+        err = sd_move::sameName(src_path, dest_path) ? ESP_ERR_INVALID_ARG : file.copy(src_path);
+    }
+
+    if (err == ESP_OK)
+    {
+        ESP_LOGI("FileOps", "Successfully copied %s to %s", src_path, dest_path);
+    }
+    else
+    {
+        ESP_LOGE("FileOps", "Copy %s -> %s failed: %s", src_path, dest_path, esp_err_to_name(err));
     }
 
     cJSON* root = cJSON_CreateObject();

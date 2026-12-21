@@ -1,7 +1,6 @@
 // dashboards_store.hpp: the dashboards layout document (DASH-FLASH.1). It lives on flash at
 // /userdata/ui/dashboards.json; the setting dashboards_path may point it at an /sdcard/ file instead. The firmware only
-// checks that the body is one JSON object and stores the bytes as received. POSIX and cJSON only: host tests run it on
-// temp directories. Every body and stored file is hostile input.
+// checks that the body is one JSON object and stores the bytes as received. Host tests use temp directories.
 #pragma once
 
 #include <cerrno>
@@ -13,11 +12,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "atomic_file.hpp"
 #include "cJSON.h"
 #include "settings_validation.hpp"
 #include "single_flight.hpp"
 #include "storage_paths.hpp"
+#include "stored_file.hpp"
 
 namespace dashboards_store
 {
@@ -40,8 +39,8 @@ enum class Status
   Busy,  // another read or write holds flight()
 };
 
-// One reader or writer at a time. A read runs atomic_file::recover(), which must never see a write between its two
-// renames, so openFirst and put both need a held Guard on this slot, and a GET keeps it until its stream ends.
+// Preserve route-local admission for dashboard reads and writes. The stored-file handle protects the selected file
+// from other callers; the GET keeps both guards until the stream ends.
 inline SingleFlight& flight()
 {
   static SingleFlight f;
@@ -114,17 +113,12 @@ inline size_t candidates(const char* configured, const char* (&out)[2])
 }
 
 // Opens `path` for reading after finishing an interrupted save. Not a regular file: NotFound. Above kBodyMax: TooLarge.
-inline Status openRead(const char* path, FILE*& f, size_t& size)
+template <class File>
+inline Status openRead(File& file, size_t& size)
 {
-  f    = nullptr;
   size = 0;
-  if (path == nullptr)
-  {
-    return Status::NotFound;
-  }
-  atomic_file::recover(path);
   struct stat st;
-  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+  if (file.stat(st) != 0 || !S_ISREG(st.st_mode))
   {
     return Status::NotFound;
   }
@@ -132,8 +126,7 @@ inline Status openRead(const char* path, FILE*& f, size_t& size)
   {
     return Status::TooLarge;
   }
-  f = fopen(path, "rb");
-  if (f == nullptr)
+  if (file.openRead() != 0)
   {
     return Status::IoError;
   }
@@ -141,16 +134,12 @@ inline Status openRead(const char* path, FILE*& f, size_t& size)
   return Status::Ok;
 }
 
-// Opens the first candidate that is available and present. `available(path)` is asked first (the firmware takes the SD
-// lease there; false = card absent or busy). Only an unavailable candidate or a missing file falls through to the next
-// one; a file that exists but is too large or unreadable is that error, so a later PUT never overwrites it unseen.
+// Only an unavailable candidate (mapped to NotFound by the opener) or a missing file falls through.
+// A file that exists but is too large or unreadable is that error, so a later PUT never overwrites it unseen.
 // `served` is the path that was opened. `slot` must hold flight() (Busy otherwise).
-template <class Available>
-inline Status openFirst(const SingleFlight::Guard& slot, const char* const* paths, size_t n, Available available, FILE*& f,
-                        size_t& size, const char*& served)
+template <class Open>
+inline Status openFirst(const SingleFlight::Guard& slot, const char* const* paths, size_t n, Open open, const char*& served)
 {
-  f      = nullptr;
-  size   = 0;
   served = nullptr;
   if (!slot.held())
   {
@@ -159,12 +148,7 @@ inline Status openFirst(const SingleFlight::Guard& slot, const char* const* path
   Status last = Status::NotFound;
   for (size_t i = 0; i < n; i++)
   {
-    if (!available(paths[i]))
-    {
-      last = Status::NotFound;
-      continue;
-    }
-    last = openRead(paths[i], f, size);
+    last = open(paths[i]);
     if (last == Status::Ok)
     {
       served = paths[i];
@@ -202,10 +186,36 @@ inline bool isOneObject(const char* text, size_t len)
   return true;
 }
 
+struct WriteTarget
+{
+  Status status = Status::Ok;
+  esp_err_t sdError = ESP_OK;
+  size_t freeBytes = SIZE_MAX;
+};
+
+template <class File, class Quota>
+WriteTarget prepareWrite(File& file, const char* path, uint32_t wait, Quota quota)
+{
+  const auto medium = stored_file::mediumFor(path);
+  const auto admission = file.enter(path, medium, wait);
+  if (admission != ESP_OK)
+  {
+    return medium == stored_file::Medium::Sd ? WriteTarget{Status::IoError, admission} : WriteTarget{Status::Busy};
+  }
+  WriteTarget target;
+  // The actual volume decides the lease; the legacy path predicate still decides the quota.
+  if (!storage_paths::usesSdCard(path) && !quota(target.freeBytes))
+  {
+    target.status = Status::IoError;
+  }
+  return target;
+}
+
 // Validates `body` and stores it as received through a temp file and rename. The parent directory is created when
-// missing (one level: /userdata/ui). `freeBytes` is the free space of the volume. Created: a new file; Ok: replaced.
+// missing (one level: /userdata/ui). `freeBytes` is the quota budget. Created: a new file; Ok: replaced.
 // `slot` must hold flight() (Busy otherwise).
-inline Status put(const SingleFlight::Guard& slot, const char* path, const char* body, size_t len, size_t freeBytes)
+template <class File>
+inline Status put(const SingleFlight::Guard& slot, File& file, const char* path, const char* body, size_t len, size_t freeBytes)
 {
   if (!slot.held())
   {
@@ -239,15 +249,15 @@ inline Status put(const SingleFlight::Guard& slot, const char* path, const char*
     }
   }
   struct stat st;
-  const bool  exists = stat(path, &st) == 0;
+  const bool  exists = file.stat(st) == 0;
   if (exists && !S_ISREG(st.st_mode))
   {
     return Status::IoError;
   }
-  switch (atomic_file::write(path, body, len))
+  switch (file.replace(body, len))
   {
-    case atomic_file::Result::Ok: return exists ? Status::Ok : Status::Created;
-    case atomic_file::Result::NoMem: return Status::NoMem;
+    case ESP_OK: return exists ? Status::Ok : Status::Created;
+    case ESP_ERR_NO_MEM: return Status::NoMem;
     default: return Status::IoError;
   }
 }

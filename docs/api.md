@@ -232,6 +232,10 @@ Old NVS without these optional keys uses defaults without a migration or erasing
 
 Settings rules (rejected with 400, never clamped): `ssid` 1..32 bytes, `sta_ssid` 0..32 bytes; `password` and `sta_password` empty or 8..63 bytes; `password` must be empty when `auth_mode` is 0 (open) and non-empty otherwise; `auth_mode` and `sta_auth_mode` one of 0 open, 2 WPA, 3 WPA2, 4 WPA/WPA2, 6 WPA3, 7 WPA2/WPA3; `mode` 1..3; `channel` 1..13; `max_connections` 1..10. CAN: `bitrate` one of the four values; `rs_mode` 0 or 1; `tx_pin, rx_pin, lbk_pin, rs_pin` must be distinct usable GPIOs (1..18, 21, 38..42, 47, 48; not BOOT 0, USB 19/20, flash and PSRAM 26..37, console 43/44, input-only 46) and not an SD or LED pin of the board; `mfilter_cfg.id` and `mask` fit 11 bits (29 bits with `is_ext`). `pid_def_path` and `dtc_desc_path` start with `/sdcard/`, `/defaults/` or `/userdata/`, have no `..` path component and are at most 255 bytes. `dashboards_path` is exactly `/userdata/ui/dashboards.json` (the default) or an `/sdcard/` path ending in `.json` (any case), with the same `..` and 255 byte rules. Numbers must be JSON integers.
 
+For writable flash files, operations on the same path can also return 503 while another operation holds that file through close. This applies to `PUT /pid_def` (save step), `POST /pid_def/save`, `POST /pid_def/load`, `GET`/`PUT`/`DELETE /pid_files/userdata/<name>`, `GET`/`PUT /dashboards`, and the DTC database and description reads. A busy flash DTC file returns 503 `BUSY` rather than falling back; the SD fallback is unchanged.
+
+Dashboard paths under `/sdcard` use the SD lease, including paths with `.` components or repeated separators. If SD admission fails, GET falls back to flash and PUT returns 503 `SD_UNAVAILABLE`. Once admitted, PUT still applies the existing userdata free-space check to those path spellings; ordinary SD paths do not use that check.
+
 ### PIDDef (responses of `GET /pid_def`)
 `{pid, mode, id, length, name, unit, description, minValue, maxValue, priority, update_interval_ms, color, icon, formula}`
 

@@ -1,5 +1,5 @@
 // pid_file_store.hpp: read, write and delete of PID files in /defaults (read only) and /userdata (CFG-FILES.1).
-// POSIX and cJSON only, no ESP-IDF: host tests run it on temp directories. Every name and body is hostile input.
+// Host tests use temp directories. Every name and body is hostile input.
 #pragma once
 
 #include <cstdio>
@@ -11,12 +11,12 @@
 #include <unistd.h>
 #include <dirent.h>
 
-#include "atomic_file.hpp"
 #include "cJSON.h"
 #include "input_limits.hpp"
 #include "pid_json.hpp"
 #include "single_flight.hpp"
 #include "storage_paths.hpp"
+#include "stored_file.hpp"
 
 namespace pid_file_store
 {
@@ -56,8 +56,8 @@ enum class Status
   Busy,  // another PID file read, write or delete holds flight()
 };
 
-// One PID file read, write or delete at a time. A read runs atomic_file::recover(), which must never see a write between
-// its two renames, so openRead, put and remove need a held Guard on this slot, and a GET keeps it until its stream ends.
+// Preserve route-local admission for writable PID files. The stored-file handle protects the selected file against
+// other callers (such as the supervisor); a GET keeps both guards until the stream ends.
 inline SingleFlight& flight()
 {
   static SingleFlight f;
@@ -142,28 +142,19 @@ inline bool pathFor(const Dirs& d, const Ref& r, char* out, size_t cap)
 // Listable regular files in dir, counted up to `limit`.
 inline size_t countFiles(const char* dir, size_t limit)
 {
-  DIR* d = opendir(dir);
-  if (d == nullptr)
-  {
-    return 0;
-  }
   size_t n = 0;
-  while (n < limit)
+  if (limit == 0) { return 0; }
+  (void)stored_file::FlashFile::list(stored_file::noCard, dir, stored_file::Medium::Flash, 0, [&](const char* name)
   {
-    const struct dirent* e = readdir(d);
-    if (e == nullptr)
-    {
-      break;
-    }
     char path[storage_paths::kListNameMax + 270];
     struct stat st;
-    if (storage_paths::listableName(e->d_name) && storage_paths::joinPath(dir, e->d_name, path, sizeof(path)) &&
+    if (storage_paths::listableName(name) && storage_paths::joinPath(dir, name, path, sizeof(path)) &&
         stat(path, &st) == 0 && S_ISREG(st.st_mode))
     {
       ++n;
     }
-  }
-  closedir(d);
+    return n < limit;
+  });
   return n;
 }
 
@@ -203,29 +194,34 @@ inline Status put(const Dirs& dirs, const Ref& ref, const cJSON* array, size_t f
   const size_t len = strlen(text);
   Status       st  = Status::Ok;
   struct stat  fs;
+  auto file = stored_file::flashFile();
   if (len > kBodyMax)
   {
     st = Status::TooLarge;
   }
-  else if (stat(path, &fs) == 0 && !S_ISREG(fs.st_mode))
+  else if (const auto admission = file.enter(path, stored_file::Medium::Flash); admission != ESP_OK)
+  {
+    st = admission == ESP_ERR_INVALID_STATE ? Status::Busy : Status::IoError;
+  }
+  else if (file.stat(fs) == 0 && !S_ISREG(fs.st_mode))
   {
     st = Status::IoError;
   }
   else
   {
-    const bool exists = stat(path, &fs) == 0;
+    const bool exists = file.stat(fs) == 0;
     if ((!exists && countFiles(dirs.userdata, kMaxUserFiles) >= kMaxUserFiles) || freeBytes < len + kSpaceHeadroom)
     {
       st = Status::StoreFull;
     }
     else
     {
-      switch (atomic_file::write(path, text, len))
+      switch (file.replace(text, len))
       {
-        case atomic_file::Result::Ok:
+        case ESP_OK:
           st = exists ? Status::Ok : Status::Created;
           break;
-        case atomic_file::Result::NoMem:
+        case ESP_ERR_NO_MEM:
           st = Status::NoMem;
           break;
         default:
@@ -259,8 +255,14 @@ inline Status remove(const Dirs& dirs, const Ref& ref, const char* activePath, c
   {
     return Status::IsActive;
   }
+  auto file = stored_file::flashFile();
+  const auto admission = file.enter(path, stored_file::Medium::Flash);
+  if (admission != ESP_OK)
+  {
+    return admission == ESP_ERR_INVALID_STATE ? Status::Busy : Status::IoError;
+  }
   struct stat st;
-  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+  if (file.stat(st) != 0 || !S_ISREG(st.st_mode))
   {
     return Status::NotFound;
   }
@@ -268,25 +270,27 @@ inline Status remove(const Dirs& dirs, const Ref& ref, const char* activePath, c
 }
 
 // Opens one file for reading. Files above PID_FILE_MAX (the load limit) are refused. `slot` must hold flight() for /userdata (Busy otherwise).
-inline Status openRead(const SingleFlight::Guard& slot, const Dirs& dirs, const Ref& ref, FILE*& f, size_t& size)
+inline Status openRead(const SingleFlight::Guard& slot, const Dirs& dirs, const Ref& ref, stored_file::FlashFile& file,
+                       size_t& size)
 {
-  f    = nullptr;
+  file.reset();
   size = 0;
   char path[storage_paths::kListNameMax + 270];
   if (!nameOk(ref.name) || !pathFor(dirs, ref, path, sizeof(path)))
   {
     return Status::BadName;
   }
-  if (!ref.defaults)
+  if (!ref.defaults && !slot.held())
   {
-    if (!slot.held())
-    {
-      return Status::Busy;
-    }
-    atomic_file::recover(path);
+    return Status::Busy;
+  }
+  const auto admission = file.enterRead(path, ref.defaults ? stored_file::Medium::ReadOnly : stored_file::Medium::Flash);
+  if (admission != ESP_OK)
+  {
+    return admission == ESP_ERR_INVALID_STATE ? Status::Busy : Status::IoError;
   }
   struct stat st;
-  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+  if (file.stat(st) != 0 || !S_ISREG(st.st_mode))
   {
     return Status::NotFound;
   }
@@ -294,8 +298,7 @@ inline Status openRead(const SingleFlight::Guard& slot, const Dirs& dirs, const 
   {
     return Status::TooLarge;
   }
-  f = fopen(path, "rb");
-  if (f == nullptr)
+  if (file.openRead() != 0)
   {
     return Status::IoError;
   }

@@ -40,7 +40,30 @@ struct Fixture
 
 ds::Status put(const std::string& path, const std::string& body, size_t freeBytes = 1u << 20)
 {
-  return ds::put(SingleFlight::Guard(ds::flight()), path.c_str(), body.data(), body.size(), freeBytes);
+  auto file = stored_file::flashFile();
+  TEST_ASSERT_EQUAL(ESP_OK, file.enter(path.c_str(), stored_file::Medium::Flash));
+  return ds::put(SingleFlight::Guard(ds::flight()), file, path.c_str(), body.data(), body.size(), freeBytes);
+}
+
+ds::Status openRead(const char* path, stored_file::FlashFile& file, size_t& size)
+{
+  if (path == nullptr) { return ds::Status::NotFound; }
+  const auto status = file.enterRead(path, stored_file::Medium::Flash);
+  return status == ESP_OK ? ds::openRead(file, size) : ds::Status::Busy;
+}
+
+template <class Available>
+ds::Status openFirst(const SingleFlight::Guard& slot, const char* const* paths, size_t n, Available available,
+                     stored_file::FlashFile& file, size_t& size, const char*& served)
+{
+  return ds::openFirst(slot, paths, n, [&](const char* path) {
+    if (!available(path))
+    {
+      file.reset();
+      return ds::Status::NotFound;
+    }
+    return openRead(path, file, size);
+  }, served);
 }
 
 std::string slurp(const std::string& p)
@@ -104,7 +127,10 @@ void test_bodies_that_are_not_one_json_object_are_rejected_and_keep_the_old_file
   }
   const std::string withNul("{}\0{}", 5);
   ASSERT_STATUS(ds::Status::BadBody, put(f.flash, withNul));
-  ASSERT_STATUS(ds::Status::BadBody, ds::put(SingleFlight::Guard(ds::flight()), f.flash.c_str(), nullptr, 0, 1u << 20));
+  auto file = stored_file::flashFile();
+  TEST_ASSERT_EQUAL(ESP_OK, file.enter(f.flash.c_str(), stored_file::Medium::Flash));
+  ASSERT_STATUS(ds::Status::BadBody, ds::put(SingleFlight::Guard(ds::flight()), file, f.flash.c_str(), nullptr, 0, 1u << 20));
+  file.reset();
   TEST_ASSERT_EQUAL_STRING("{\"keep\":true}", slurp(f.flash).c_str());
   ASSERT_STATUS(ds::Status::Ok, put(f.flash, " {}\r\n\t"));  // surrounding whitespace is fine
   TEST_ASSERT_EQUAL_INT(400, ds::describe(ds::Status::BadBody).http);
@@ -135,6 +161,72 @@ void test_store_keeps_flash_headroom(void)
   TEST_ASSERT_EQUAL_STRING("STORE_FULL", ds::describe(ds::Status::StoreFull).code);
 }
 
+struct FakeWriteFile
+{
+  esp_err_t result = ESP_OK;
+  stored_file::Medium medium = stored_file::Medium::ReadOnly;
+  uint32_t wait = 0;
+
+  esp_err_t enter(const char*, stored_file::Medium selected, uint32_t timeout)
+  {
+    medium = selected;
+    wait = timeout;
+    return result;
+  }
+};
+
+void test_dashboard_quota_classification_is_independent_of_sd_admission(void)
+{
+  FakeWriteFile file;
+  unsigned quotaReads = 0;
+  const auto quota = [&](size_t& bytes) {
+    ++quotaReads;
+    bytes = 4096;
+    return true;
+  };
+  const auto legacy = ds::prepareWrite(file, "/sdcard/./dashboards.json", 7, quota);
+  ASSERT_STATUS(ds::Status::Ok, legacy.status);
+  TEST_ASSERT_EQUAL(ESP_OK, legacy.sdError);
+  TEST_ASSERT_EQUAL_size_t(4096, legacy.freeBytes);
+  TEST_ASSERT_EQUAL_UINT(1, quotaReads);
+  TEST_ASSERT_EQUAL(static_cast<int>(stored_file::Medium::Sd), static_cast<int>(file.medium));
+  TEST_ASSERT_EQUAL_UINT32(7, file.wait);
+
+  const auto sd = ds::prepareWrite(file, "/sdcard/dashboards.json", 7, quota);
+  ASSERT_STATUS(ds::Status::Ok, sd.status);
+  TEST_ASSERT_EQUAL_size_t(SIZE_MAX, sd.freeBytes);
+  TEST_ASSERT_EQUAL_UINT(1, quotaReads);
+
+  const auto flash = ds::prepareWrite(file, storage_paths::kDefaultDashboards, 7, quota);
+  ASSERT_STATUS(ds::Status::Ok, flash.status);
+  TEST_ASSERT_EQUAL_size_t(4096, flash.freeBytes);
+  TEST_ASSERT_EQUAL_UINT(2, quotaReads);
+  TEST_ASSERT_EQUAL(static_cast<int>(stored_file::Medium::Flash), static_cast<int>(file.medium));
+}
+
+void test_sd_refusal_takes_precedence_over_the_legacy_quota(void)
+{
+  FakeWriteFile file;
+  unsigned quotaReads = 0;
+  const auto quota = [&](size_t&) {
+    ++quotaReads;
+    return false;
+  };
+  for (const auto error : {ESP_ERR_TIMEOUT, ESP_ERR_INVALID_STATE})
+  {
+    file.result = error;
+    const auto target = ds::prepareWrite(file, "/sdcard/./dashboards.json", 7, quota);
+    TEST_ASSERT_EQUAL(error, target.sdError);
+    TEST_ASSERT_EQUAL_UINT(0, quotaReads);
+    TEST_ASSERT_EQUAL(static_cast<int>(stored_file::Medium::Sd), static_cast<int>(file.medium));
+  }
+  file.result = ESP_OK;
+  const auto admitted = ds::prepareWrite(file, "/sdcard/./dashboards.json", 7, quota);
+  ASSERT_STATUS(ds::Status::IoError, admitted.status);
+  TEST_ASSERT_EQUAL(ESP_OK, admitted.sdError);
+  TEST_ASSERT_EQUAL_UINT(1, quotaReads);
+}
+
 void test_write_into_a_directory_or_missing_root_is_an_error(void)
 {
   Fixture f;
@@ -147,23 +239,24 @@ void test_write_into_a_directory_or_missing_root_is_an_error(void)
 void test_read_missing_regular_and_oversize(void)
 {
   Fixture f;
-  FILE*   fp   = nullptr;
+  auto    fp   = stored_file::flashFile();
   size_t  size = 0;
-  ASSERT_STATUS(ds::Status::NotFound, ds::openRead(f.flash.c_str(), fp, size));
-  TEST_ASSERT_NULL(fp);
+  ASSERT_STATUS(ds::Status::NotFound, openRead(f.flash.c_str(), fp, size));
+  TEST_ASSERT_NULL(fp.get());
+  fp.reset();
   ASSERT_STATUS(ds::Status::Created, put(f.flash, "{\"v\":1}"));
-  ASSERT_STATUS(ds::Status::Ok, ds::openRead(f.flash.c_str(), fp, size));
-  TEST_ASSERT_NOT_NULL(fp);
+  ASSERT_STATUS(ds::Status::Ok, openRead(f.flash.c_str(), fp, size));
+  TEST_ASSERT_NOT_NULL(fp.get());
   TEST_ASSERT_EQUAL_size_t(7, size);
-  fclose(fp);
+  fp.reset();
 
   FILE* w = fopen(f.flash.c_str(), "w");
   TEST_ASSERT_EQUAL_INT(0, ftruncate(fileno(w), static_cast<off_t>(ds::kBodyMax + 1)));
   fclose(w);
-  ASSERT_STATUS(ds::Status::TooLarge, ds::openRead(f.flash.c_str(), fp, size));
-  TEST_ASSERT_NULL(fp);
-  ASSERT_STATUS(ds::Status::NotFound, ds::openRead(f.root.c_str(), fp, size));  // a directory
-  ASSERT_STATUS(ds::Status::NotFound, ds::openRead(nullptr, fp, size));
+  ASSERT_STATUS(ds::Status::TooLarge, openRead(f.flash.c_str(), fp, size));
+  TEST_ASSERT_NULL(fp.get());
+  ASSERT_STATUS(ds::Status::NotFound, openRead(f.root.c_str(), fp, size));  // a directory
+  ASSERT_STATUS(ds::Status::NotFound, openRead(nullptr, fp, size));
 }
 
 void test_read_recovers_an_interrupted_write(void)
@@ -171,10 +264,10 @@ void test_read_recovers_an_interrupted_write(void)
   Fixture f;
   ASSERT_STATUS(ds::Status::Created, put(f.flash, "{\"v\":1}"));
   TEST_ASSERT_EQUAL_INT(0, rename(f.flash.c_str(), (f.flash + ".bak").c_str()));
-  FILE*  fp   = nullptr;
+  auto   fp   = stored_file::flashFile();
   size_t size = 0;
-  ASSERT_STATUS(ds::Status::Ok, ds::openRead(f.flash.c_str(), fp, size));
-  fclose(fp);
+  ASSERT_STATUS(ds::Status::Ok, openRead(f.flash.c_str(), fp, size));
+  fp.reset();
 }
 
 void test_candidates_put_the_sd_override_first(void)
@@ -194,33 +287,34 @@ void test_open_first_falls_back_to_flash_when_the_sd_file_is_unavailable(void)
 {
   Fixture     f;
   const char* paths[2] = {f.sd.c_str(), f.flash.c_str()};
-  FILE*       fp       = nullptr;
+  auto        fp       = stored_file::flashFile();
   size_t      size     = 0;
   const char* served   = nullptr;
   auto        all      = [](const char*) { return true; };
 
-  ASSERT_STATUS(ds::Status::NotFound, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));  // nothing anywhere
-  TEST_ASSERT_NULL(fp);
+  ASSERT_STATUS(ds::Status::NotFound, openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));  // nothing anywhere
+  TEST_ASSERT_NULL(fp.get());
+  fp.reset();
 
   ASSERT_STATUS(ds::Status::Created, put(f.flash, "{\"on\":\"flash\"}"));
-  ASSERT_STATUS(ds::Status::Ok, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));  // SD file missing
+  ASSERT_STATUS(ds::Status::Ok, openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));  // SD file missing
   TEST_ASSERT_EQUAL_STRING(f.flash.c_str(), served);
-  fclose(fp);
+  fp.reset();
 
   ASSERT_STATUS(ds::Status::Created, put(f.sd, "{\"on\":\"sd\"}"));
-  ASSERT_STATUS(ds::Status::Ok, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));
+  ASSERT_STATUS(ds::Status::Ok, openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));
   TEST_ASSERT_EQUAL_STRING(f.sd.c_str(), served);
-  fclose(fp);
+  fp.reset();
 
   const std::string sdPath = f.sd;
   auto noCard = [&](const char* p) { return sdPath != p; };  // card not mounted
-  ASSERT_STATUS(ds::Status::Ok, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 2, noCard, fp, size, served));
+  ASSERT_STATUS(ds::Status::Ok, openFirst(SingleFlight::Guard(ds::flight()), paths, 2, noCard, fp, size, served));
   TEST_ASSERT_EQUAL_STRING(f.flash.c_str(), served);
-  fclose(fp);
+  fp.reset();
 
   auto none = [](const char*) { return false; };
-  ASSERT_STATUS(ds::Status::NotFound, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 2, none, fp, size, served));
-  TEST_ASSERT_NULL(fp);
+  ASSERT_STATUS(ds::Status::NotFound, openFirst(SingleFlight::Guard(ds::flight()), paths, 2, none, fp, size, served));
+  TEST_ASSERT_NULL(fp.get());
 }
 
 void test_pid_file_listing_does_not_see_the_ui_folder(void)
@@ -234,7 +328,7 @@ void test_sd_file_that_exists_but_is_unusable_is_an_error_not_a_fallback(void)
 {
   Fixture     f;
   const char* paths[2] = {f.sd.c_str(), f.flash.c_str()};
-  FILE*       fp       = nullptr;
+  auto        fp       = stored_file::flashFile();
   size_t      size     = 0;
   const char* served   = nullptr;
   auto        all      = [](const char*) { return true; };
@@ -243,8 +337,8 @@ void test_sd_file_that_exists_but_is_unusable_is_an_error_not_a_fallback(void)
   TEST_ASSERT_EQUAL_INT(0, ftruncate(fileno(w), static_cast<off_t>(ds::kBodyMax + 1)));
   fclose(w);
   // Serving flash here would let the next PUT silently overwrite the SD file.
-  ASSERT_STATUS(ds::Status::TooLarge, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));
-  TEST_ASSERT_NULL(fp);
+  ASSERT_STATUS(ds::Status::TooLarge, openFirst(SingleFlight::Guard(ds::flight()), paths, 2, all, fp, size, served));
+  TEST_ASSERT_NULL(fp.get());
   TEST_ASSERT_NULL(served);
 }
 
@@ -261,11 +355,11 @@ void test_reads_and_writes_wait_for_a_save_in_progress(void)
   SingleFlight::Guard save(ds::flight());  // that PUT still holds the slot
   TEST_ASSERT_TRUE(save.held());
   const char* paths[1] = {f.flash.c_str()};
-  FILE*       fp       = nullptr;
+  auto        fp       = stored_file::flashFile();
   size_t      size     = 0;
   const char* served   = nullptr;
-  ASSERT_STATUS(ds::Status::Busy, ds::openFirst(SingleFlight::Guard(ds::flight()), paths, 1, [](const char*) { return true; }, fp, size, served));
-  TEST_ASSERT_NULL(fp);
+  ASSERT_STATUS(ds::Status::Busy, openFirst(SingleFlight::Guard(ds::flight()), paths, 1, [](const char*) { return true; }, fp, size, served));
+  TEST_ASSERT_NULL(fp.get());
   TEST_ASSERT_EQUAL_INT(-1, access(f.flash.c_str(), F_OK));  // recover() did not run under the writer
   TEST_ASSERT_EQUAL_INT(0, access((f.flash + ".bak").c_str(), F_OK));
   ASSERT_STATUS(ds::Status::Busy, put(f.flash, "{}"));
@@ -281,6 +375,8 @@ extern "C" void run_dashboards_store_tests(void)
   RUN_TEST(test_bodies_that_are_not_one_json_object_are_rejected_and_keep_the_old_file);
   RUN_TEST(test_oversize_body_is_rejected);
   RUN_TEST(test_store_keeps_flash_headroom);
+  RUN_TEST(test_dashboard_quota_classification_is_independent_of_sd_admission);
+  RUN_TEST(test_sd_refusal_takes_precedence_over_the_legacy_quota);
   RUN_TEST(test_write_into_a_directory_or_missing_root_is_an_error);
   RUN_TEST(test_read_missing_regular_and_oversize);
   RUN_TEST(test_read_recovers_an_interrupted_write);

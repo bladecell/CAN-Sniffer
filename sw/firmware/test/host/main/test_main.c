@@ -16,6 +16,7 @@ void run_op_gate_tests(void);
 void run_hook_cell_tests(void);
 void run_settings_validation_tests(void);
 void run_storage_paths_tests(void);
+void run_stored_file_tests(void);
 void run_dtc_db_tests(void);
 void run_pid_file_store_tests(void);
 void run_dashboards_store_tests(void);
@@ -90,6 +91,7 @@ void app_main(void)
     run_hook_cell_tests();
     run_settings_validation_tests();
     run_storage_paths_tests();
+    run_stored_file_tests();
     run_dtc_db_tests();
     run_pid_file_store_tests();
     run_dashboards_store_tests();
