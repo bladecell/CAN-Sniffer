@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "sd_file.hpp"
 #include "sd_health.hpp"
 #include "sdmmc_cmd.h"
 #include "soc/gpio_num.h"
@@ -44,6 +45,23 @@ public:
         // Mounted-state snapshot taken while the operation was acquired.
         bool mounted() const;
 
+        // One file per operation, closed before releasing the lease on every exit.
+        esp_err_t open_file(const char* relative_path, const char* mode);
+        esp_err_t read_chunk(char* chunk, size_t max_len, size_t& bytes_read);
+        esp_err_t write_chunk(const char* chunk, size_t len);
+        esp_err_t flush_file();
+        esp_err_t close_file();
+
+        // Runs after close (including a failed close) with this task's lease still held.
+        template <typename AfterClose>
+        void close_file_then(AfterClose after_close)
+        {
+            if (owned_by_current_task())
+            {
+                sd_file::closeBefore(file_, after_close);
+            }
+        }
+
     private:
         friend class SDCard;
 
@@ -55,6 +73,7 @@ public:
         TaskHandle_t owner_task_ = nullptr;
         esp_err_t    status_     = ESP_ERR_INVALID_STATE;
         bool         mounted_    = false;
+        FILE*        file_       = nullptr;
     };
 
     struct Config
@@ -112,11 +131,6 @@ public:
 
     void print_card_status();
 
-    void get_stat(const char* path, struct stat* st);
-
-    bool exists(const char* path);
-    bool is_file(struct stat* st);
-    bool is_directory(struct stat* st);
     bool card_present();
     void update_card_status();
 
@@ -126,11 +140,7 @@ public:
     esp_err_t delete_directory(const char* relative_path);
     esp_err_t write_file(const char* relative_path, const void* data, size_t size, bool append);
     esp_err_t read_file(const char* relative_path, void* buffer, size_t max_size, size_t* bytes_read);
-    esp_err_t open_file(const char* relative_path, const char* mode, FILE*& fd);
     esp_err_t get_file_stat(const char* relative_path, struct stat* st);
-    esp_err_t close_file(FILE* fd);
-    esp_err_t file_write_chunk(FILE* fd, const char* chunk, size_t len);
-    size_t    file_read_chunk(FILE* fd, char* chunk, size_t max_len);
     // Builds a directory tree while retaining the caller's SD operation. The
     // output is only populated on success; filesystem failures are returned
     // to the caller instead of being represented as an empty tree.
@@ -138,6 +148,7 @@ public:
     // left out (limit reached, or a directory below `limits.depth` was not listed); such a directory node has
     // "truncated": true and no children.
     esp_err_t get_file_tree(const char* relative_path, const sd_tree::Limits& limits, cJSON*& tree);
+    // Uses the configured mount path under the caller's existing operation. Does not acquire a lease or do I/O.
     esp_err_t get_absolute_path(const char* relative_path, char* out_buf, size_t out_size);
 
     // Validates a decoded, slash-separated path relative to the SD mount point.

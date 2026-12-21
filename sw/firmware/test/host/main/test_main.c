@@ -35,6 +35,7 @@ void run_power_settings_tests(void);
 void run_manual_sleep_http_tests(void);
 void run_atomic_file_tests(void);
 void run_sd_health_tests(void);
+void run_sd_file_tests(void);
 void run_heap_admission_tests(void);
 void run_socket_reclaim_tests(void);
 void run_header_deadline_tests(void);
@@ -99,6 +100,7 @@ void app_main(void)
     run_manual_sleep_http_tests();
     run_atomic_file_tests();
     run_sd_health_tests();
+    run_sd_file_tests();
     run_battery_calc_tests();
     run_reset_reason_tests();
     run_fixed_text_tests();

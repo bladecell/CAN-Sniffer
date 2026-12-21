@@ -61,6 +61,34 @@ void test_absolute_file_never_truncates(void)
   TEST_ASSERT_EQUAL_CHAR('\0', out[0]);
 }
 
+void test_absolute_path_preserves_root_and_directory_slash(void)
+{
+  char out[16];
+  for (const char* path : {"", "/"})
+  {
+    TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", path, out, sizeof(out)) == sd_path::JoinResult::Ok);
+    TEST_ASSERT_EQUAL_STRING("/sdcard", out);
+  }
+  for (const char* path : {"logs/", "/logs/"})
+  {
+    TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", path, out, sizeof(out)) == sd_path::JoinResult::Ok);
+    TEST_ASSERT_EQUAL_STRING("/sdcard/logs/", out);
+  }
+}
+
+void test_absolute_path_distinguishes_invalid_argument_and_short_buffer(void)
+{
+  char out[10];
+  TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", nullptr, out, sizeof(out)) == sd_path::JoinResult::InvalidArg);
+  TEST_ASSERT_TRUE(sd_path::absolutePath(nullptr, "a", out, sizeof(out)) == sd_path::JoinResult::InvalidArg);
+  TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", "a", nullptr, sizeof(out)) == sd_path::JoinResult::InvalidArg);
+  TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", "a", out, 0) == sd_path::JoinResult::InvalidArg);
+  TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", "a", out, sizeof(out)) == sd_path::JoinResult::Ok);
+  TEST_ASSERT_EQUAL_STRING("/sdcard/a", out);
+  TEST_ASSERT_TRUE(sd_path::absolutePath("/sdcard", "ab", out, sizeof(out)) == sd_path::JoinResult::TooLong);
+  TEST_ASSERT_EQUAL_CHAR('\0', out[0]);
+}
+
 void test_valid_relative_rejects_hostile(void)
 {
   const char* bad[] = {"/..",      "/../x",   "/a/../b", "/a/..",  "/.",     "/a/./b", "//a",     "/a//b",
@@ -322,6 +350,8 @@ extern "C" void run_http_parse_tests(void)
   RUN_TEST(test_absolute_file_joins_mount_and_relative);
   RUN_TEST(test_absolute_file_rejects_hostile_and_directories);
   RUN_TEST(test_absolute_file_never_truncates);
+  RUN_TEST(test_absolute_path_preserves_root_and_directory_slash);
+  RUN_TEST(test_absolute_path_distinguishes_invalid_argument_and_short_buffer);
   RUN_TEST(test_query_keys);
   RUN_TEST(test_dtc_percent_decode);
   RUN_TEST(test_dtc_code_list);

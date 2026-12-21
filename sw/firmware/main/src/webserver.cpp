@@ -1803,9 +1803,7 @@ esp_err_t g_sd_card_file_read_handler(httpd_req_t* req, void* arg)
 // Streams one SD file as the response. `path_buf` is already validated (relative to the mount point).
 static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool download)
 {
-    // Keep this bounded lease through stat, open, every read/send, and close.
-    // SDCard's lower-level calls take the same recursive mutex, so another SD
-    // request cannot unmount or mutate the file while its response is active.
+    // Keep the SD lease through stat, open, every read/send, and close.
     SDCard::Operation operation = SDCard::getInstance().acquire_operation(SD_FILE_READ_OPERATION_TIMEOUT, true);
     if (!operation)
     {
@@ -1831,14 +1829,9 @@ static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool dow
         return AsyncWebServer::sendError(req, 404, "File not found");
     }
 
-    FILE*           fd       = nullptr;
-    const esp_err_t open_err = SDCard::getInstance().open_file(path_buf, "rb", fd);
-    if (open_err != ESP_OK || fd == nullptr)
+    const esp_err_t open_err = operation.open_file(path_buf, "rb");
+    if (open_err != ESP_OK)
     {
-        if (fd != nullptr)
-        {
-            SDCard::getInstance().close_file(fd);
-        }
         if (open_err == ESP_ERR_INVALID_STATE)
         {
             return send_json_error_response(req, 503);
@@ -1885,14 +1878,13 @@ static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool dow
         {
             ESP_LOGW(TAG, "SD download exceeded %d s, aborting to release the SD lease",
                      static_cast<int>(DOWNLOAD_ABSOLUTE_DEADLINE_US / 1000000));
-            SDCard::getInstance().close_file(fd);
+            operation.close_file();
             return bytes_sent ? ESP_FAIL : send_json_error_response(req, 504);
         }
-        const size_t read_bytes = SDCard::getInstance().file_read_chunk(fd, chunk, sizeof(chunk));
-        if (ferror(fd) != 0)
+        size_t read_bytes = 0;
+        if (operation.read_chunk(chunk, sizeof(chunk), read_bytes) != ESP_OK)
         {
-            const esp_err_t close_err = SDCard::getInstance().close_file(fd);
-            fd                        = nullptr;
+            const esp_err_t close_err = operation.close_file();
             if (close_err != ESP_OK)
             {
                 ESP_LOGE(TAG, "Failed to close SD file after read error: %s", esp_err_to_name(close_err));
@@ -1908,7 +1900,7 @@ static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool dow
         {
             if (set_sd_file_response_headers(req, content_type, content_disposition) != ESP_OK)
             {
-                SDCard::getInstance().close_file(fd);
+                operation.close_file();
                 return send_json_error_response(req, 500);
             }
             response_headers_set = true;
@@ -1916,7 +1908,6 @@ static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool dow
 
         if (httpd_resp_send_chunk(req, chunk, read_bytes) != ESP_OK)
         {
-            SDCard::getInstance().close_file(fd);
             return ESP_FAIL;
         }
         bytes_sent = true;
@@ -1925,13 +1916,12 @@ static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool dow
     // Empty regular files still need their successful stream response headers.
     if (!response_headers_set && set_sd_file_response_headers(req, content_type, content_disposition) != ESP_OK)
     {
-        SDCard::getInstance().close_file(fd);
+        operation.close_file();
         return send_json_error_response(req, 500);
     }
 
     const esp_err_t send_err  = httpd_resp_send_chunk(req, nullptr, 0);
-    const esp_err_t close_err = SDCard::getInstance().close_file(fd);
-    fd                        = nullptr;
+    const esp_err_t close_err = operation.close_file();
     if (close_err != ESP_OK)
     {
         ESP_LOGE(TAG, "Failed to close SD file: %s", esp_err_to_name(close_err));
@@ -2018,9 +2008,7 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
     bool          created           = false;
 
     {
-        // Keep this lease for the entire transaction. The file APIs take the
-        // same recursive mutex internally, so no other SD request can observe
-        // a partially written newly-created target.
+        // Keep the lease through stat, write, close and any partial-file cleanup.
         SDCard::Operation operation = SDCard::getInstance().acquire_operation(UPLOAD_OPERATION_TIMEOUT, true);
         if (!operation)
         {
@@ -2033,7 +2021,6 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
             const esp_err_t stat_err = SDCard::getInstance().get_file_stat(relative_path, &file_stat);
             const bool      target_existed = stat_err == ESP_OK;
             created                        = !target_existed;
-            FILE*           fd             = nullptr;
 
             if (stat_err != ESP_OK && stat_err != ESP_ERR_NOT_FOUND)
             {
@@ -2044,18 +2031,10 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
             {
                 // Deliberately retain the selected legacy overwrite behavior:
                 // an existing target is truncated in place, not staged.
-                const esp_err_t open_err = SDCard::getInstance().open_file(relative_path, "w", fd);
-                if (open_err != ESP_OK || fd == nullptr)
+                const esp_err_t open_err = operation.open_file(relative_path, "w");
+                if (open_err != ESP_OK)
                 {
                     ESP_LOGE(TAG, "Failed to open file for writing: %s", relative_path);
-                    if (fd != nullptr)
-                    {
-                        const esp_err_t close_err = SDCard::getInstance().close_file(fd);
-                        if (close_err != ESP_OK)
-                        {
-                            ESP_LOGE(TAG, "Failed to close upload target: %s", esp_err_to_name(close_err));
-                        }
-                    }
                     if (!target_existed)
                     {
                         const esp_err_t delete_err = SDCard::getInstance().delete_file(relative_path);
@@ -2075,8 +2054,8 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
                     const int64_t absolute_deadline = upload_started_at + UPLOAD_ABSOLUTE_DEADLINE_US;
                     const auto received = http_body_policy::receiveUpload(
                         [req](char* dst, size_t len) { return httpd_req_recv(req, dst, len); },
-                        [fd](const char* data, size_t len) {
-                            return SDCard::getInstance().file_write_chunk(fd, data, len) == ESP_OK;
+                        [&operation](const char* data, size_t len) {
+                            return operation.write_chunk(data, len) == ESP_OK;
                         },
                         esp_timer_get_time, chunk, sizeof(chunk), content_length, HTTPD_SOCK_ERR_TIMEOUT,
                         UPLOAD_NO_PROGRESS_DEADLINE_US, absolute_deadline);
@@ -2100,7 +2079,7 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
                         response_reason = "Disk write failed";
                     }
 
-                    if (!upload_failed && (fflush(fd) != 0 || ferror(fd) != 0))
+                    if (!upload_failed && operation.flush_file() != ESP_OK)
                     {
                         ESP_LOGE(TAG, "Failed to flush upload target");
                         upload_failed  = true;
@@ -2108,29 +2087,25 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
                         response_reason = "Disk write failed";
                     }
 
-                    // close_file is called exactly once on every successful
-                    // open path. ferror() covers buffered write failures and
-                    // close_file() reports any close failure exposed by the
-                    // SD-card implementation.
-                    const esp_err_t close_err = SDCard::getInstance().close_file(fd);
-                    fd                        = nullptr;
-                    if (close_err != ESP_OK)
-                    {
-                        ESP_LOGE(TAG, "Failed to close upload target: %s", esp_err_to_name(close_err));
-                        upload_failed  = true;
-                        response_status = 500;
-                        response_reason = "Failed to close upload target";
-                    }
-
-                    if (upload_failed && !target_existed)
-                    {
-                        const esp_err_t delete_err = SDCard::getInstance().delete_file(relative_path);
-                        if (delete_err != ESP_OK && delete_err != ESP_ERR_NOT_FOUND)
+                    operation.close_file_then([&](esp_err_t close_err) {
+                        if (close_err != ESP_OK)
                         {
-                            ESP_LOGE(TAG, "Failed to remove partial upload %s: %s", relative_path,
-                                     esp_err_to_name(delete_err));
+                            ESP_LOGE(TAG, "Failed to close upload target: %s", esp_err_to_name(close_err));
+                            upload_failed   = true;
+                            response_status = 500;
+                            response_reason = "Failed to close upload target";
                         }
-                    }
+
+                        if (upload_failed && !target_existed)
+                        {
+                            const esp_err_t delete_err = SDCard::getInstance().delete_file(relative_path);
+                            if (delete_err != ESP_OK && delete_err != ESP_ERR_NOT_FOUND)
+                            {
+                                ESP_LOGE(TAG, "Failed to remove partial upload %s: %s", relative_path,
+                                         esp_err_to_name(delete_err));
+                            }
+                        }
+                    });
                 }
             }
         }

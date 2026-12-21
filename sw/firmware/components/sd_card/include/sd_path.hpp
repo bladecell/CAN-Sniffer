@@ -4,6 +4,7 @@
 // SDCard::validate_relative_path and SDCard::is_path_under are thin wrappers.
 
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 namespace sd_path
@@ -77,6 +78,26 @@ inline bool isUnder(const char* path, const char* root)
   }
 
   return path[rootLen] == '\0' || path[rootLen] == '/';
+}
+
+enum class JoinResult { Ok, InvalidArg, TooLong };
+
+// Keep the root as the mount itself and preserve a trailing directory slash.
+inline JoinResult absolutePath(const char* mount, const char* rel, char* out, size_t cap)
+{
+  if (mount == nullptr || out == nullptr || cap == 0 || !validRelative(rel, true))
+  {
+    return JoinResult::InvalidArg;
+  }
+  const char* tail = rel[0] == '/' ? rel + 1 : rel;
+  const int written = *tail == '\0' ? std::snprintf(out, cap, "%s", mount)
+                                   : std::snprintf(out, cap, "%s/%s", mount, tail);
+  if (written < 0 || static_cast<size_t>(written) >= cap)
+  {
+    out[0] = '\0';
+    return JoinResult::TooLong;
+  }
+  return JoinResult::Ok;
 }
 
 // "<mount>/<rel>" for a file operation: rel is a valid relative path ("/a/b" or "a/b"), not the root and not a directory

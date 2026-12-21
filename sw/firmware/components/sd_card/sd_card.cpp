@@ -83,6 +83,7 @@ SDCard::Operation::Operation(Operation&& other) noexcept
         owner_task_       = other.owner_task_;
         status_           = other.status_;
         mounted_          = other.mounted_;
+        file_             = std::exchange(other.file_, nullptr);
         other.owner_      = nullptr;
         other.owner_task_ = nullptr;
         other.status_     = ESP_ERR_INVALID_STATE;
@@ -118,6 +119,7 @@ SDCard::Operation& SDCard::Operation::operator=(Operation&& other) noexcept
     owner_task_       = other.owner_task_;
     status_           = other.status_;
     mounted_          = other.mounted_;
+    file_             = std::exchange(other.file_, nullptr);
     other.owner_      = nullptr;
     other.owner_task_ = nullptr;
     other.status_     = ESP_ERR_INVALID_STATE;
@@ -162,7 +164,13 @@ void SDCard::Operation::release()
     {
         if (owned_by_current_task())
         {
-            xSemaphoreGiveRecursive(owner_->operation_mutex);
+            sd_file::closeBefore(file_, [this](esp_err_t err) {
+                if (err != ESP_OK)
+                {
+                    ESP_LOGE(TAG, "Failed to close SD file: %s", esp_err_to_name(err));
+                }
+                xSemaphoreGiveRecursive(owner_->operation_mutex);
+            });
         }
         else
         {
@@ -589,59 +597,6 @@ void SDCard::on_unmount(Callback cb)
 
 /* Filesystem Management */
 
-void SDCard::get_stat(const char* path, struct stat* st)
-{
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
-    {
-        return;
-    }
-
-    stat(path, st);
-}
-
-bool SDCard::exists(const char* path)
-{
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
-    {
-        return false;
-    }
-
-    struct stat st;
-    return (stat(path, &st) == 0);
-}
-
-bool SDCard::is_file(struct stat* st)
-{
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
-    {
-        return false;
-    }
-
-    if (st == nullptr)
-    {
-        return false;
-    }
-    return S_ISREG(st->st_mode);
-}
-
-bool SDCard::is_directory(struct stat* st)
-{
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
-    {
-        return false;
-    }
-
-    if (st == nullptr)
-    {
-        return false;
-    }
-    return S_ISDIR(st->st_mode);
-}
-
 esp_err_t SDCard::create_file(const char* relative_path)
 {
     Operation operation = acquire_operation(portMAX_DELAY);
@@ -1013,44 +968,21 @@ esp_err_t SDCard::scan_directory_locked(const char* relative_path, int level, sd
 
 esp_err_t SDCard::get_absolute_path(const char* relative_path, char* out_buf, size_t out_size)
 {
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
+    if (operation_mutex == nullptr || xSemaphoreGetMutexHolder(operation_mutex) != xTaskGetCurrentTaskHandle() ||
+        unavailable())
     {
-        return operation.status();
+        return ESP_ERR_INVALID_STATE;
     }
 
-    if (relative_path == nullptr || mount_path == nullptr || out_buf == nullptr || out_size == 0)
+    switch (sd_path::absolutePath(mount_path, relative_path, out_buf, out_size))
     {
-        return ESP_ERR_INVALID_ARG;
+        case sd_path::JoinResult::Ok:
+            return ESP_OK;
+        case sd_path::JoinResult::TooLong:
+            return ESP_ERR_NO_MEM;
+        default:
+            return ESP_ERR_INVALID_ARG;
     }
-
-    if (validate_relative_path(relative_path, true) != ESP_OK)
-    {
-        ESP_LOGE(TAG, "Rejected unsafe relative path: %s", relative_path);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    int written;
-    if (relative_path[0] == '\0' || strcmp(relative_path, "/") == 0)
-    {
-        written = snprintf(out_buf, out_size, "%s", mount_path);
-    }
-    else
-    {
-        const char* p = (relative_path[0] == '/') ? relative_path + 1 : relative_path;
-        written       = snprintf(out_buf, out_size, "%s/%s", mount_path, p);
-    }
-
-    if (written < 0 || (size_t)written >= out_size)
-    {
-        // Never expose a truncated path to a caller, even when it correctly
-        // checks the returned error.
-        out_buf[0] = '\0';
-        ESP_LOGE(TAG, "Path is too long to fit in buffer!");
-        return ESP_ERR_NO_MEM;
-    }
-
-    return ESP_OK;
 }
 
 bool SDCard::is_path_under(const char* path, const char* root)
@@ -1058,12 +990,15 @@ bool SDCard::is_path_under(const char* path, const char* root)
     return sd_path::isUnder(path, root);
 }
 
-esp_err_t SDCard::open_file(const char* relative_path, const char* mode, FILE*& fd)
+esp_err_t SDCard::Operation::open_file(const char* relative_path, const char* mode)
 {
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
+    if (!acquired())
     {
-        return operation.status();
+        return status();
+    }
+    if (file_ != nullptr || owner_->unavailable())
+    {
+        return ESP_ERR_INVALID_STATE;
     }
 
     if (mode == nullptr || relative_path == nullptr)
@@ -1071,7 +1006,7 @@ esp_err_t SDCard::open_file(const char* relative_path, const char* mode, FILE*& 
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (!is_mounted())
+    if (!mounted())
     {
         ESP_LOGE(TAG, "SD Card not mounted");
         return ESP_FAIL;
@@ -1089,16 +1024,16 @@ esp_err_t SDCard::open_file(const char* relative_path, const char* mode, FILE*& 
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = get_absolute_path(relative_path, filepath.get(), buffer_size);
+    const esp_err_t err = owner_->get_absolute_path(relative_path, filepath.get(), buffer_size);
 
     if (err != ESP_OK)
     {
         return err;
     }
 
-    fd = fopen(filepath.get(), mode);
+    file_ = fopen(filepath.get(), mode);
 
-    if (!fd)
+    if (file_ == nullptr)
     {
         ESP_LOGE(TAG, "Failed to open file '%s' in mode '%s'", filepath.get(), mode);
         return ESP_FAIL;
@@ -1107,63 +1042,64 @@ esp_err_t SDCard::open_file(const char* relative_path, const char* mode, FILE*& 
     return ESP_OK;
 }
 
-esp_err_t SDCard::close_file(FILE* fd)
+esp_err_t SDCard::Operation::close_file()
 {
-    // Always releases the handle, also after the card was marked unavailable (the unmount waits for the caller's lease).
-    Operation operation = acquire_operation(portMAX_DELAY, false, true);
-    (void)operation;  // a failed acquire (no mutex memory) must still not leak the descriptor
-
-    if (fd != nullptr)
-    {
-        return fclose(fd) == 0 ? ESP_OK : ESP_FAIL;
-    }
-    return ESP_FAIL;
+    esp_err_t result = status();
+    close_file_then([&result](esp_err_t err) { result = err; });
+    return result;
 }
 
-esp_err_t SDCard::file_write_chunk(FILE* fd, const char* chunk, size_t len)
+esp_err_t SDCard::Operation::write_chunk(const char* chunk, size_t len)
 {
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
+    if (!acquired())
     {
-        return operation.status();
+        return status();
+    }
+    if (file_ == nullptr || owner_->unavailable())
+    {
+        return ESP_ERR_INVALID_STATE;
     }
 
-    if (fd == nullptr || (chunk == nullptr && len != 0))
+    if (chunk == nullptr && len != 0)
     {
         return ESP_FAIL;
     }
 
-    if (fwrite(chunk, 1, len, fd) != len)
+    if (len != 0 && fwrite(chunk, 1, len, file_) != len)
     {
-        return report_io(sd_health::ioError(errno));
+        return owner_->report_io(sd_health::ioError(errno));
     }
 
-    return report_io(ESP_OK);
+    return owner_->report_io(ESP_OK);
 }
 
-size_t SDCard::file_read_chunk(FILE* fd, char* chunk, size_t max_len)
+esp_err_t SDCard::Operation::read_chunk(char* chunk, size_t max_len, size_t& bytes_read)
 {
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
+    bytes_read = 0;
+    if (!acquired())
     {
-        return 0;
+        return status();
+    }
+    if (file_ == nullptr || owner_->unavailable())
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (chunk == nullptr)
+    {
+        return ESP_ERR_INVALID_ARG;
     }
 
-    if (fd == nullptr)
-    {
-        return 0;
-    }
+    const esp_err_t result = sd_file::read(file_, chunk, max_len, bytes_read);
+    return result != ESP_OK || bytes_read != 0 ? owner_->report_io(result) : result;
+}
 
-    const size_t got = fread(chunk, 1, max_len, fd);
-    if (got < max_len && ferror(fd) != 0)
+esp_err_t SDCard::Operation::flush_file()
+{
+    if (!acquired())
     {
-        report_io(sd_health::ioError(errno));
+        return status();
     }
-    else if (got > 0)
-    {
-        report_io(ESP_OK);
-    }
-    return got;
+    return file_ == nullptr ? ESP_ERR_INVALID_STATE : sd_file::flush(file_);
 }
 
 esp_err_t SDCard::get_file_stat(const char* relative_path, struct stat* st)
