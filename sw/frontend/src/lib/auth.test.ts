@@ -697,9 +697,28 @@ describe("remembered PIN (opt-in, localStorage)", () => {
       return empty(204);
     }, PIN);
     const res = await h.auth.gatedFetch("/api/v1/settings");
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ reason: "No answer from the device. Check the connection.", code: "NETWORK" });
     expect(h.auth.view.dialog).toBe("none");
     expect(h.stored.pin).toBe(PIN);
+  });
+
+  test("a lost session followed by a network failure reports offline, not the stale 401", async () => {
+    let loginCount = 0;
+    const h = harness((url) => {
+      if (url === "/api/v1/auth/login") {
+        loginCount++;
+        if (loginCount > 1) throw new Error("offline");
+        return json(200, session(TOKEN));
+      }
+      if (url === "/api/v1/settings") return json(401, { code: "UNAUTHORIZED" });
+      return url === "/api/v1/auth" ? json(200, { state: "claimed", authenticated: false }) : empty(204);
+    }, PIN);
+    await h.auth.login(PIN, true);
+    const res = await h.auth.gatedFetch("/api/v1/settings");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ reason: "No answer from the device. Check the connection.", code: "NETWORK" });
+    expect(loginCount).toBe(2);
   });
 
   test("NOT_CLAIMED from the silent login opens the claim dialog for the waiting call", async () => {
@@ -719,7 +738,7 @@ describe("remembered PIN (opt-in, localStorage)", () => {
       }
       return url === "/api/v1/auth" ? json(200, { state: "claimed", authenticated: false }) : empty(204);
     }, PIN);
-    expect((await h.auth.gatedFetch("/api/v1/settings")).status).toBe(401);
+    expect((await h.auth.gatedFetch("/api/v1/settings")).status).toBe(503);
     expect(loginCalls(h)).toBe(1);
     await h.auth.resume();
     expect(loginCalls(h)).toBe(2);

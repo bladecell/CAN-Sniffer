@@ -150,9 +150,9 @@ function parseSession(raw: unknown): { token: string; idleS: number; maxS: numbe
 
 const jsonPost = (body: unknown, method = "POST"): RequestInit => ({ method, headers: JSON_HEADERS, body: JSON.stringify(body) });
 
-function refusedResponse(): Response {
-  return new Response(JSON.stringify({ status: "error", reason: errorText("UNAUTHORIZED"), code: "UNAUTHORIZED" }), {
-    status: 401,
+function refusedResponse(error: AuthError = "UNAUTHORIZED"): Response {
+  return new Response(JSON.stringify({ status: "error", reason: errorText(error), code: error }), {
+    status: error === "NETWORK" ? 503 : 401,
     headers: JSON_HEADERS,
   });
 }
@@ -171,6 +171,7 @@ export function createAuth(deps: AuthDeps) {
   // Ignore out-of-order responses without making an in-flight later request block this one.
   let refreshGeneration = 0;
   let appliedRefreshGeneration = 0;
+  let loginFailure: AuthError | null = null;
 
   function set(patch: Partial<AuthView>) {
     view = { ...view, ...patch };
@@ -240,6 +241,7 @@ export function createAuth(deps: AuthDeps) {
 
   /** Resolves true once logged in (also at once if already logged in), false when the dialog is closed. */
   function ensureLogin(): Promise<boolean> {
+    loginFailure = null;
     if (view.devBypass || liveToken()) return Promise.resolve(true);
     return new Promise((resolve) => {
       waiters.push(resolve);
@@ -475,6 +477,7 @@ export function createAuth(deps: AuthDeps) {
     if (error === null) return;
     if (error === "BAD_PIN") set({ notice: "saved_pin_removed" });
     const transient = error === "NETWORK" || error === "UNKNOWN";
+    loginFailure = error;
     if (transient) silentTried = false;
     if (waiters.length === 0) return;
     if (transient) settleWaiters(false);
@@ -503,7 +506,7 @@ export function createAuth(deps: AuthDeps) {
    * A 401 BAD_PIN is an answer to the request (wrong old PIN), not a session end, and is returned as is.
    */
   async function gatedFetch(url: string, init?: RequestInit): Promise<Response> {
-    if (!(await ensureLogin())) return refusedResponse();
+    if (!(await ensureLogin())) return refusedResponse(loginFailure ?? "UNAUTHORIZED");
     const sentToken = liveToken();
     let res = await send(url, init, sentToken);
     if (view.devBypass) return res;
@@ -516,7 +519,7 @@ export function createAuth(deps: AuthDeps) {
     failure(res, code);
     // A late 401 for a token that has since been replaced must not end the newer session.
     if (session?.token === sentToken) dropSession("session_ended");
-    if (!(await ensureLogin())) return res;
+    if (!(await ensureLogin())) return loginFailure === "NETWORK" ? refusedResponse("NETWORK") : res;
     res = await send(url, init, liveToken());
     if (res.status !== 401 && res.status !== 403) touch();
     return res;
