@@ -31,6 +31,7 @@ target_sources(${COMPONENT_LIB} PRIVATE "test_sd_lifecycle.cpp")
 set_source_files_properties(test_sd_lifecycle.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../sd_lifecycle_fakes")
 target_sources(${COMPONENT_LIB} PRIVATE "test_heap_admission.cpp" "test_socket_reclaim.cpp" "test_header_deadline.cpp")
+target_sources(${COMPONENT_LIB} PRIVATE "test_http_stream.cpp")
 target_sources(${COMPONENT_LIB} PRIVATE "test_storage_paths.cpp" "test_stored_file.cpp" "test_pid_file_store.cpp" "test_dtc_db.cpp" "test_dashboards_store.cpp")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE DEFAULT_STORAGE_DIR="${CMAKE_CURRENT_LIST_DIR}/../../../default_storage")
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../components/obd2/include")

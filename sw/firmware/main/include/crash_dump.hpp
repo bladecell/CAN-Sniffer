@@ -26,9 +26,9 @@ struct Info
 Info info();
 
 // Calls `sink` with consecutive chunks of the whole image under the dump lock, so an erase cannot run in between.
-// The sink's error stops the walk and is returned. ESP_ERR_NOT_FOUND: no dump. ESP_ERR_INVALID_STATE: another stream or
-// an erase holds the dump.
-esp_err_t stream(esp_err_t (*sink)(void* ctx, const void* data, size_t len), void* ctx);
+// `ready` can stop before each read (ESP_ERR_TIMEOUT). Sink failure is returned unchanged.
+// ESP_ERR_NOT_FOUND: no dump. ESP_ERR_INVALID_STATE: another stream or an erase holds the dump.
+esp_err_t stream(bool (*ready)(void* ctx), esp_err_t (*sink)(void* ctx, const void* data, size_t len), void* ctx);
 
 // Erases the partition (about 1-3 s of flash erase). ESP_ERR_INVALID_STATE: a stream holds the dump.
 esp_err_t erase();

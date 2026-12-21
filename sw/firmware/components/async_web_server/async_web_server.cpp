@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cerrno>
 
 #include <cstdio>
 
@@ -684,7 +685,16 @@ void AsyncWebServer::worker_task()
             strlcpy(uri_buf, async_req.req->uri, sizeof(uri_buf));
             const int fd = httpd_req_to_sockfd(async_req.req);
 
-            async_req.handler(async_req.req, async_req.arg);
+            if (async_req.handler(async_req.req, async_req.arg) == kAbortResponse)
+            {
+                // The detached request still owns the session. Shutdown now; HTTPD will
+                // retire it normally after completion, without a queued close by fd.
+                const int ownedFd = httpd_req_to_sockfd(async_req.req);
+                if (ownedFd >= 0 && shutdown(ownedFd, SHUT_RDWR) != 0 && errno != ENOTCONN)
+                {
+                    ESP_LOGW(TAG, "Failed to shut down incomplete response: errno %d", errno);
+                }
+            }
 
             int64_t duration_us = esp_timer_get_time() - async_req.start_time_us;
             ESP_LOGI(TAG, "%s processed in %.2f ms", uri_buf, duration_us / 1000.0f);

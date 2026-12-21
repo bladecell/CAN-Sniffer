@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "esp_http_server.h"
@@ -47,6 +48,9 @@ public:
     }
 
     using AsyncHandler = esp_err_t (*)(httpd_req_t* req, void* arg);
+
+    // Return only from a worker handler that has attempted an incomplete response.
+    static constexpr esp_err_t kAbortResponse = std::numeric_limits<esp_err_t>::min();
 
     struct AsyncRequest
     {

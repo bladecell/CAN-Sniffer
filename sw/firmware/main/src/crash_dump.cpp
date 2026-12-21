@@ -94,13 +94,21 @@ Info info()
   return copy;
 }
 
-esp_err_t stream(esp_err_t (*sink)(void* ctx, const void* data, size_t len), void* ctx)
+esp_err_t stream(bool (*ready)(void* ctx), esp_err_t (*sink)(void* ctx, const void* data, size_t len), void* ctx)
 {
-  if (sink == nullptr)
+  if (ready == nullptr || sink == nullptr)
   {
     return ESP_ERR_INVALID_ARG;
   }
+  if (!ready(ctx))
+  {
+    return ESP_ERR_TIMEOUT;
+  }
   const Info current = info();
+  if (!ready(ctx))
+  {
+    return ESP_ERR_TIMEOUT;
+  }
   const esp_partition_t* part = partition();
   if (!current.present || part == nullptr)
   {
@@ -118,6 +126,11 @@ esp_err_t stream(esp_err_t (*sink)(void* ctx, const void* data, size_t len), voi
   }
   for (uint32_t offset = 0; err == ESP_OK && offset < current.size;)
   {
+    if (!ready(ctx))
+    {
+      err = ESP_ERR_TIMEOUT;
+      break;
+    }
     const size_t n = current.size - offset < kChunk ? current.size - offset : kChunk;
     err = esp_partition_read(part, offset, chunk, n);
     if (err == ESP_OK)

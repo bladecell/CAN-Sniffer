@@ -42,6 +42,7 @@ void run_sd_lifecycle_tests(void);
 void run_heap_admission_tests(void);
 void run_socket_reclaim_tests(void);
 void run_header_deadline_tests(void);
+void run_http_stream_tests(void);
 void run_battery_calc_tests(void);
 void run_reset_reason_tests(void);
 void run_fixed_text_tests(void);
@@ -144,6 +145,7 @@ void app_main(void)
     run_heap_admission_tests();
     run_socket_reclaim_tests();
     run_header_deadline_tests();
+    run_http_stream_tests();
     run_ota_core_tests();
     run_ota_policy_tests();
     exit(UNITY_END() == 0 ? 0 : 1);

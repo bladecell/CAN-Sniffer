@@ -41,6 +41,7 @@
 #include "http_error.hpp"
 #include "http_parse.hpp"
 #include "http_parser.h"
+#include "http_stream.hpp"
 #include "input_limits.hpp"
 #include "response_rules.hpp"
 #include "ws_session.hpp"
@@ -87,8 +88,6 @@ static constexpr int64_t PID_DEF_PUT_RECEIVE_DEADLINE_US = 20LL * 1000 * 1000;
 static constexpr size_t  MAX_UPLOAD_CONTENT_LENGTH        = input_limits::UPLOAD_MAX;
 static constexpr int64_t UPLOAD_NO_PROGRESS_DEADLINE_US   = 5LL * 1000 * 1000;
 static constexpr int64_t UPLOAD_ABSOLUTE_DEADLINE_US      = 60LL * 1000 * 1000;
-// The download keeps the SD lease until the last byte is sent (SD-2), so it needs an end as well.
-static constexpr int64_t DOWNLOAD_ABSOLUTE_DEADLINE_US    = 5LL * 60 * 1000 * 1000;
 static constexpr TickType_t UPLOAD_OPERATION_TIMEOUT       = pdMS_TO_TICKS(250);
 static constexpr TickType_t SD_FILE_READ_OPERATION_TIMEOUT = pdMS_TO_TICKS(250);
 
@@ -710,6 +709,28 @@ static esp_err_t set_sd_file_response_headers(httpd_req_t* req, const char* cont
     return httpd_resp_set_hdr(req, "Content-Disposition", content_disposition);
 }
 
+template <class Headers>
+struct HttpChunkSink
+{
+    httpd_req_t* req;
+    Headers headers;
+
+    bool prepare() { return headers(); }
+    bool send(const char* data, size_t size) { return httpd_resp_send_chunk(req, data, size) == ESP_OK; }
+};
+
+template <class Error>
+static esp_err_t stream_result(httpd_req_t* req, http_stream::Result result, Error&& error)
+{
+    switch (result)
+    {
+        case http_stream::Result::Complete: return ESP_OK;
+        case http_stream::Result::Abort: return AsyncWebServer::kAbortResponse;
+        case http_stream::Result::Timeout: return send_json_error_response(req, 504);
+        default: return error(result);
+    }
+}
+
 // ============================================================================
 // 2. ROUTE HANDLERS
 // ============================================================================
@@ -724,27 +745,23 @@ esp_err_t index_handler(httpd_req_t* req, void* arg)
 
         return httpd_resp_send_404(req);
     }
-    httpd_resp_set_type(req, "text/html");
-    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-
-    char   chunk[1024];
+    HttpChunkSink sink{req, [&] {
+        return httpd_resp_set_type(req, "text/html") == ESP_OK &&
+               httpd_resp_set_hdr(req, "Content-Encoding", "gzip") == ESP_OK;
+    }};
+    http_stream::Response response(esp_timer_get_time, sink);
     size_t offset = 0;
-
-    while (offset < view.length)
-    {
-        const size_t n = MIN(sizeof(chunk), static_cast<size_t>(view.length) - offset);
-        if (ota::wwwRead(view, offset, chunk, n) != ESP_OK)
-        {
-            return ESP_FAIL;
-        }
-        if (httpd_resp_send_chunk(req, chunk, n) != ESP_OK)
-        {
-            return ESP_FAIL;
-        }
+    if (http_stream::pump(response, [&](char* chunk, size_t capacity, size_t& n) {
+        if (offset == view.length) { return http_stream::Read::Done; }
+        n = MIN(capacity, static_cast<size_t>(view.length) - offset);
+        if (ota::wwwRead(view, offset, chunk, n) != ESP_OK) { return http_stream::Read::Failed; }
         offset += n;
+        return http_stream::Read::Data;
+    }))
+    {
+        response.finish();
     }
-
-    return httpd_resp_send_chunk(req, nullptr, 0);
+    return stream_result(req, response.result(), [&](auto) { return send_json_error_response(req, 500); });
 }
 
 esp_err_t g_system_index_handler(httpd_req_t* req, void* arg)
@@ -759,47 +776,35 @@ esp_err_t g_coredump_handler(httpd_req_t* req, void* arg)
     return send_json_response(req, m_coredump_get());
 }
 
-struct CoredumpSink
-{
-    httpd_req_t* req;
-    size_t       sent;
-};
-
 esp_err_t g_coredump_raw_handler(httpd_req_t* req, void* arg)
 {
-    CoredumpSink sink{req, 0};
+    HttpChunkSink sink{req, [&] {
+        return httpd_resp_set_type(req, "application/octet-stream") == ESP_OK &&
+               httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"coredump.bin\"") == ESP_OK &&
+               httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") == ESP_OK &&
+               httpd_resp_set_hdr(req, "Cache-Control", "no-store") == ESP_OK;
+    }};
+    http_stream::Response response(esp_timer_get_time, sink);
+    using Response = decltype(response);
     const esp_err_t err = crash_dump::stream(
-        [](void* ctx, const void* data, size_t len) -> esp_err_t
-        {
-            auto* s = static_cast<CoredumpSink*>(ctx);
-            if (s->sent == 0 && (httpd_resp_set_type(s->req, "application/octet-stream") != ESP_OK ||
-                                 httpd_resp_set_hdr(s->req, "Content-Disposition", "attachment; filename=\"coredump.bin\"") != ESP_OK ||
-                                 httpd_resp_set_hdr(s->req, "X-Content-Type-Options", "nosniff") != ESP_OK ||
-                                 httpd_resp_set_hdr(s->req, "Cache-Control", "no-store") != ESP_OK))
-            {
-                return ESP_FAIL;
-            }
-            s->sent += len;
-            return httpd_resp_send_chunk(s->req, static_cast<const char*>(data), len);
+        [](void* ctx) { return static_cast<Response*>(ctx)->ready(); },
+        [](void* ctx, const void* data, size_t len) -> esp_err_t {
+            return static_cast<Response*>(ctx)->write(static_cast<const char*>(data), len) ? ESP_OK : ESP_FAIL;
         },
-        &sink);
+        &response);
     if (err == ESP_OK)
     {
-        return httpd_resp_send_chunk(req, nullptr, 0);
+        response.finish();
     }
-    if (sink.sent != 0)
+    else
     {
-        return ESP_FAIL;  // headers are out: only closing the connection tells the client the body is short
+        response.sourceFailed();
     }
-    if (err == ESP_ERR_NOT_FOUND)
-    {
-        return AsyncWebServer::sendError(req, 404, "No core dump stored");
-    }
-    if (err == ESP_ERR_INVALID_STATE)
-    {
-        return AsyncWebServer::sendError(req, 503, "Core dump busy", http_error::kBusy);
-    }
-    return AsyncWebServer::sendError(req, 500, "Core dump read failed");
+    return stream_result(req, response.result(), [&](auto) {
+        if (err == ESP_ERR_NOT_FOUND) { return AsyncWebServer::sendError(req, 404, "No core dump stored"); }
+        if (err == ESP_ERR_INVALID_STATE) { return AsyncWebServer::sendError(req, 503, "Core dump busy", http_error::kBusy); }
+        return AsyncWebServer::sendError(req, 500, "Core dump read failed");
+    });
 }
 
 esp_err_t d_coredump_handler(httpd_req_t* req, void* arg)
@@ -1154,6 +1159,22 @@ static esp_err_t send_pid_file_problem(httpd_req_t* req, pid_file_store::Status 
     return AsyncWebServer::sendError(req, p.http, p.reason, p.code);
 }
 
+template <class Response>
+static bool pump_stored_file(Response& response, FILE* file, size_t size)
+{
+    size_t read = 0;
+    return http_stream::pump(response, [&](char* chunk, size_t capacity, size_t& n) {
+        if (read >= size)
+        {
+            return read == size && ferror(file) == 0 ? http_stream::Read::Done : http_stream::Read::Failed;
+        }
+        n = fread(chunk, 1, capacity, file);
+        if (n == 0) { return http_stream::Read::Failed; }
+        read += n;
+        return http_stream::Read::Data;
+    });
+}
+
 esp_err_t g_pid_file_read_handler(httpd_req_t* req, void* arg)
 {
     char                rest[96];
@@ -1171,37 +1192,21 @@ esp_err_t g_pid_file_read_handler(httpd_req_t* req, void* arg)
     {
         return send_pid_file_problem(req, st);
     }
-    FILE* const fd = file.get();
-    if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
-        httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK)
-    {
-        file.reset();
-        return send_pid_file_problem(req, pid_file_store::Status::IoError);
-    }
-    char   chunk[1024];
-    size_t sent = 0;
-    while (sent < size)
-    {
-        const size_t got = fread(chunk, 1, sizeof(chunk), fd);
-        if (got == 0)
-        {
-            break;
-        }
-        if (httpd_resp_send_chunk(req, chunk, got) != ESP_OK)
-        {
-            file.reset();
-            return ESP_FAIL;
-        }
-        sent += got;
-    }
-    const bool complete = sent == size && ferror(fd) == 0;
+    HttpChunkSink sink{req, [&] {
+        return httpd_resp_set_type(req, "application/json") == ESP_OK &&
+               httpd_resp_set_hdr(req, "Cache-Control", "no-store") == ESP_OK &&
+               httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") == ESP_OK;
+    }};
+    http_stream::Response response(esp_timer_get_time, sink);
+    const bool complete = pump_stored_file(response, file.get(), size);
     file.reset();
-    if (!complete && sent == 0)
+    if (complete)
     {
-        return send_pid_file_problem(req, pid_file_store::Status::IoError);
+        response.finish();
     }
-    // A short read after bytes went out cannot be answered with an error body: close the connection.
-    return httpd_resp_send_chunk(req, nullptr, 0) == ESP_OK && complete ? ESP_OK : ESP_FAIL;
+    return stream_result(req, response.result(), [&](auto) {
+        return send_pid_file_problem(req, pid_file_store::Status::IoError);
+    });
 }
 
 esp_err_t put_pid_file_handler(httpd_req_t* req, void* arg)
@@ -1263,35 +1268,25 @@ esp_err_t g_dashboards_handler(httpd_req_t* req, void* arg)
     {
         ESP_LOGW(TAG, "Dashboards file %s not usable, serving %s", paths[0], served);
     }
-    if (httpd_resp_set_type(req, "application/json") != ESP_OK || httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK ||
-        httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") != ESP_OK ||
-        httpd_resp_set_hdr(req, "X-Dashboards-Path", served) != ESP_OK)
+    HttpChunkSink sink{req, [&] {
+        return httpd_resp_set_type(req, "application/json") == ESP_OK &&
+               httpd_resp_set_hdr(req, "Cache-Control", "no-store") == ESP_OK &&
+               httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff") == ESP_OK &&
+               httpd_resp_set_hdr(req, "X-Dashboards-Path", served) == ESP_OK;
+    }};
+    http_stream::Response response(esp_timer_get_time, sink);
+    if (pump_stored_file(response, file.get(), size))
     {
-        return AsyncWebServer::sendError(req, 500, "Failed to set headers");
+        response.finish();
     }
-    char   chunk[1024];
-    size_t sent = 0;
-    while (sent < size)
-    {
-        const size_t got = fread(chunk, 1, sizeof(chunk), file.get());
-        if (got == 0)
+    return stream_result(req, response.result(), [&](auto result) {
+        if (result == http_stream::Result::HeaderError)
         {
-            break;
+            return AsyncWebServer::sendError(req, 500, "Failed to set headers");
         }
-        if (httpd_resp_send_chunk(req, chunk, got) != ESP_OK)
-        {
-            return ESP_FAIL;
-        }
-        sent += got;
-    }
-    const bool complete = sent == size && ferror(file.get()) == 0;
-    if (!complete && sent == 0)
-    {
         const dashboards_store::Problem p = dashboards_store::describe(dashboards_store::Status::IoError);
         return AsyncWebServer::sendError(req, p.http, p.reason, p.code);
-    }
-    // A short read after bytes went out cannot be answered with an error body: close the connection.
-    return httpd_resp_send_chunk(req, nullptr, 0) == ESP_OK && complete ? ESP_OK : ESP_FAIL;
+    });
 }
 
 // PUT /dashboards: the body (application/json, at most 64 KiB) must be one JSON object; it is stored as received.
@@ -1866,68 +1861,31 @@ static esp_err_t sd_file_stream(httpd_req_t* req, const char* path_buf, bool dow
         content_disposition = disposition;
     }
 
-    bool response_headers_set = false;
-    bool bytes_sent           = false;
-    char chunk[1024];
-    const int64_t download_deadline = esp_timer_get_time() + DOWNLOAD_ABSOLUTE_DEADLINE_US;
-    while (true)
+    HttpChunkSink sink{req, [&] {
+        return set_sd_file_response_headers(req, content_type, content_disposition) == ESP_OK;
+    }};
+    http_stream::Response response(esp_timer_get_time, sink);
+    if (http_stream::pump(response, [&](char* chunk, size_t capacity, size_t& n) {
+        if (operation.read_chunk(chunk, capacity, n) != ESP_OK) { return http_stream::Read::Failed; }
+        return n == 0 ? http_stream::Read::Done : http_stream::Read::Data;
+    }))
     {
-        if (esp_timer_get_time() >= download_deadline)
-        {
-            ESP_LOGW(TAG, "SD download exceeded %d s, aborting to release the SD lease",
-                     static_cast<int>(DOWNLOAD_ABSOLUTE_DEADLINE_US / 1000000));
-            operation.close_file();
-            return bytes_sent ? ESP_FAIL : send_json_error_response(req, 504);
-        }
-        size_t read_bytes = 0;
-        if (operation.read_chunk(chunk, sizeof(chunk), read_bytes) != ESP_OK)
-        {
-            const esp_err_t close_err = operation.close_file();
-            if (close_err != ESP_OK)
-            {
-                ESP_LOGE(TAG, "Failed to close SD file after read error: %s", esp_err_to_name(close_err));
-            }
-            return bytes_sent ? ESP_FAIL : send_json_error_response(req, 500);
-        }
-        if (read_bytes == 0)
-        {
-            break;
-        }
-
-        if (!response_headers_set)
-        {
-            if (set_sd_file_response_headers(req, content_type, content_disposition) != ESP_OK)
-            {
-                operation.close_file();
-                return send_json_error_response(req, 500);
-            }
-            response_headers_set = true;
-        }
-
-        if (httpd_resp_send_chunk(req, chunk, read_bytes) != ESP_OK)
-        {
-            return ESP_FAIL;
-        }
-        bytes_sent = true;
+        response.finish();
+    }
+    if (response.timedOut())
+    {
+        ESP_LOGW(TAG, "SD download exceeded %d s, aborting to release the SD lease",
+                 static_cast<int>(http_stream::kBudgetUs / 1000000));
     }
 
-    // Empty regular files still need their successful stream response headers.
-    if (!response_headers_set && set_sd_file_response_headers(req, content_type, content_disposition) != ESP_OK)
-    {
-        operation.close_file();
-        return send_json_error_response(req, 500);
-    }
-
-    const esp_err_t send_err  = httpd_resp_send_chunk(req, nullptr, 0);
     const esp_err_t close_err = operation.close_file();
     if (close_err != ESP_OK)
     {
         ESP_LOGE(TAG, "Failed to close SD file: %s", esp_err_to_name(close_err));
     }
 
-    // The response is committed once its stream terminator is attempted. Do
-    // not try to append a JSON error after any response bytes were sent.
-    return (send_err == ESP_OK && close_err == ESP_OK) ? ESP_OK : ESP_FAIL;
+    if (response.result() == http_stream::Result::Complete && close_err != ESP_OK) { return ESP_FAIL; }
+    return stream_result(req, response.result(), [&](auto) { return send_json_error_response(req, 500); });
 }
 
 esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
