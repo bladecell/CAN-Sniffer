@@ -94,3 +94,10 @@ describe("scroll frame across a rebuild", () => {
     expect(scrollFrame(rebuilt.anchor, 1400, [1400])).toEqual({ anchor: 1650, present: 1400 });
   });
 });
+
+describe("seek back in a replay", () => {
+  test("a present that moved back past the headroom rebuilds the anchor", () => {
+    // Anchor built at 3 s, then the player seeks to 1 s: a kept anchor would shift the lines 2.25 s to the right.
+    expect(scrollFrame(3250, 1000, [])).toEqual({ anchor: 1250, present: 1000 });
+  });
+});

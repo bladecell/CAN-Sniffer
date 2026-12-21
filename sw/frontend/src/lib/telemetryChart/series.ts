@@ -51,6 +51,22 @@ export function valueAt(t: number[], v: (number | null)[], at: number): number |
   return typeof val === "number" && Number.isFinite(val) ? val : null;
 }
 
+/** Value of the drawn line at `at`: linear between the drawn points. Null where no line is drawn. */
+export function lineAt(pts: TimedValue[], at: number): number | null {
+  let lo = 0;
+  let hi = pts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (pts[mid].t <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  const a = pts[lo - 1];
+  const b = pts[lo];
+  if (!a || a.v === null) return null;
+  if (a.t === at) return a.v;
+  return b && b.v !== null ? lerp(a.t, a.v, b.t, b.v, at) : null;
+}
+
 /** Min, average and max of the finite samples with from <= t <= to. Null when there are none. */
 export function statsOf(t: number[], v: (number | null)[], from: number, to: number) {
   let min = Infinity;

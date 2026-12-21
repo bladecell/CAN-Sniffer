@@ -12,9 +12,9 @@ export function buildAnchor(now: number, holdEnds: readonly number[]): number {
   return anchor;
 }
 
-/** True when geometry built for anchor no longer matches the frame at now. */
+/** True when geometry built for anchor no longer matches the frame at now, including after a seek back. */
 export function needsRebuild(anchor: number, now: number, holdEnds: readonly number[]): boolean {
-  return now >= anchor || holdEnds.some((end) => end > now && end < anchor);
+  return now >= anchor || anchor - now > SCROLL_HEADROOM_MS || holdEnds.some((end) => end > now && end < anchor);
 }
 
 /** One frame of scroll: the anchor after the rebuild rule, and the present the frame draws. */

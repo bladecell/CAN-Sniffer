@@ -213,3 +213,33 @@ describe("plots are lines only", () => {
     }
   });
 });
+
+describe("cursor on the drawn line", () => {
+  // Geometry is built at an anchor ahead of the present and drawn shifted by (anchor - present).
+  const series = [{ id: 1, name: "A", unit: "", color: "#fff", range: [0, 100] as [number, number], t: [8000, 9000, 10_000, 11_000], v: [0, 20, 80, 100] }];
+  const present = 10_100;
+  const anchor = 10_350;
+
+  /** y of the drawn line under a screen x. */
+  function lineY(d: string, x: number): number {
+    const p = [...d.matchAll(/[ML]([-\d.]+),([-\d.]+)/g)].map((m) => ({ x: +m[1], y: +m[2] }));
+    const i = p.findIndex((q) => q.x >= x);
+    const [a, b] = [p[i - 1], p[i]];
+    return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+  }
+
+  for (const hoverF of [0.85, 0.9, 0.93, 0.97]) {
+    test(`dot and value match the line at ${hoverF}`, () => {
+      const m = buildPlotModel(input({ series, win: { len: 10, endAgo: 0 }, now: anchor, present, hoverF }));
+      const offset = ((anchor - present) * m.pw) / 10_000;
+      const row = m.cursor!.rows[0];
+      expect(Math.abs(row.y! - lineY(m.lines[0].d, m.cursor!.x - offset))).toBeLessThan(0.5);
+      // The time under the cursor counts back from the present, on the segment between its two samples.
+      const at = present - (1 - hoverF) * 10_000;
+      const k = series[0].t.findIndex((t) => t >= at);
+      const [t0, t1, v0, v1] = [series[0].t[k - 1], series[0].t[k], series[0].v[k - 1], series[0].v[k]];
+      expect(Number(row.text)).toBeCloseTo(v0 + ((v1 - v0) * (at - t0)) / (t1 - t0), 0);
+      expect(m.stats[0].now).toBeCloseTo(Number(row.text), 0);
+    });
+  }
+});

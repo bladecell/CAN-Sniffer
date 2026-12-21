@@ -2,7 +2,7 @@
 // Every number that reaches an SVG attribute is finite. Samples are drawn as stored (decimated per pixel column).
 
 import { agoLabel, clamp, finiteOr, formatValue, niceTicks, timeStep } from "./math";
-import { decimate, dotsOf, pathOf, statsOf, valueAt, windowPoints, type Pt } from "./series";
+import { decimate, dotsOf, lineAt, pathOf, statsOf, valueAt, windowPoints, type Pt, type TimedValue } from "./series";
 import { GUTTER_LEFT, GUTTER_RIGHT } from "./gutter";
 import { SCROLL_HEADROOM_MS } from "./scroll";
 
@@ -35,11 +35,13 @@ export interface PlotInput {
   style?: PlotStyle;
   laneH: number;
   win: { len: number; endAgo: number };
-  /** Device ms of the present (frozen while paused). */
+  /** Device ms the geometry is built for: the scroll anchor, at or a little ahead of the present. */
   now: number;
   series: PlotSeries[];
   /** Cursor position as a fraction of the plot width, or null. */
   hoverF: number | null;
+  /** Device ms on screen at the right edge of a live window (frozen while paused); defaults to now. */
+  present?: number;
 }
 
 export interface PlotModel {
@@ -115,6 +117,14 @@ export function domainFor(range: Range | null, values: number[], fit: boolean, p
 }
 
 export function buildPlotModel(inp: PlotInput): PlotModel {
+  return buildPlot(inp)(inp.hoverF, inp.present ?? inp.now);
+}
+
+/**
+ * The geometry, built once per anchor. The returned function adds the cursor and the readouts for a present, so a
+ * moving cursor does not rebuild the lines.
+ */
+export function buildPlot(inp: Omit<PlotInput, "hoverF" | "present">): (hoverF: number | null, present: number) => PlotModel {
   const n = inp.series.length;
   const lanes = inp.mode === "lanes";
   const multi = !lanes && n > 1;
@@ -157,10 +167,12 @@ export function buildPlotModel(inp: PlotInput): PlotModel {
   };
 
   const lines: PlotModel["lines"] = [];
+  const drawn: TimedValue[][] = [];
   inp.series.forEach((s, i) => {
     // Edge-to-edge samples: interpolated at the window edges, held to the present while fresh (series.ts).
     // The left margin lets the geometry shift right by up to the headroom without an uncovered edge (scroll.ts).
-    const pts: Pt[] = windowPoints(s.t, s.v, fromT - SCROLL_HEADROOM_MS, toT, now, s.holdMs ?? 2000).map((p) =>
+    drawn[i] = windowPoints(s.t, s.v, fromT - SCROLL_HEADROOM_MS, toT, now, s.holdMs ?? 2000);
+    const pts: Pt[] = drawn[i].map((p) =>
       p.v === null ? null : { x: xOfT(p.t), y: yOf(i, p.v) },
     );
     const dec = decimate(pts, pw);
@@ -172,34 +184,6 @@ export function buildPlotModel(inp: PlotInput): PlotModel {
 
   const legend = inp.series.map((s) => ({ id: s.id, name: s.name, color: s.color }));
 
-  // Now: the value under the cursor while it is on the plot, else the value at the window end.
-  const nowAt = inp.hoverF !== null && Number.isFinite(inp.hoverF) ? now - (endAgo + (1 - clamp(inp.hoverF, 0, 1)) * len) * 1000 : toT;
-  const stats = inp.series.flatMap((s) => {
-    const st = statsOf(s.t, s.v, fromT, toT);
-    return st ? [{ id: s.id, name: s.name, unit: s.unit, color: s.color, now: valueAt(s.t, s.v, nowAt), ...st }] : [];
-  });
-
-  // Cursor, shared by every plot; the values under it.
-  let cursor: PlotModel["cursor"] = null;
-  if (inp.hoverF !== null && Number.isFinite(inp.hoverF)) {
-    const f = clamp(inp.hoverF, 0, 1);
-    const ago = endAgo + (1 - f) * len;
-    const at = now - ago * 1000;
-    const rows = inp.series.map((s, i) => {
-      const v = valueAt(s.t, s.v, at);
-      return {
-        id: s.id,
-        name: s.name,
-        unit: s.unit,
-        color: s.color,
-        text: v === null ? "N/A" : formatValue(v),
-        x: L + f * pw,
-        y: v === null ? null : yOf(i, v),
-      };
-    });
-    cursor = { x: L + f * pw, ago, label: agoLabel(ago), top: T, bottom, chipY: bottom + 26, rows };
-  }
-
   // Axes and lane scales.
   const axis: PlotModel["axis"] = [];
   const lanesOut: PlotModel["lanes"] = [];
@@ -209,8 +193,7 @@ export function buildPlotModel(inp: PlotInput): PlotModel {
     inp.series.forEach((s, i) => {
       const [lo, hi] = doms[i];
       const ticks = niceTicks(lo, hi, 2).map((v) => ({ y: yOf(i, v), text: formatValue(v) }));
-      const at = cursor ? valueAt(s.t, s.v, now - cursor.ago * 1000) : valueAt(s.t, s.v, toT);
-      lanesOut.push({ id: s.id, name: s.name, unit: s.unit, color: s.color, top: top(i), bottom: bot(i), big: at === null ? "N/A" : formatValue(at), ticks });
+      lanesOut.push({ id: s.id, name: s.name, unit: s.unit, color: s.color, top: top(i), bottom: bot(i), big: "N/A", ticks });
     });
   } else if (n === 1) {
     const [lo, hi] = doms[0];
@@ -227,25 +210,51 @@ export function buildPlotModel(inp: PlotInput): PlotModel {
     timeTicks.push({ x, text: agoLabel(ago), anchor: x > W - R - 14 ? "end" : x < L + 10 ? "start" : "middle" });
   }
 
-  return {
-    plot: { x: L, y: T, w: pw, h: bottom - T },
-    W,
-    H,
-    L,
-    R,
-    T,
-    B,
-    pw,
-    bottom,
-    hasData,
-    caption: multi ? (inp.fit ? "% of each PID's visible range" : "% of each PID's own range") : null,
-    axisUnit: !lanes && n === 1 ? inp.series[0].unit : null,
-    axis,
-    timeTicks,
-    lines,
-    lanes: lanesOut,
-    legend,
-    stats,
-    cursor,
+  const windowStats = inp.series.map((s) => statsOf(s.t, s.v, fromT, toT));
+
+  return (hoverF, present) => {
+    // The lines are shifted on screen to the present, so every time under the cursor counts back from it.
+    const f = hoverF !== null && Number.isFinite(hoverF) ? clamp(hoverF, 0, 1) : null;
+    const ago = f === null ? endAgo : endAgo + (1 - f) * len;
+    const at = present - ago * 1000;
+    const values = inp.series.map((s, i) => (f === null ? valueAt(s.t, s.v, at) : lineAt(drawn[i], at)));
+
+    const stats = inp.series.flatMap((s, i) => {
+      const st = windowStats[i];
+      return st ? [{ id: s.id, name: s.name, unit: s.unit, color: s.color, now: values[i], ...st }] : [];
+    });
+
+    // Cursor, shared by every plot; the values under it.
+    let cursor: PlotModel["cursor"] = null;
+    if (f !== null) {
+      const x = L + f * pw;
+      const rows = inp.series.map((s, i) => {
+        const v = values[i];
+        return { id: s.id, name: s.name, unit: s.unit, color: s.color, text: v === null ? "N/A" : formatValue(v), x, y: v === null ? null : yOf(i, v) };
+      });
+      cursor = { x, ago, label: agoLabel(ago), top: T, bottom, chipY: bottom + 26, rows };
+    }
+
+    return {
+      plot: { x: L, y: T, w: pw, h: bottom - T },
+      W,
+      H,
+      L,
+      R,
+      T,
+      B,
+      pw,
+      bottom,
+      hasData,
+      caption: multi ? (inp.fit ? "% of each PID's visible range" : "% of each PID's own range") : null,
+      axisUnit: !lanes && n === 1 ? inp.series[0].unit : null,
+      axis,
+      timeTicks,
+      lines,
+      lanes: lanesOut.map((l, i) => ({ ...l, big: values[i] === null ? "N/A" : formatValue(values[i]) })),
+      legend,
+      stats,
+      cursor,
+    };
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { decimate, statsOf, valueAt, windowPoints, type Pt } from "./series";
+import { decimate, lineAt, statsOf, valueAt, windowPoints, type Pt } from "./series";
 
 describe("decimate", () => {
   test("leaves short series alone", () => {
@@ -99,5 +99,33 @@ describe("windowPoints", () => {
 
   test("no samples means no points", () => {
     expect(pts([], [], 0, 1000, 1000)).toEqual([]);
+  });
+});
+
+describe("lineAt", () => {
+  const pts = [{ t: 1000, v: 10 }, { t: 2000, v: 20 }, { t: 3000, v: null }, { t: 4000, v: 40 }, { t: 5000, v: 60 }];
+
+  test("reads the drawn segment and its points", () => {
+    expect(lineAt(pts, 1500)).toBe(15);
+    expect(lineAt(pts, 2000)).toBe(20);
+    expect(lineAt(pts, 5000)).toBe(60);
+  });
+
+  test("a gap has no line on either side of the null", () => {
+    expect(lineAt(pts, 2500)).toBe(null);
+    expect(lineAt(pts, 3000)).toBe(null);
+    expect(lineAt(pts, 3500)).toBe(null);
+  });
+
+  test("outside the drawn points there is no value", () => {
+    expect(lineAt([], 1000)).toBe(null);
+    expect(lineAt(pts, 999)).toBe(null);
+    expect(lineAt(pts, 5001)).toBe(null);
+  });
+
+  test("a stale sample is not held past its hold", () => {
+    const drawn = (now: number) => windowPoints([1000, 2000], [10, 20], 0, now, now, 1500);
+    expect(lineAt(drawn(3000), 2900)).toBe(20);
+    expect(lineAt(drawn(10_000), 9000)).toBe(null);
   });
 });

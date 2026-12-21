@@ -2,7 +2,7 @@
   import { getContext } from "svelte";
   import { pidDefsGetter } from "$lib/telemetryChart/pidDefs";
   import { safeHexColor } from "$lib/color";
-  import { buildPlotModel, type PlotMode, type PlotStyle, type PlotSeries, type PlotModel } from "$lib/telemetryChart/plotModel";
+  import { buildPlot, type PlotMode, type PlotStyle, type PlotSeries, type PlotModel } from "$lib/telemetryChart/plotModel";
   import { createSeriesFeed } from "$lib/telemetryChart/feed.svelte";
   import { TELEMETRY_VIEW, type TelemetryView } from "$lib/telemetryChart/viewState.svelte";
   import { buildPlotCsv, downloadCsv, plotCsvFileName, type PlotCsvSeries } from "$lib/telemetryChart/plotCsv";
@@ -78,8 +78,8 @@
 
   const holdEnds = $derived(holdEndsOf(series, view.win.endAgo * 1000));
 
-  const model = $derived(
-    buildPlotModel({
+  const draw = $derived(
+    buildPlot({
       width,
       height: plotHeight,
       mode,
@@ -89,9 +89,10 @@
       win: view.win,
       now: scroll.anchor,
       series,
-      hoverF: view.hoverF,
     }),
   );
+  // The readouts follow the drawn present. Live without a cursor, the anchor is enough and nothing runs per frame.
+  const model = $derived(draw(view.hoverF, view.hoverF !== null || view.win.pausedAt !== null ? scroll.present : scroll.anchor));
   /** px the built lines are shifted by this frame. */
   const offset = $derived(scroll.shift(model.pw / (view.win.len * 1000)));
 
