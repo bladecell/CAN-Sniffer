@@ -17,6 +17,7 @@
 #include "esp_timer.h"
 #include "delete_tree.hpp"
 #include "tree_scan.hpp"
+#include "sd_format.hpp"
 #include "sd_path.hpp"
 #include "esp_vfs_fat.h"
 
@@ -476,7 +477,8 @@ esp_err_t SDCard::format_sdcard()
         return operation.status();
     }
 
-    esp_err_t ret = mount_sdcard();
+    esp_err_t ret = sd_format::mountForFormat(
+        cd_pin != GPIO_NUM_NC, [this] { return card_present(); }, [this] { return mount_sdcard(); });
     if (ret != ESP_OK)
     {
         ESP_LOGE(TAG, "Cannot format: Mount failed (%s)", esp_err_to_name(ret));
