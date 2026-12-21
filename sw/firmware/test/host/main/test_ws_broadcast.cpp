@@ -1,5 +1,6 @@
 #include <atomic>
 #include <cstdlib>
+#include <string>
 #include <utility>
 #include <thread>
 #include <vector>
@@ -503,6 +504,126 @@ static void test_replace_code_tells_a_same_page_reconnect_from_another_session()
     TEST_ASSERT_EQUAL(ws_session::kCloseReplaced, ws_session::replaceCode(noSid, 0, false));
 }
 
+struct SessionEffects
+{
+    std::string trace;
+
+    void admission(ws_session::Admit, int, int) {}
+    void closeFrame(int fd, uint16_t code)
+    {
+        trace += "close:" + std::to_string(fd) + ":" + std::to_string(code) + " ";
+    }
+    void unsubscribe(int fd) { trace += "unsubscribe:" + std::to_string(fd) + " "; }
+    void activeClient(int fd) { trace += "active:" + std::to_string(fd) + " "; }
+    void pidStream(bool enabled) { trace += enabled ? "pid:on " : "pid:off "; }
+    void statusStream(bool enabled) { trace += enabled ? "status:on " : "status:off "; }
+    void clearSubscriptions() { trace += "clear "; }
+    void resetCanMode() { trace += "reset "; }
+    void sleepHold(bool enabled) { trace += enabled ? "hold:on " : "hold:off "; }
+    void wakeStream() { trace += "wake "; }
+};
+
+static void test_ws_lifecycle_takeover_cleans_up_before_publishing_new_holder()
+{
+    SessionEffects effects;
+    ws_session::Holder holder;
+    ws_session::upgrade(holder, 7, 1000, 0xAB, false, effects);
+    TEST_ASSERT_EQUAL_STRING("active:7 hold:on pid:off status:on wake ", effects.trace.c_str());
+
+    effects.trace.clear();
+    ws_session::upgrade(holder, 8, 2000, 0xCD, true, effects);
+    TEST_ASSERT_EQUAL_STRING(
+        "close:7:4001 unsubscribe:7 active:-1 pid:off status:off clear reset hold:off "
+        "active:8 hold:on pid:off status:on wake ", effects.trace.c_str());
+}
+
+static void test_ws_lifecycle_refusal_and_its_close_leave_the_holder_alone()
+{
+    SessionEffects effects;
+    ws_session::Holder holder{7, 0xAB, 1000};
+    ws_session::upgrade(holder, 8, 10999, 0xCD, false, effects);
+    ws_session::closed(holder, 8, effects);
+    TEST_ASSERT_EQUAL_STRING("close:8:4000 unsubscribe:8 ", effects.trace.c_str());
+    TEST_ASSERT_EQUAL_INT(7, holder.fd);
+    TEST_ASSERT_EQUAL_UINT32(0xAB, holder.sid);
+    TEST_ASSERT_EQUAL_UINT32(1000, holder.lastRxMs);
+}
+
+static void test_ws_lifecycle_only_live_same_sid_replacement_skips_can_reset()
+{
+    struct Case
+    {
+        uint32_t sid;
+        uint32_t nowMs;
+        bool takeover;
+        const char* teardown;
+    };
+    const Case cases[] = {
+        {0xAB, 10999, false, "close:7:4002 unsubscribe:7 active:-1 pid:off status:off clear hold:off "},
+        {0xAB, 11000, false, "close:7:4002 unsubscribe:7 active:-1 pid:off status:off clear reset hold:off "},
+        {0xAB, 2000, true, "close:7:4001 unsubscribe:7 active:-1 pid:off status:off clear reset hold:off "},
+        {0, 2000, false, "close:7:4001 unsubscribe:7 active:-1 pid:off status:off clear reset hold:off "},
+        {0xCD, 11000, false, "close:7:4001 unsubscribe:7 active:-1 pid:off status:off clear reset hold:off "},
+    };
+    for (const auto& test : cases)
+    {
+        SessionEffects effects;
+        ws_session::Holder holder{7, 0xAB, 1000};
+        ws_session::upgrade(holder, 8, test.nowMs, test.sid, test.takeover, effects);
+        const std::string expected = std::string(test.teardown) + "active:8 hold:on pid:off status:on wake ";
+        TEST_ASSERT_EQUAL_STRING(expected.c_str(), effects.trace.c_str());
+        TEST_ASSERT_EQUAL_INT(8, holder.fd);
+    }
+}
+
+static void test_ws_lifecycle_replaced_and_duplicate_closes_allow_fd_reuse()
+{
+    SessionEffects effects;
+    ws_session::Holder holder{7, 0xAB, 0};
+    ws_session::upgrade(holder, 8, 1, 0xCD, true, effects);
+    effects.trace.clear();
+
+    ws_session::closed(holder, 7, effects);  // Replaced socket's transport close.
+    TEST_ASSERT_EQUAL_STRING("unsubscribe:7 ", effects.trace.c_str());
+    TEST_ASSERT_EQUAL_INT(8, holder.fd);
+
+    effects.trace.clear();
+    ws_session::closed(holder, 8, effects);  // The holder's close frame.
+    ws_session::closed(holder, 8, effects);  // Its later transport close.
+    TEST_ASSERT_EQUAL_STRING(
+        "unsubscribe:8 active:-1 pid:off status:off clear reset hold:off unsubscribe:8 ", effects.trace.c_str());
+    TEST_ASSERT_EQUAL_INT(-1, holder.fd);
+
+    effects.trace.clear();
+    ws_session::upgrade(holder, 8, 2, 0xEF, false, effects);  // HTTPD reuses a fully closed descriptor.
+    TEST_ASSERT_EQUAL_STRING("active:8 hold:on pid:off status:on wake ", effects.trace.c_str());
+    TEST_ASSERT_EQUAL_UINT32(0xEF, holder.sid);
+
+    effects.trace.clear();
+    ws_session::closed(holder, 8, effects);  // Transport-only close takes the same teardown path.
+    TEST_ASSERT_EQUAL_STRING("unsubscribe:8 active:-1 pid:off status:off clear reset hold:off ", effects.trace.c_str());
+}
+
+static void test_ws_lifecycle_refreshes_liveness_only_for_holder_across_clock_wrap()
+{
+    SessionEffects effects;
+    ws_session::Holder holder{7, 0xAB, 0xFFFFE000u};
+    unsigned reads = 0;
+    const auto now = [&] { ++reads; return 0xFFFFFF00u; };
+    TEST_ASSERT_FALSE(ws_session::received(holder, 8, now));
+    TEST_ASSERT_EQUAL_UINT(0, reads);
+    TEST_ASSERT_TRUE(ws_session::received(holder, 7, now));
+    TEST_ASSERT_EQUAL_UINT(1, reads);
+
+    ws_session::upgrade(holder, 8, 0x260Fu, 0xCD, false, effects);  // 9999 ms after last holder RX.
+    TEST_ASSERT_EQUAL_STRING("close:8:4000 ", effects.trace.c_str());
+    effects.trace.clear();
+    ws_session::upgrade(holder, 9, 0x2610u, 0xCD, false, effects);  // Exactly 10000 ms.
+    TEST_ASSERT_EQUAL_STRING(
+        "close:7:4001 unsubscribe:7 active:-1 pid:off status:off clear reset hold:off "
+        "active:9 hold:on pid:off status:on wake ", effects.trace.c_str());
+}
+
 // R5: the close reply is empty or a status code, never a length without a payload.
 static void test_close_payload_is_empty_or_a_status_code()
 {
@@ -933,6 +1054,11 @@ extern "C" void run_ws_broadcast_tests(void)
     RUN_TEST(test_replace_keeps_raw_mode_only_for_a_live_same_sid_reload);
     RUN_TEST(test_session_id_parse_rejects_bad_input);
     RUN_TEST(test_replace_code_tells_a_same_page_reconnect_from_another_session);
+    RUN_TEST(test_ws_lifecycle_takeover_cleans_up_before_publishing_new_holder);
+    RUN_TEST(test_ws_lifecycle_refusal_and_its_close_leave_the_holder_alone);
+    RUN_TEST(test_ws_lifecycle_only_live_same_sid_replacement_skips_can_reset);
+    RUN_TEST(test_ws_lifecycle_replaced_and_duplicate_closes_allow_fd_reuse);
+    RUN_TEST(test_ws_lifecycle_refreshes_liveness_only_for_holder_across_clock_wrap);
     RUN_TEST(test_close_payload_is_empty_or_a_status_code);
     RUN_TEST(test_successful_send_does_not_evict);
     RUN_TEST(test_reused_http_fd_does_not_receive_frame);

@@ -44,6 +44,57 @@ inline uint16_t replaceCode(const Holder& holder, uint32_t sid, bool takeover)
     return (!takeover && sid != 0 && sid == holder.sid) ? kCloseSameSession : kCloseReplaced;
 }
 
+// Run synchronously on the HTTPD task. A later socket-close notification may arrive after an explicit close or replacement.
+template <typename Effects>
+void closed(Holder& holder, int fd, Effects& effects, bool keepRaw = false)
+{
+    effects.unsubscribe(fd);  // Any socket can close; HTTPD can reuse its descriptor afterwards.
+    if (fd != holder.fd) { return; }
+    holder = {};
+    effects.activeClient(-1);
+    effects.pidStream(false);
+    effects.statusStream(false);
+    effects.clearSubscriptions();
+    if (!keepRaw) { effects.resetCanMode(); }
+    effects.sleepHold(false);
+}
+
+template <typename Effects>
+void upgrade(Holder& holder, int fd, uint32_t nowMs, uint32_t sid, bool takeover, Effects& effects)
+{
+    switch (admit(holder, nowMs, sid, takeover))
+    {
+        case Admit::busy:
+            effects.admission(Admit::busy, fd, holder.fd);
+            effects.closeFrame(fd, kCloseInUse);
+            return;
+        case Admit::replace:
+            effects.admission(Admit::replace, fd, holder.fd);
+            effects.closeFrame(holder.fd, replaceCode(holder, sid, takeover));
+            closed(holder, holder.fd, effects, keepsRawOnReplace(holder, nowMs, sid, takeover));
+            break;
+        case Admit::accept:
+            break;
+    }
+
+    effects.admission(Admit::accept, fd, holder.fd);
+    holder = {fd, sid, nowMs};
+    effects.activeClient(fd);
+    // A replacement releases the old hold first; the supervisor decides whether it can arm again.
+    effects.sleepHold(true);
+    effects.pidStream(false);
+    effects.statusStream(true);
+    effects.wakeStream();
+}
+
+template <typename Clock>
+bool received(Holder& holder, int fd, Clock readClock)
+{
+    if (fd != holder.fd) { return false; }
+    holder.lastRxMs = readClock();
+    return true;
+}
+
 // 1 to 8 hex digits, not zero. Anything else is 0 (no session id).
 inline uint32_t parseSid(const char* text)
 {

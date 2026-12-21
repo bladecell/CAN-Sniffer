@@ -2226,25 +2226,32 @@ static void ws_can_raw_stop(int fd)
     }
 }
 
-// Nobody is left to stream to: the PID and raw streams stop, Raw CAN mode ends and the WebSocket sleep hold is released.
-static void ws_streams_stop(bool keepRaw)
+struct WsSessionEffects
 {
-    b_pid_stream_enabled.store(false);
-    wsStreamingEnabled.store(false);
-    rawSubscribers.clear();
-    if (!keepRaw) { can_mode_service::reset(true); }  // Raw mode ends with the session, except on a same-sid reload
-    SUPERVISOR::getInstance().set_sleep_hold(supervisor::kHoldWs, false);
-}
+    void admission(ws_session::Admit outcome, int fd, int oldFd) const
+    {
+        switch (outcome)
+        {
+            case ws_session::Admit::busy: ESP_LOGI(TAG, "WS client #%d refused: #%d holds the session", fd, oldFd); break;
+            case ws_session::Admit::replace: ESP_LOGI(TAG, "WS client #%d replaces #%d", fd, oldFd); break;
+            case ws_session::Admit::accept: ESP_LOGI(TAG, "WS Connect: Client #%d", fd); break;
+        }
+    }
 
-// A WebSocket socket is gone (or replaced). Runs in the httpd task.
-static void ws_session_end(int fd, bool keepRaw = false)
-{
-    rawSubscribers.onClose(fd);  // any socket, any reason; the fd may be reused by the next client
-    if (fd != wsHolder.fd) { return; }
-    wsHolder = {};
-    AsyncWebServer::getInstance().setActiveWsClient(-1);
-    ws_streams_stop(keepRaw);
-}
+    void closeFrame(int fd, uint16_t code) const { AsyncWebServer::getInstance().wsClose(fd, code); }
+    void unsubscribe(int fd) const { rawSubscribers.onClose(fd); }
+    void activeClient(int fd) const { AsyncWebServer::getInstance().setActiveWsClient(fd); }
+    void pidStream(bool enabled) const { b_pid_stream_enabled.store(enabled); }
+    void statusStream(bool enabled) const { wsStreamingEnabled.store(enabled); }
+    void clearSubscriptions() const { rawSubscribers.clear(); }
+    void resetCanMode() const { can_mode_service::reset(true); }
+    void sleepHold(bool enabled) const { SUPERVISOR::getInstance().set_sleep_hold(supervisor::kHoldWs, enabled); }
+    void wakeStream() const
+    {
+        if (WSDataStreamSemaphore != nullptr) { xSemaphoreGive(WSDataStreamSemaphore); }
+    }
+};
+static constexpr WsSessionEffects wsSessionEffects;
 
 static esp_err_t ws_post_handshake(httpd_req_t* req)
 {
@@ -2260,36 +2267,7 @@ static esp_err_t ws_post_handshake(httpd_req_t* req)
         takeover = httpd_query_key_value(query, "takeover", value, sizeof(value)) == ESP_OK && strcmp(value, "1") == 0;
     }
 
-    AsyncWebServer& server = AsyncWebServer::getInstance();
-    switch (ws_session::admit(wsHolder, now, sid, takeover))
-    {
-        case ws_session::Admit::busy:
-            ESP_LOGI(TAG, "WS client #%d refused: #%d holds the session", fd, wsHolder.fd);
-            server.wsClose(fd, ws_session::kCloseInUse);
-            return ESP_OK;  // not the session: no stream, no sleep hold
-        case ws_session::Admit::replace:
-            ESP_LOGI(TAG, "WS client #%d replaces #%d", fd, wsHolder.fd);
-            server.wsClose(wsHolder.fd, ws_session::replaceCode(wsHolder, sid, takeover));
-            // The replaced socket stays open until its close echo. Its raw subscription, PID stream, Raw CAN mode and
-            // sleep hold end now; the new session asks for what it needs. A same-sid reload keeps Raw CAN mode.
-            ws_session_end(wsHolder.fd, ws_session::keepsRawOnReplace(wsHolder, now, sid, takeover));
-            break;
-        case ws_session::Admit::accept:
-            break;
-    }
-    ESP_LOGI(TAG, "WS Connect: Client #%d", fd);
-    wsHolder = {fd, sid, now};
-    server.setActiveWsClient(fd);
-    // A client is connected: no automatic inactivity sleep (30 min cap from the first client). Handshake and close hooks
-    // both run in the httpd task, so the release in ws_session_end cannot race this.
-    SUPERVISOR::getInstance().set_sleep_hold(supervisor::kHoldWs, true);  // the core arms it once per wake period
-    // A new session asks for the PID stream itself.
-    b_pid_stream_enabled.store(false);
-    wsStreamingEnabled.store(true);
-    if (WSDataStreamSemaphore != nullptr)
-    {
-        xSemaphoreGive(WSDataStreamSemaphore);
-    }
+    ws_session::upgrade(wsHolder, fd, now, sid, takeover, wsSessionEffects);
     return ESP_OK;
 }
 
@@ -2308,9 +2286,9 @@ esp_err_t ws_socket_handler(httpd_req_t* req)
 
     // A refused or replaced socket is waiting for its close echo. Read and drop anything else it sends (the page's
     // first ping) so the socket is not reset before the close code arrives.
-    if (sockfd != wsHolder.fd)
+    if (!ws_session::received(wsHolder, sockfd, [] { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }))
     {
-        // The close frame already went out with 4000/4001. httpd closes the socket after this echo on its own (measured
+        // HTTPD closes the socket after the echo of our admission close frame (measured
         // on hardware: EOF within 10 ms with and without a reply), so no second close frame is sent.
         if (ws_pkt.type == HTTPD_WS_TYPE_CLOSE) { return ESP_OK; }
         uint8_t sink[16];
@@ -2318,12 +2296,10 @@ esp_err_t ws_socket_handler(httpd_req_t* req)
         ws_pkt.payload = sink;
         return httpd_ws_recv_frame(req, &ws_pkt, sizeof(sink));
     }
-    wsHolder.lastRxMs = static_cast<uint32_t>(esp_timer_get_time() / 1000);
-
     if (ws_pkt.type == HTTPD_WS_TYPE_CLOSE)
     {
         ESP_LOGI(TAG, "WS Client #%d Closed", sockfd);
-        ws_session_end(sockfd);
+        ws_session::closed(wsHolder, sockfd, wsSessionEffects);
         // An empty close frame. Echoing the received header (a length with no payload) is a malformed frame, and the
         // browser reports an abnormal close. httpd closes the socket after this handler.
         httpd_ws_frame_t reply = {};
@@ -2484,7 +2460,7 @@ static void ws_send_sleep_notice()
 static void ws_socket_closed(int fd)
 {
     if (fd == wsHolder.fd) { ESP_LOGI(TAG, "WS client #%d socket closed", fd); }
-    ws_session_end(fd);
+    ws_session::closed(wsHolder, fd, wsSessionEffects);
 }
 
 // Transport for the raw CAN stream: batches and stats both go out as bulk broadcasts (own pending slot, so the stream can
