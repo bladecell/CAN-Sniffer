@@ -1761,10 +1761,10 @@ MiddlewareJsonResult m_pid_def_save(cJSON* payload)
 constexpr size_t kMaxPidFiles = 48;
 
 // Appends "<dir>/<name>.json" regular files of one flat directory to `files`. A missing directory adds nothing.
-static bool list_pid_dir(const char* dir, cJSON* files, size_t& count, bool& truncated)
+static bool list_pid_dir(const char* dir, cJSON* files, size_t& count, bool& truncated, bool& busy)
 {
     bool ok = true;
-    (void)stored_file::listDevice(dir, SD_OPERATION_TIMEOUT, [&](const char* name)
+    const esp_err_t listed = stored_file::listDevice(dir, SD_OPERATION_TIMEOUT, [&](const char* name)
     {
         if (!storage_paths::listableName(name))
         {
@@ -1803,11 +1803,12 @@ static bool list_pid_dir(const char* dir, cJSON* files, size_t& count, bool& tru
         }
         return true;
     });
+    busy = busy || listed == ESP_ERR_TIMEOUT;
     return ok;
 }
 
 // GET /pid_files: *.json in /defaults, /userdata and /sdcard/config (flat), at most kMaxPidFiles. A missing mount or card
-// just contributes nothing.
+// just contributes nothing; a busy card answers 503 rather than a short list.
 MiddlewareJsonResult m_pid_files_get()
 {
     cJSON* root  = cJSON_CreateObject();
@@ -1819,9 +1820,15 @@ MiddlewareJsonResult m_pid_files_get()
     }
     size_t count     = 0;
     bool   truncated = false;
-    const bool ok = list_pid_dir(storage_paths::kDefaults, files, count, truncated) &&
-                    list_pid_dir(storage_paths::kUserdata, files, count, truncated) &&
-                    list_pid_dir("/sdcard/config", files, count, truncated);
+    bool   busy      = false;
+    const bool ok = list_pid_dir(storage_paths::kDefaults, files, count, truncated, busy) &&
+                    list_pid_dir(storage_paths::kUserdata, files, count, truncated, busy) &&
+                    list_pid_dir("/sdcard/config", files, count, truncated, busy);
+    if (ok && busy)
+    {
+        cJSON_Delete(root);
+        return json_result(json_error_body("SD card busy", "BUSY"), 503);
+    }
     const FixedText<256> active = SUPERVISOR::getInstance().get_pid_def_path();
     if (!ok || cJSON_AddStringToObject(root, "status", "success") == nullptr ||
         cJSON_AddStringToObject(root, "pid_def_path", active.c_str()) == nullptr ||

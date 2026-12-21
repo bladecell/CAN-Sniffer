@@ -72,6 +72,26 @@ void test_medium_follows_vfs_mount_not_domain_path_policy()
   TEST_ASSERT_EQUAL(static_cast<int>(store::Medium::Flash), static_cast<int>(store::mediumFor("/userdata/sdcard/file")));
 }
 
+void test_medium_agrees_with_storage_path_classifiers()
+{
+  const char* paths[] = {"", "relative/file", "sdcard/file", "/", "/sdcard", "/sdcard/", "/sdcard/a", "/sdcard//a/./b",
+                         "/sdcardx", "/sdcardx/a", "/sdcard../a", "/sdcard/../userdata/a", "/sdcard/a\n", "/defaults",
+                         "/defaults/", "/defaults/pid_def.json", "/defaultsx/a", "/userdata", "/userdata/ui/d.json",
+                         "/userdata/sdcard/a", "/other/sdcard/a", "/SDCARD/a"};
+  for (const char* p : paths)
+  {
+    if (storage_paths::usesSdCard(p)) { TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(store::Medium::Sd), static_cast<int>(store::mediumFor(p)), p); }
+    if (storage_paths::readOnly(p)) { TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(store::Medium::ReadOnly), static_cast<int>(store::mediumFor(p)), p); }
+    if (storage_paths::rootName(p) != nullptr && !storage_paths::usesSdCard(p) && !storage_paths::readOnly(p))
+    {
+      TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(store::Medium::Flash), static_cast<int>(store::mediumFor(p)), p);
+    }
+  }
+  TEST_ASSERT_EQUAL(static_cast<int>(store::Medium::Flash), static_cast<int>(store::mediumFor(nullptr)));
+  TEST_ASSERT_EQUAL(static_cast<int>(store::Medium::Flash), static_cast<int>(store::mediumFor("/sdcardx/a")));
+  TEST_ASSERT_EQUAL(static_cast<int>(store::Medium::Sd), static_cast<int>(store::mediumFor("/sdcard")));
+}
+
 void test_card_admission_and_transfer_timeout_are_distinct()
 {
   char dir[] = "/tmp/stored-file-XXXXXX";
@@ -210,6 +230,7 @@ extern "C" void run_stored_file_tests(void)
 {
   RUN_TEST(test_card_admission_and_transfer_timeout_are_distinct);
   RUN_TEST(test_medium_follows_vfs_mount_not_domain_path_policy);
+  RUN_TEST(test_medium_agrees_with_storage_path_classifiers);
   RUN_TEST(test_flash_recovery_is_shared_and_excludes_replacement_through_close);
   RUN_TEST(test_copy_times_out_after_one_chunk_and_closes_before_returning_the_lease);
   RUN_TEST(test_flat_listing_holds_one_sd_lease_and_stops_when_asked);
