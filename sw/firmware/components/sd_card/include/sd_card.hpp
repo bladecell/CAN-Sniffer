@@ -196,10 +196,13 @@ private:
         Lifecycle& operator=(const Lifecycle&) = delete;
 
         esp_err_t status() const { return operation.status(); }
-        void note_mount() { events[count++] = true; }
-        void note_unmount() { events[count++] = false; }
+        bool holds_gate() const { return gate_held; }
+        void note_mount() { note(true); }
+        void note_unmount() { note(false); }
 
     private:
+        void note(bool mounted) { if (count < events.size()) { events[count++] = mounted; } }
+
         SDCard& sd;
         bool gate_held = false;
         Operation operation{nullptr, nullptr, ESP_ERR_INVALID_STATE, false};

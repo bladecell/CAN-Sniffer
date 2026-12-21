@@ -193,6 +193,22 @@ void lease_allocation_failure_is_retryable()
     sd_fake::fail_lease_alloc = false;
     TEST_ASSERT_EQUAL(ESP_OK, sd.init(config));
 }
+
+void registration_is_kept_while_card_is_unavailable()
+{
+    Fixture fixture;
+    std::string events;
+    SDCard sd;
+    for (int i = 0; i < sd_health::kTimeoutLimit; ++i)
+    {
+        sd.report_io(ESP_ERR_TIMEOUT);
+    }
+    TEST_ASSERT_TRUE(sd.unavailable());
+    sd.on_mount([&] { events += 'M'; });
+    sd.on_unmount([&] { events += 'U'; });
+    TEST_ASSERT_EQUAL(ESP_OK, sd.init(config));
+    TEST_ASSERT_EQUAL_STRING("M", events.c_str());
+}
 }
 
 extern "C" void run_sd_lifecycle_tests()
@@ -203,4 +219,5 @@ extern "C" void run_sd_lifecycle_tests()
     RUN_TEST(lifecycle_respects_bounded_waits_and_refuses_nested_entry);
     RUN_TEST(removal_and_deinit_notify_after_the_lease_is_released);
     RUN_TEST(lease_allocation_failure_is_retryable);
+    RUN_TEST(registration_is_kept_while_card_is_unavailable);
 }
