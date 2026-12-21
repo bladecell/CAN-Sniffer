@@ -1965,13 +1965,16 @@ esp_err_t put_file_upload_handler(httpd_req_t* req, void* arg)
         return send_json_response(req, make_upload_result("error", "Content too large", 413));
     }
 
-    if (sd_path_in_use(relative_path))
+    // If the path ends with '/', treat it as a directory creation request
+    const bool is_directory = path_len > 0 && relative_path[path_len - 1] == '/';
+
+    // Creating a directory changes no file, so only a file upload can hit one in use.
+    if (!is_directory && sd_path_in_use(relative_path))
     {
         return send_json_response(req, m_sd_file_in_use());
     }
 
-    // If the path ends with '/', treat it as a directory creation request
-    if (path_len > 0 && relative_path[path_len - 1] == '/')
+    if (is_directory)
     {
         if (content_length != 0)
         {

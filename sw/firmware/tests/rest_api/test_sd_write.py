@@ -305,3 +305,35 @@ def test_copy_file_rejects_self_copy_without_truncating_source(api, mounted_sd, 
             assert_success(api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
         if directory_created:
             assert_success(api.request("DELETE", f"/api/v1/sd_card/file{directory_path}"))
+
+
+@pytest.mark.pid_def_write
+def test_put_of_existing_directory_holding_an_in_use_file_succeeds(
+    auth_api, mounted_sd, sd_write_enabled, pid_def_write_enabled
+):
+    # The active PID file is the one in-use file that needs no bus traffic.
+    dirname = f"pytest-in-use-{uuid.uuid4().hex}"
+    directory_route = encoded_file_route(f"/{dirname}/")
+    file_route = encoded_file_route(f"/{dirname}/pids.json")
+    original = auth_api.request("GET", "/api/v1/settings").json()["system"]["pid_def_path"]
+    definitions = b"[]"
+
+    try:
+        assert_success(auth_api.request("PUT", directory_route, data=b""))
+        assert_success(auth_api.request("PUT", file_route, data=definitions))
+        assert_success(auth_api.request("POST", "/api/v1/pid_def/load", json={"pid_def_path": f"/sdcard/{dirname}/pids.json"}))
+
+        response = auth_api.request("PUT", directory_route, data=b"")
+        assert response.status_code == 200, response.text
+
+        # The file itself and a delete of its directory stay protected.
+        assert_json_error(auth_api.request("PUT", file_route, data=b"overwritten"), 409)
+        assert_json_error(auth_api.request("DELETE", directory_route), 409)
+        assert auth_api.request("GET", file_route).content == definitions
+    finally:
+        try:
+            assert_success(auth_api.request("POST", "/api/v1/pid_def/load", json={"pid_def_path": original}))
+        finally:
+            # 404: the test failed before it created the directory.
+            response = auth_api.request("DELETE", directory_route)
+            assert response.status_code in (204, 404), response.text
