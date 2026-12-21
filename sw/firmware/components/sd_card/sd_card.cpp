@@ -637,12 +637,9 @@ void SDCard::print_card_status()
 
 void SDCard::on_mount(Callback cb)
 {
-    if (health.unavailable())
-    {
-        return;
-    }
+    // The gate alone orders registration against delivery; card state and lease availability are transient.
     Lifecycle lifecycle(*this, portMAX_DELAY);
-    if (lifecycle.status() != ESP_OK || health.unavailable())
+    if (!lifecycle.holds_gate())
     {
         return;
     }
@@ -652,12 +649,9 @@ void SDCard::on_mount(Callback cb)
 
 void SDCard::on_unmount(Callback cb)
 {
-    if (health.unavailable())
-    {
-        return;
-    }
+    // The gate alone orders registration against delivery; card state and lease availability are transient.
     Lifecycle lifecycle(*this, portMAX_DELAY);
-    if (lifecycle.status() != ESP_OK || health.unavailable())
+    if (!lifecycle.holds_gate())
     {
         return;
     }
