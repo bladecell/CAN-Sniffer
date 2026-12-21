@@ -720,14 +720,13 @@ MiddlewareJsonResult m_sdcard_format_post()
         return json_result(nullptr, 500);
     }
 
-    auto operation = SDCard::getInstance().acquire_operation(SD_OPERATION_TIMEOUT, false, true);
-    if (!operation)
+    bool admitted = false;
+    const esp_err_t ret = SDCard::getInstance().format_sdcard(SD_OPERATION_TIMEOUT, &admitted);
+    if (!admitted)
     {
         cJSON_Delete(root);
-        return sd_operation_error(operation.status());
+        return sd_operation_error(ret);
     }
-
-    esp_err_t ret = SDCard::getInstance().format_sdcard();
 
     if (ret == ESP_OK)
     {

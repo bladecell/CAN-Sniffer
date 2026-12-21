@@ -356,6 +356,7 @@ esp_err_t setupBattery(void*)
 
 esp_err_t setupSdCard(void*)
 {
+    static constexpr const char* mount_directories[] = {"/config", "/logs"};
     SDCard::Config config;
     config.miso_pin               = MISO;
     config.mosi_pin               = MOSI;
@@ -365,21 +366,7 @@ esp_err_t setupSdCard(void*)
     config.slot                   = SDMMC_HOST_SLOT_1;
     config.max_files              = 5;
     config.format_if_mount_failed = false;
-
-    SDCard::getInstance().on_mount(
-        []()
-        {
-            auto& sd = SDCard::getInstance();
-            if (sd.create_directory("/config") != ESP_OK)
-            {
-                ESP_LOGE(TAG, "Failed to create /config directory");
-            }
-
-            if (sd.create_directory("/logs") != ESP_OK)
-            {
-                ESP_LOGE("SD_CALLBACK", "Failed to create /logs directory");
-            }
-        });
+    config.mount_directories      = mount_directories;
 
     esp_err_t ret = SDCard::getInstance().init(config);
     if (ret != ESP_OK)

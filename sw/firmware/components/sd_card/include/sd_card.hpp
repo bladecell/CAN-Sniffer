@@ -2,7 +2,10 @@
 
 #include <sys/stat.h>
 
+#include <array>
+#include <atomic>
 #include <functional>
+#include <span>
 
 #include "cJSON.h"
 #include "driver/gpio.h"
@@ -26,8 +29,7 @@ public:
     // Owns one recursive SD operation. A lease is task-affine: it must be
     // acquired, used, moved, and destroyed by the same FreeRTOS task. A
     // cross-task lease is invalid and its destructor deliberately does not
-    // release the recursive mutex. Acquire this before any non-SD lock;
-    // callbacks run while it is held.
+    // release the recursive mutex. Acquire this before any non-SD lock.
     class Operation
     {
     public:
@@ -86,6 +88,8 @@ public:
         int         slot;
         int         max_files;
         bool        format_if_mount_failed;
+        // Best-effort provisioning before admitting file I/O. Backing storage must outlive the card configuration.
+        std::span<const char* const> mount_directories{};
     };
 
     struct SDInfo
@@ -122,9 +126,11 @@ public:
     // broadcasts WebSocket frame 0x06 outside the SD lease.
     bool take_state_change(sd_health::State& out);
 
+    // Lifecycle entry points must not be called with an Operation held by this task.
     esp_err_t mount_sdcard();
     esp_err_t unmount_sdcard();
-    esp_err_t format_sdcard();
+    // `admitted` distinguishes a lease/gate failure from the same error returned by the card driver.
+    esp_err_t format_sdcard(TickType_t timeout = portMAX_DELAY, bool* admitted = nullptr);
 
     void get_sd_info(SDCard::SDInfo& sd_info);
     bool is_mounted();
@@ -157,6 +163,9 @@ public:
 
     typedef std::function<void()> Callback;
 
+    // Synchronous ordered events, delivered after the whole lifecycle operation releases its lease.
+    // Callbacks can take file leases, but cannot start another lifecycle operation or change registration.
+    // A compound format may report several events; callbacks see the final state, not intermediate mounts.
     void on_mount(Callback cb);
     void on_unmount(Callback cb);
 
@@ -175,7 +184,31 @@ private:
     SDCard(SDCard&&)                 = delete;
     SDCard& operator=(SDCard&&)      = delete;
 
+    class Lifecycle
+    {
+    public:
+        Lifecycle(SDCard& sd, TickType_t timeout);
+        ~Lifecycle();
+        Lifecycle(const Lifecycle&) = delete;
+        Lifecycle& operator=(const Lifecycle&) = delete;
+
+        esp_err_t status() const { return operation.status(); }
+        void note_mount() { events[count++] = true; }
+        void note_unmount() { events[count++] = false; }
+
+    private:
+        SDCard& sd;
+        bool gate_held = false;
+        Operation operation{nullptr, nullptr, ESP_ERR_INVALID_STATE, false};
+        // Format is the longest sequence: initial mount, unmount, remount.
+        std::array<bool, 3> events{};
+        size_t count = 0;
+    };
+
     bool ensure_operation_mutex();
+    esp_err_t mount_locked(Lifecycle& lifecycle);
+    esp_err_t unmount_locked(Lifecycle& lifecycle);
+    void update_status_locked(Lifecycle& lifecycle);
     esp_err_t scan_directory_locked(const char* relative_path, int level, sd_tree::Budget& budget, cJSON*& tree);
 
     bool       last_stable_state = false;
@@ -186,9 +219,12 @@ private:
     esp_vfs_fat_mount_config_t mount_config = {};
     sdmmc_slot_config_t        slot_config  = {};
     const char*                mount_path   = nullptr;
+    std::span<const char* const> mount_directories{};
 
     Callback mount_callback;
     Callback unmount_callback;
-    SemaphoreHandle_t operation_mutex = nullptr;
+    StaticSemaphore_t lifecycle_storage;
+    std::atomic<SemaphoreHandle_t> operation_mutex{nullptr};
+    const SemaphoreHandle_t lifecycle_mutex;
     sd_health::Tracker health;
 };

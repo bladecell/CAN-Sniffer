@@ -39,7 +39,7 @@ esp_err_t SDCard::validate_relative_path(const char* path, bool allow_root)
     return sd_path::validRelative(path, allow_root) ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
-SDCard::SDCard() : card(nullptr), mount_path(nullptr)
+SDCard::SDCard() : lifecycle_mutex(xSemaphoreCreateMutexStatic(&lifecycle_storage))
 {
     ensure_operation_mutex();
 }
@@ -47,11 +47,11 @@ SDCard::SDCard() : card(nullptr), mount_path(nullptr)
 SDCard::~SDCard()
 {
     {
-        Operation operation = acquire_operation(portMAX_DELAY, false, true);
-        if (operation && card != nullptr && mount_path != nullptr)
+        Lifecycle lifecycle(*this, portMAX_DELAY);
+        if (lifecycle.status() == ESP_OK && card != nullptr && mount_path != nullptr)
         {
             ESP_LOGI(TAG, "Cleaning up and unmounting filesystem from %s...", mount_path);
-            esp_err_t ret = unmount_sdcard();
+            esp_err_t ret = unmount_locked(lifecycle);
             if (ret == ESP_OK)
             {
                 ESP_LOGI(TAG, "Filesystem successfully unmounted during destruction.");
@@ -64,10 +64,10 @@ SDCard::~SDCard()
         }
     }
 
+    vSemaphoreDelete(lifecycle_mutex);
     if (operation_mutex != nullptr)
     {
         vSemaphoreDelete(operation_mutex);
-        operation_mutex = nullptr;
     }
 }
 
@@ -186,11 +186,67 @@ void SDCard::Operation::release()
 
 bool SDCard::ensure_operation_mutex()
 {
-    if (operation_mutex == nullptr)
+    SemaphoreHandle_t current = operation_mutex.load();
+    if (current != nullptr)
     {
-        operation_mutex = xSemaphoreCreateRecursiveMutex();
+        return true;
     }
-    return operation_mutex != nullptr;
+
+    // The constructor can fail to allocate. Concurrent retries must not install different lease mutexes.
+    SemaphoreHandle_t created = xSemaphoreCreateRecursiveMutex();
+    if (created == nullptr)
+    {
+        return operation_mutex != nullptr;
+    }
+    if (!operation_mutex.compare_exchange_strong(current, created))
+    {
+        vSemaphoreDelete(created);
+    }
+    return true;
+}
+
+SDCard::Lifecycle::Lifecycle(SDCard& owner, TickType_t timeout) : sd(owner)
+{
+    const TaskHandle_t task = xTaskGetCurrentTaskHandle();
+    const SemaphoreHandle_t lease = sd.operation_mutex.load();
+    // Reject inverted acquisition and callback reentry rather than waiting on ourselves.
+    if ((lease != nullptr && xSemaphoreGetMutexHolder(lease) == task) ||
+        xSemaphoreGetMutexHolder(sd.lifecycle_mutex) == task)
+    {
+        return;
+    }
+
+    const TickType_t start = xTaskGetTickCount();
+    if (xSemaphoreTake(sd.lifecycle_mutex, timeout) != pdTRUE)
+    {
+        operation = Operation(nullptr, nullptr, ESP_ERR_TIMEOUT, false);
+        return;
+    }
+
+    gate_held = true;
+    const TickType_t elapsed = xTaskGetTickCount() - start;
+    const TickType_t remaining = timeout == portMAX_DELAY ? timeout : elapsed < timeout ? timeout - elapsed : 0;
+    operation = sd.acquire_operation(remaining, false, true);
+}
+
+SDCard::Lifecycle::~Lifecycle()
+{
+    operation.release();
+    if (!gate_held)
+    {
+        return;
+    }
+
+    // Registration and subsequent transitions stay behind the gate until the batch is delivered.
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto& callback = events[i] ? sd.mount_callback : sd.unmount_callback;
+        if (callback)
+        {
+            callback();
+        }
+    }
+    xSemaphoreGive(sd.lifecycle_mutex);
 }
 
 SDCard::Operation SDCard::acquire_operation(TickType_t timeout, bool require_mounted, bool allow_unavailable)
@@ -256,18 +312,14 @@ bool SDCard::take_state_change(sd_health::State& out)
 
 esp_err_t SDCard::init(const SDCard::Config& config)
 {
-    if (!ensure_operation_mutex())
+    Lifecycle lifecycle(*this, portMAX_DELAY);
+    if (lifecycle.status() != ESP_OK)
     {
-        return ESP_ERR_NO_MEM;
-    }
-
-    Operation operation = acquire_operation(portMAX_DELAY, false, true);
-    if (!operation)
-    {
-        return operation.status();
+        return lifecycle.status();
     }
 
     mount_path = config.base_path;
+    mount_directories = config.mount_directories;
 
     // Mount Settings
     mount_config.format_if_mount_failed   = config.format_if_mount_failed;
@@ -302,7 +354,7 @@ esp_err_t SDCard::init(const SDCard::Config& config)
 
     last_stable_state = !card_present();
 
-    update_card_status();
+    update_status_locked(lifecycle);
 
     if (is_mounted())
     {
@@ -315,15 +367,10 @@ esp_err_t SDCard::init(const SDCard::Config& config)
 
 esp_err_t SDCard::deinit()
 {
-    if (!ensure_operation_mutex())
+    Lifecycle lifecycle(*this, DEINIT_LEASE_TIMEOUT);
+    if (lifecycle.status() != ESP_OK)
     {
-        return ESP_ERR_NO_MEM;
-    }
-
-    Operation operation = acquire_operation(DEINIT_LEASE_TIMEOUT, false, true);
-    if (!operation)
-    {
-        return operation.status();
+        return lifecycle.status();
     }
 
     if (cd_pin == GPIO_NUM_NC && card == nullptr)
@@ -331,7 +378,7 @@ esp_err_t SDCard::deinit()
         return ESP_OK;
     }
 
-    esp_err_t ret = unmount_sdcard();
+    esp_err_t ret = unmount_locked(lifecycle);
     if (ret != ESP_OK)
     {
         ESP_LOGE(TAG, "SD deinit: unmount failed: %s", esp_err_to_name(ret));
@@ -357,15 +404,23 @@ bool SDCard::card_present()
 void SDCard::update_card_status()
 {
     // Bounded: while a download, upload or delete holds the lease a card is in use, so skip this round.
-    Operation operation = acquire_operation(STATUS_LEASE_TIMEOUT, false, true);
-    if (!operation || cd_pin == GPIO_NUM_NC)
+    Lifecycle lifecycle(*this, STATUS_LEASE_TIMEOUT);
+    if (lifecycle.status() == ESP_OK)
+    {
+        update_status_locked(lifecycle);
+    }
+}
+
+void SDCard::update_status_locked(Lifecycle& lifecycle)
+{
+    if (cd_pin == GPIO_NUM_NC)
     {
         return;
     }
 
     if (health.unavailable() && card != nullptr)
     {
-        const esp_err_t ret = unmount_sdcard();  // the lease is held here, so no transfer has a file open
+        const esp_err_t ret = unmount_locked(lifecycle);
         if (ret != ESP_OK)
         {
             ESP_LOGE(TAG, "Unmount of the unavailable card failed: %s (retrying)", esp_err_to_name(ret));
@@ -386,12 +441,12 @@ void SDCard::update_card_status()
             if (last_stable_state)
             {
                 ESP_LOGI(TAG, "SD Card detected, mounting...");
-                mount_sdcard();
+                mount_locked(lifecycle);
             }
             else
             {
                 ESP_LOGI(TAG, "SD Card removed, unmounting...");
-                unmount_sdcard();
+                unmount_locked(lifecycle);
                 health.noteRemoved();
             }
         }
@@ -399,23 +454,22 @@ void SDCard::update_card_status()
     else if (current_raw && health.unavailable() && health.retryDue(static_cast<uint32_t>(esp_timer_get_time() / 1000)))
     {
         // Still inserted but marked unavailable: try again on a long backoff (a reinsert or a format also clears it).
-        // The lease is already held, so the nested acquires return at once; only the driver's own command timeouts remain.
         ESP_LOGW(TAG, "SD card unavailable, trying to mount again");
-        if (unmount_sdcard() == ESP_OK)
+        if (unmount_locked(lifecycle) == ESP_OK)
         {
-            mount_sdcard();
+            mount_locked(lifecycle);
         }
     }
 }
 
 esp_err_t SDCard::mount_sdcard()
 {
-    Operation operation = acquire_operation(portMAX_DELAY, false, true);
-    if (!operation)
-    {
-        return operation.status();
-    }
+    Lifecycle lifecycle(*this, portMAX_DELAY);
+    return lifecycle.status() == ESP_OK ? mount_locked(lifecycle) : lifecycle.status();
+}
 
+esp_err_t SDCard::mount_locked(Lifecycle& lifecycle)
+{
     if (card != nullptr)
     {
         return ESP_OK;
@@ -428,24 +482,28 @@ esp_err_t SDCard::mount_sdcard()
         return ret;
     }
 
-    health.noteMounted();  // before the callback: it writes through the normal (unavailable-checked) file calls
+    health.noteMounted();  // clears unavailable so provisioning can use the normal directory operation
 
-    if (mount_callback)
+    for (const char* path : mount_directories)
     {
-        mount_callback();
+        if (create_directory(path) != ESP_OK)
+        {
+            ESP_LOGE(TAG, "Failed to provision mount directory %s", path);
+        }
     }
+    lifecycle.note_mount();
 
     return ret;
 }
 
 esp_err_t SDCard::unmount_sdcard()
 {
-    Operation operation = acquire_operation(portMAX_DELAY, false, true);
-    if (!operation)
-    {
-        return operation.status();
-    }
+    Lifecycle lifecycle(*this, portMAX_DELAY);
+    return lifecycle.status() == ESP_OK ? unmount_locked(lifecycle) : lifecycle.status();
+}
 
+esp_err_t SDCard::unmount_locked(Lifecycle& lifecycle)
+{
     if (card == nullptr)
     {
         return ESP_OK;
@@ -461,24 +519,26 @@ esp_err_t SDCard::unmount_sdcard()
     card = nullptr;
     health.noteUnmounted(sd_health::Reason::Unmounted);
 
-    if (unmount_callback)
-    {
-        unmount_callback();
-    }
+    lifecycle.note_unmount();
 
     return ESP_OK;
 }
 
-esp_err_t SDCard::format_sdcard()
+esp_err_t SDCard::format_sdcard(TickType_t timeout, bool* admitted)
 {
-    Operation operation = acquire_operation(portMAX_DELAY, false, true);
-    if (!operation)
+    Lifecycle lifecycle(*this, timeout);
+    const esp_err_t admission = lifecycle.status();
+    if (admitted != nullptr)
     {
-        return operation.status();
+        *admitted = admission == ESP_OK;
+    }
+    if (admission != ESP_OK)
+    {
+        return admission;
     }
 
     esp_err_t ret = sd_format::mountForFormat(
-        cd_pin != GPIO_NUM_NC, [this] { return card_present(); }, [this] { return mount_sdcard(); });
+        cd_pin != GPIO_NUM_NC, [this] { return card_present(); }, [this, &lifecycle] { return mount_locked(lifecycle); });
     if (ret != ESP_OK)
     {
         ESP_LOGE(TAG, "Cannot format: Mount failed (%s)", esp_err_to_name(ret));
@@ -490,8 +550,8 @@ esp_err_t SDCard::format_sdcard()
 
     if (ret == ESP_OK)
     {
-        unmount_sdcard();
-        ret = mount_sdcard();
+        unmount_locked(lifecycle);
+        ret = mount_locked(lifecycle);
     }
 
     return ret;
@@ -577,8 +637,12 @@ void SDCard::print_card_status()
 
 void SDCard::on_mount(Callback cb)
 {
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
+    if (health.unavailable())
+    {
+        return;
+    }
+    Lifecycle lifecycle(*this, portMAX_DELAY);
+    if (lifecycle.status() != ESP_OK || health.unavailable())
     {
         return;
     }
@@ -588,8 +652,12 @@ void SDCard::on_mount(Callback cb)
 
 void SDCard::on_unmount(Callback cb)
 {
-    Operation operation = acquire_operation(portMAX_DELAY);
-    if (!operation)
+    if (health.unavailable())
+    {
+        return;
+    }
+    Lifecycle lifecycle(*this, portMAX_DELAY);
+    if (lifecycle.status() != ESP_OK || health.unavailable())
     {
         return;
     }

@@ -27,6 +27,9 @@ target_sources(${COMPONENT_LIB} PRIVATE "test_can_raw.cpp" "test_can_capture.cpp
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../components/can_raw/include")
 target_sources(${COMPONENT_LIB} PRIVATE "test_can_mode.cpp" "test_raw_tx_policy.cpp" "test_raw_flow_control.cpp" "test_keep_awake_http.cpp")
 target_sources(${COMPONENT_LIB} PRIVATE "test_sd_health.cpp" "test_sd_file.cpp" "test_sd_format.cpp")
+target_sources(${COMPONENT_LIB} PRIVATE "test_sd_lifecycle.cpp")
+set_source_files_properties(test_sd_lifecycle.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../sd_lifecycle_fakes")
 target_sources(${COMPONENT_LIB} PRIVATE "test_heap_admission.cpp" "test_socket_reclaim.cpp" "test_header_deadline.cpp")
 target_sources(${COMPONENT_LIB} PRIVATE "test_storage_paths.cpp" "test_pid_file_store.cpp" "test_dtc_db.cpp" "test_dashboards_store.cpp")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE DEFAULT_STORAGE_DIR="${CMAKE_CURRENT_LIST_DIR}/../../../default_storage")
