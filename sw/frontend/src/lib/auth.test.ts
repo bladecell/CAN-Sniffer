@@ -721,6 +721,16 @@ describe("remembered PIN (opt-in, localStorage)", () => {
     expect(loginCount).toBe(2);
   });
 
+  test("a second gated call does not reset or take over the first call's silent login failure", async () => {
+    const h = harness(loginRoute(401, { code: "BAD_PIN" }), PIN);
+    const first = h.auth.gatedFetch("/api/v1/settings");
+    await until(() => h.auth.view.dialog === "login" && h.auth.view.error === "BAD_PIN");
+    const second = h.auth.gatedFetch("/api/v1/settings");
+    h.auth.closeDialog();
+    expect(await (await first).json()).toMatchObject({ code: "BAD_PIN" });
+    expect(await (await second).json()).toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   test("NOT_CLAIMED from the silent login opens the claim dialog for the waiting call", async () => {
     const h = harness(loginRoute(403, { code: "NOT_CLAIMED" }), PIN);
     const pending = h.auth.gatedFetch("/api/v1/settings");

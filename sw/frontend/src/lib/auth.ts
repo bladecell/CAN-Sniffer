@@ -157,10 +157,18 @@ function refusedResponse(error: AuthError = "UNAUTHORIZED"): Response {
   });
 }
 
+interface Waiter {
+  resolve(result: LoginResult): void;
+  failure: AuthError | null;
+}
+type LoginResult = { ok: true } | { ok: false; failure: AuthError | null };
+const LOGGED_IN: LoginResult = { ok: true };
+
 export function createAuth(deps: AuthDeps) {
   let view = initialAuthView(deps.savedPin.load() !== null);
   let session: { token: string; loginAt: number; lastActivity: number; idleMs: number; maxMs: number } | null = null;
-  let waiters: Array<(ok: boolean) => void> = [];
+  // Each queued gated call owns its waiter, so a silent-login failure is recorded on the calls it refused and no other.
+  let waiters: Waiter[] = [];
   // The saved PIN is tried by itself at most once, until a login succeeds: a rejected or rate-limited PIN is never retried.
   let silentTried = false;
   let silentBusy = false;
@@ -171,7 +179,6 @@ export function createAuth(deps: AuthDeps) {
   // Ignore out-of-order responses without making an in-flight later request block this one.
   let refreshGeneration = 0;
   let appliedRefreshGeneration = 0;
-  let loginFailure: AuthError | null = null;
 
   function set(patch: Partial<AuthView>) {
     view = { ...view, ...patch };
@@ -222,7 +229,7 @@ export function createAuth(deps: AuthDeps) {
   function settleWaiters(ok: boolean) {
     const pending = waiters;
     waiters = [];
-    for (const resolve of pending) resolve(ok);
+    for (const w of pending) w.resolve(ok ? LOGGED_IN : { ok: false, failure: w.failure });
   }
 
   function reconcileLoginWaiters() {
@@ -240,11 +247,15 @@ export function createAuth(deps: AuthDeps) {
   }
 
   /** Resolves true once logged in (also at once if already logged in), false when the dialog is closed. */
-  function ensureLogin(): Promise<boolean> {
-    loginFailure = null;
-    if (view.devBypass || liveToken()) return Promise.resolve(true);
+  async function ensureLogin(): Promise<boolean> {
+    return (await requestLogin()).ok;
+  }
+
+  /** Like ensureLogin, with the silent-login failure that refused this call, if any. */
+  function requestLogin(): Promise<LoginResult> {
+    if (view.devBypass || liveToken()) return Promise.resolve(LOGGED_IN);
     return new Promise((resolve) => {
-      waiters.push(resolve);
+      waiters.push({ resolve, failure: null });
       if (view.dialog !== "none" || silentBusy) return;
       const saved = silentPin();
       if (saved !== null) {
@@ -477,7 +488,7 @@ export function createAuth(deps: AuthDeps) {
     if (error === null) return;
     if (error === "BAD_PIN") set({ notice: "saved_pin_removed" });
     const transient = error === "NETWORK" || error === "UNKNOWN";
-    loginFailure = error;
+    for (const w of waiters) w.failure = error;
     if (transient) silentTried = false;
     if (waiters.length === 0) return;
     if (transient) settleWaiters(false);
@@ -506,7 +517,8 @@ export function createAuth(deps: AuthDeps) {
    * A 401 BAD_PIN is an answer to the request (wrong old PIN), not a session end, and is returned as is.
    */
   async function gatedFetch(url: string, init?: RequestInit): Promise<Response> {
-    if (!(await ensureLogin())) return refusedResponse(loginFailure ?? "UNAUTHORIZED");
+    const first = await requestLogin();
+    if (!first.ok) return refusedResponse(first.failure ?? "UNAUTHORIZED");
     const sentToken = liveToken();
     let res = await send(url, init, sentToken);
     if (view.devBypass) return res;
@@ -519,7 +531,8 @@ export function createAuth(deps: AuthDeps) {
     failure(res, code);
     // A late 401 for a token that has since been replaced must not end the newer session.
     if (session?.token === sentToken) dropSession("session_ended");
-    if (!(await ensureLogin())) return loginFailure === "NETWORK" ? refusedResponse("NETWORK") : res;
+    const second = await requestLogin();
+    if (!second.ok) return second.failure === "NETWORK" ? refusedResponse("NETWORK") : res;
     res = await send(url, init, liveToken());
     if (res.status !== 401 && res.status !== 403) touch();
     return res;
