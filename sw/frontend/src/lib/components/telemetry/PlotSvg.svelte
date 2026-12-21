@@ -135,6 +135,9 @@
   const showTip = $derived(view.hoverKey === key && model.cursor !== null && model.hasData);
   const labelX = (x: number) => Math.min(Math.max(x, model.L + 40), model.W - model.R - 40);
   const flip = $derived(!!hover && hover.x > model.W * 0.55);
+  let tipW = $state(0);
+  /** Beside the cursor, on the left past the middle, and never outside the plot. */
+  const tipLeft = $derived(hover ? clamp(flip ? hover.x - 14 - tipW : hover.x + 14, 0, Math.max(0, model.W - tipW)) : 0);
 </script>
 
 <div class="ch" bind:clientWidth={width}>
@@ -218,11 +221,11 @@
     <p class="sr" aria-live="polite">{announced}</p>
 
     {#if showTip && hover}
-      <div class="tip popup" style:left="{flip ? hover.x - 174 : hover.x + 14}px" style:top="{model.T + 8}px">
+      <div class="tip popup" bind:offsetWidth={tipW} style:left="{tipLeft}px" style:top="{model.T + 8}px">
         <div class="t">{hover.label}</div>
         {#each hover.rows as r (r.id)}
           <div class="r">
-            <i style:--sw={r.color}></i>{r.name}<b>{r.text}{r.unit ? ` ${r.unit}` : ""}</b>
+            <i style:--sw={r.color}></i>{r.name}<b><span class="v">{r.text}</span>{r.unit ? ` ${r.unit}` : ""}</b>
           </div>
         {/each}
       </div>
@@ -328,6 +331,8 @@
     position: absolute;
     z-index: 5;
     pointer-events: none;
+    width: max-content;
+    max-width: 100%;
     min-width: 150px;
     padding: 10px 12px;
     font-size: 0.9rem;
@@ -355,5 +360,12 @@
     margin-left: auto;
     padding-left: 14px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* Room for six figures, so the box keeps its width while the value changes. */
+  .tip .r .v {
+    display: inline-block;
+    min-width: 6ch;
+    text-align: right;
   }
 </style>
