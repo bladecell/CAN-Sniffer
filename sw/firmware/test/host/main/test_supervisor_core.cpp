@@ -714,6 +714,26 @@ void test_invalid_descriptor_fields_and_legacy_role_overrides_are_rejected()
   auto settings = f.descriptors[0];
   settings.critical = false;
   TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, f.core.registerComponent(settings));
+  TEST_ASSERT_EQUAL_STRING("UNKNOWN", Registry::legacyName(9));
+  for (size_t i = 1; i < f.descriptors.size(); ++i)
+  {
+    auto d = f.descriptors[i];
+    d.id = static_cast<Id>(9);
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, f.core.registerComponent(d));
+    d = f.descriptors[i];
+    d.name = "OTHER";
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, f.core.registerComponent(d));
+    d = f.descriptors[i];
+    d.critical = !d.critical;
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, f.core.registerComponent(d));
+    d = f.descriptors[i];
+    d.wakeCritical = !d.wakeCritical;
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, f.core.registerComponent(d));
+    d = f.descriptors[i];
+    d.participation = d.participation == Participation::PROBE ? Participation::BATTERY : Participation::PROBE;
+    d.deinit = f.descriptors[5].deinit;
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, f.core.registerComponent(d));
+  }
   TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_STATE, f.start());
   TEST_ASSERT_EQUAL_INT(0, f.taskCalls);
   TEST_ASSERT_EQUAL_UINT32(0, f.count);
@@ -2170,6 +2190,21 @@ void test_an_expired_hold_stays_expired_when_the_clock_wraps_around()
   f.idle(60);
   f.core.step();
   TEST_ASSERT_EQUAL_INT(static_cast<int>(State::SLEEPING), static_cast<int>(f.core.state()));
+
+  Fake pending;
+  pending.boot();
+  pending.clockMs = 100;
+  pending.core.setHold(kHoldWs, true);
+  pending.clockMs += kHoldTimeoutMs - 1;
+  pending.core.setHold(kHoldUser, true);
+  ++pending.clockMs;
+  pending.core.step();  // The earlier user hold short-circuits the WebSocket expiry check.
+  pending.clockMs = 100;
+  TEST_ASSERT_TRUE(pending.core.holdActive(kHoldWs));
+  pending.clockMs += kHoldTimeoutMs;
+  TEST_ASSERT_FALSE(pending.core.holdActive(kHoldWs));
+  pending.clockMs = 100;
+  TEST_ASSERT_FALSE(pending.core.holdActive(kHoldWs));
 }
 
 void test_hostile_hold_bits_are_ignored()

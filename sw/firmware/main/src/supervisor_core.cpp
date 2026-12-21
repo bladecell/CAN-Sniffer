@@ -144,47 +144,56 @@ esp_err_t Core::setPolicy(const power_settings::Config& policy)
     return ESP_OK;
 }
 
-bool Core::holdActiveLocked(int index, uint32_t now) const
+void Core::Hold::set(bool on, uint32_t now)
 {
-    if (index < 0 || (holdMask_ & (1u << index)) == 0)
+    if (!on)
     {
-        return false;
+        active = false;
+        return;
     }
-    if (index == 2 || static_cast<uint32_t>(now - holdSinceMs_[index]) < kHoldTimeoutMs)  // index 2 is kHoldOta: no expiry
+    if (policy == Policy::ONCE_PER_WAKE)
     {
-        return true;
+        if (armedThisWake)
+        {
+            return;
+        }
+        armedThisWake = true;
     }
-    holdMask_ = static_cast<uint8_t>(holdMask_ & ~(1u << index));  // expired for good: it must not come back when the 32-bit clock wraps
-    return false;
+    active = true;
+    sinceMs = now;
+}
+
+bool Core::Hold::activeAt(uint32_t now)
+{
+    if (active && policy != Policy::UPDATE && static_cast<uint32_t>(now - sinceMs) >= kHoldTimeoutMs)
+    {
+        active = false;  // Observed expiry is permanent, even after the clock wraps again.
+    }
+    return active;
+}
+
+Core::Hold* Core::findHold(uint8_t bit) const
+{
+    for (auto& hold : holds_)
+    {
+        if (hold.bit == bit)
+        {
+            return &hold;
+        }
+    }
+    return nullptr;
 }
 
 void Core::setHold(uint8_t bit, bool on)
 {
-    const int index = holdIndex(bit);
-    if (index < 0)
+    auto* hold = findHold(bit);
+    if (hold == nullptr)
     {
         return;
     }
     const uint32_t now = holdNowMs();
     ops_.lock(ops_.context);
-    if (on)
-    {
-        if (bit == kHoldWs)
-        {
-            if (wsHoldArmedThisWake_)
-            {
-                ops_.unlock(ops_.context);
-                return;
-            }
-            wsHoldArmedThisWake_ = true;
-        }
-        holdMask_ = static_cast<uint8_t>(holdMask_ | bit);
-        holdSinceMs_[index] = now;
-    }
-    else
-    {
-        holdMask_ = static_cast<uint8_t>(holdMask_ & ~bit);
-    }
+    hold->set(on, now);
     ops_.unlock(ops_.context);
 }
 
@@ -192,7 +201,8 @@ bool Core::holdActive(uint8_t bit) const
 {
     const uint32_t now = holdNowMs();
     ops_.lock(ops_.context);
-    const bool active = holdActiveLocked(holdIndex(bit), now);
+    auto* hold = findHold(bit);
+    const bool active = hold != nullptr && hold->activeAt(now);
     ops_.unlock(ops_.context);
     return active;
 }
@@ -201,16 +211,38 @@ bool Core::anyHold() const
 {
     const uint32_t now = holdNowMs();
     ops_.lock(ops_.context);
-    const bool active = holdActiveLocked(0, now) || holdActiveLocked(1, now) || holdActiveLocked(2, now);
+    bool active = false;
+    for (auto& hold : holds_)
+    {
+        if (hold.activeAt(now))
+        {
+            active = true;
+            break;
+        }
+    }
     ops_.unlock(ops_.context);
     return active;
+}
+
+bool Core::holdBlocksExplicitSleepLocked() const
+{
+    for (const auto& hold : holds_)
+    {
+        if (hold.blocksExplicitSleep())
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Core::clearHolds()
 {
     ops_.lock(ops_.context);
-    holdMask_            = 0;
-    wsHoldArmedThisWake_ = false;
+    for (auto& hold : holds_)
+    {
+        hold.reset();
+    }
     ops_.unlock(ops_.context);
 }
 
@@ -220,7 +252,7 @@ uint32_t Core::reserveSleepRequest()
     const State s     = state();
     uint32_t    token = 0;
     if ((s == State::RUNNING || s == State::NOT_CONNECTED) && stopAck_.load() != StopAck::PENDING &&
-        (holdMask_ & kHoldOta) == 0 &&
+        !holdBlocksExplicitSleepLocked() &&
         sleepReservation_ == 0 && nextSleepReservation_ < UINT32_MAX)
     {
         // Do not wrap/reuse a token in this boot: late completions must never alias a new request.
@@ -385,9 +417,9 @@ bool Core::requestStop()
         return false;
     }
     ops_.lock(ops_.context);
-    const bool updating = (holdMask_ & kHoldOta) != 0;
+    const bool held = holdBlocksExplicitSleepLocked();
     ops_.unlock(ops_.context);
-    if (updating)
+    if (held)
     {
         return false;  // a firmware update is writing flash: the button must not cut it off
     }

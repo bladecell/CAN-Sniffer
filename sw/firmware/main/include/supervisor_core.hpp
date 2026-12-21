@@ -137,9 +137,25 @@ private:
   void watchdog(bool want);
   void feed();
   void invalidateSleepReservation();
-  static int holdIndex(uint8_t bit) { return bit == kHoldUser ? 0 : (bit == kHoldWs ? 1 : (bit == kHoldOta ? 2 : -1)); }
+
+  struct Hold
+  {
+    enum class Policy : uint8_t { RENEWABLE, ONCE_PER_WAKE, UPDATE };
+
+    void set(bool on, uint32_t now);
+    bool activeAt(uint32_t now);
+    bool blocksExplicitSleep() const { return policy == Policy::UPDATE && active; }
+    void reset() { active = armedThisWake = false; }
+
+    const uint8_t bit;
+    const Policy policy;
+    bool active = false;
+    bool armedThisWake = false;
+    uint32_t sinceMs = 0;
+  };
+  Hold* findHold(uint8_t bit) const;
   uint32_t holdNowMs() const { return ops_.nowMs != nullptr ? ops_.nowMs(ops_.context) : 0; }
-  bool holdActiveLocked(int index, uint32_t now) const;
+  bool holdBlocksExplicitSleepLocked() const;
   bool anyHold() const;
   void clearHolds();
 
@@ -151,9 +167,12 @@ private:
   std::atomic<State> state_{State::UNINITIALIZED};
   std::atomic<StopAck> stopAck_{StopAck::NONE};
   uint32_t inactiveTicks_ = 0;
-  mutable uint8_t holdMask_ = 0;  // under ops_.lock; an expired bit is cleared when expiry is first seen
-  bool wsHoldArmedThisWake_ = false;  // under ops_.lock; the WebSocket hold arms once per wake period
-  uint32_t holdSinceMs_[3] = {};  // under ops_.lock
+  // State is under ops_.lock. Scan order preserves short-circuit expiry on inactivity checks.
+  mutable std::array<Hold, 3> holds_{{
+    {kHoldUser, Hold::Policy::RENEWABLE},
+    {kHoldWs, Hold::Policy::ONCE_PER_WAKE},
+    {kHoldOta, Hold::Policy::UPDATE},
+  }};
   uint32_t errorTicks_ = 0;
   uint32_t stableTicks_ = 0;  // consecutive steps in NOT_CONNECTED/RUNNING; the counter clears once at kStableTicks
   uint8_t stopAttempts_ = 0;

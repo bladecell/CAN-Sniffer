@@ -4,11 +4,46 @@
 
 namespace supervisor
 {
+namespace
+{
+struct LegacyRole
+{
+  Role role;
+  Id id;
+  const char* name;
+  Participation participation;
+  bool critical;
+  bool wakeCritical;
+};
+
+constexpr LegacyRole kLegacyRoles[] = {
+  {Role::SETTINGS,         Id::SETTINGS,         "SETTINGS",         Participation::RETAINED, true,  false},
+  {Role::POWER_MANAGEMENT, Id::POWER_MANAGEMENT, "POWER_MANAGEMENT", Participation::RETAINED, true,  false},
+  {Role::FLASH_FILESYSTEM, Id::FLASH_FILESYSTEM, "FLASH_FILESYSTEM", Participation::RETAINED, true,  false},
+  {Role::SD_CARD,          Id::SD_CARD,          "SD_CARD",          Participation::NORMAL,   false, false},
+  {Role::BATTERY,          Id::BATTERY,          "BATTERY",          Participation::BATTERY,  false, false},
+  {Role::CAN,              Id::CAN,              "CAN",              Participation::PROBE,    false, false},
+  {Role::OBD,              Id::OBD,              "OBD",              Participation::NORMAL,   false, true},
+  {Role::WIFI,             Id::WIFI,             "WIFI",             Participation::NORMAL,   false, false},
+  {Role::WEBSERVER,        Id::WEBSERVER,        "WEBSERVER",        Participation::NORMAL,   false, false},
+};
+
+static_assert(sizeof(kLegacyRoles) / sizeof(kLegacyRoles[0]) == kLegacyCount);
+static_assert([] {
+  for (size_t i = 0; i < kLegacyCount; ++i)
+  {
+    if (static_cast<size_t>(kLegacyRoles[i].role) != i || static_cast<size_t>(kLegacyRoles[i].id) != i)
+    {
+      return false;
+    }
+  }
+  return true;
+}(), "Legacy roles and IDs must match their status slots");
+}
+
 const char* Registry::legacyName(size_t role)
 {
-  static constexpr const char* names[] = {"SETTINGS", "POWER_MANAGEMENT", "FLASH_FILESYSTEM", "SD_CARD", "BATTERY",
-                                         "CAN", "OBD", "WIFI", "WEBSERVER"};
-  return role < kLegacyCount ? names[role] : "UNKNOWN";
+  return role < kLegacyCount ? kLegacyRoles[role].name : "UNKNOWN";
 }
 
 Component* Registry::find(Id id)
@@ -73,10 +108,10 @@ esp_err_t Registry::add(const Descriptor& d)
   const size_t r = static_cast<size_t>(d.role);
   if (r < kLegacyCount)
   {
-    const Participation expected = r < 3 ? Participation::RETAINED :
-      d.role == Role::BATTERY ? Participation::BATTERY : d.role == Role::CAN ? Participation::PROBE : Participation::NORMAL;
-    if (static_cast<size_t>(d.id) != r || std::strcmp(d.name, legacyName(r)) != 0 ||
-        d.critical != (r < 3) || d.participation != expected || d.wakeCritical != (r == 6))
+    const auto& expected = kLegacyRoles[r];
+    if (d.id != expected.id || std::strcmp(d.name, expected.name) != 0 ||
+        d.critical != expected.critical || d.participation != expected.participation ||
+        d.wakeCritical != expected.wakeCritical)
     {
       return ESP_ERR_INVALID_ARG;
     }
@@ -200,9 +235,9 @@ esp_err_t Registry::freeze()
   {
     return ESP_ERR_INVALID_STATE;
   }
-  for (size_t i = 1; i < kLegacyCount; ++i)
+  for (const auto& expected : kLegacyRoles)
   {
-    if (role(static_cast<Role>(i)) == Id::INVALID)
+    if (expected.role != Role::SETTINGS && role(expected.role) == Id::INVALID)
     {
       return ESP_ERR_INVALID_STATE;
     }
