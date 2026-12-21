@@ -53,7 +53,14 @@ def encoded_file_route(path):
     return f"/api/v1/sd_card/file{quote(path, safe='/')}"
 
 
-def test_unique_sd_directory_file_roundtrip(api, mounted_sd, sd_write_enabled):
+def authenticated_raw_headers(raw_http_headers, auth_api):
+    authorization = f"Authorization: Bearer {auth_api.token}"
+    return lambda method, target, headers, body=b"": raw_http_headers(
+        method, target, (*headers, authorization), body
+    )
+
+
+def test_unique_sd_directory_file_roundtrip(auth_api, mounted_sd, sd_write_enabled):
     dirname = f"pytest-{uuid.uuid4().hex}"
     directory_path = f"/{dirname}/"
     file_path = f"/{dirname}/roundtrip.txt"
@@ -62,36 +69,36 @@ def test_unique_sd_directory_file_roundtrip(api, mounted_sd, sd_write_enabled):
     payload = b"CAN Sniffer pytest SD roundtrip\n"
 
     try:
-        response = api.request("PUT", f"/api/v1/sd_card/file{directory_path}", data=b"")
+        response = auth_api.request("PUT", f"/api/v1/sd_card/file{directory_path}", data=b"")
         assert_success(response)
         directory_created = True
 
-        response = api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=payload)
+        response = auth_api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=payload)
         assert_success(response)
         file_created = True
 
-        response = api.request("GET", f"/api/v1/sd_card/file{file_path}")
+        response = auth_api.request("GET", f"/api/v1/sd_card/file{file_path}")
         assert response.status_code == 200
         assert response.content == payload
 
-        response = api.request("GET", f"/api/v1/sd_card/tree{directory_path}")
+        response = auth_api.request("GET", f"/api/v1/sd_card/tree{directory_path}")
         assert_success(response)
         assert response.json().get("path") == directory_path
 
-        response = api.request("DELETE", f"/api/v1/sd_card/file{file_path}")
+        response = auth_api.request("DELETE", f"/api/v1/sd_card/file{file_path}")
         assert_success(response)
         file_created = False
 
-        response = api.request("DELETE", f"/api/v1/sd_card/file{file_path}")
+        response = auth_api.request("DELETE", f"/api/v1/sd_card/file{file_path}")
         assert_json_error(response, 404)
     finally:
         if file_created:
-            assert_success(api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
+            assert_success(auth_api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
         if directory_created:
-            assert_success(api.request("DELETE", f"/api/v1/sd_card/file{directory_path}"))
+            assert_success(auth_api.request("DELETE", f"/api/v1/sd_card/file{directory_path}"))
 
 
-def test_encoded_filename_roundtrip_through_upload_tree_read_and_delete(api, mounted_sd, sd_write_enabled):
+def test_encoded_filename_roundtrip_through_upload_tree_read_and_delete(auth_api, mounted_sd, sd_write_enabled):
     dirname = f"pytest-encoded-{uuid.uuid4().hex}"
     directory_path = f"/{dirname}/"
     filename = "space -_.txt"
@@ -101,63 +108,64 @@ def test_encoded_filename_roundtrip_through_upload_tree_read_and_delete(api, mou
     file_created = False
 
     try:
-        assert_success(api.request("PUT", encoded_file_route(directory_path), data=b""))
+        assert_success(auth_api.request("PUT", encoded_file_route(directory_path), data=b""))
         directory_created = True
-        assert_success(api.request("PUT", encoded_file_route(file_path), data=payload))
+        assert_success(auth_api.request("PUT", encoded_file_route(file_path), data=payload))
         file_created = True
 
-        response = api.request("GET", f"/api/v1/sd_card/tree{quote(directory_path, safe='/')}")
+        response = auth_api.request("GET", f"/api/v1/sd_card/tree{quote(directory_path, safe='/')}")
         assert_success(response)
         tree = response.json()
         assert tree["path"] == directory_path
         assert any(child.get("name") == filename for child in tree["children"])
 
-        response = api.request("GET", encoded_file_route(file_path))
+        response = auth_api.request("GET", encoded_file_route(file_path))
         assert response.status_code == 200, response.text
         assert response.content == payload
 
-        assert_success(api.request("DELETE", encoded_file_route(file_path)))
+        assert_success(auth_api.request("DELETE", encoded_file_route(file_path)))
         file_created = False
-        response = api.request("GET", encoded_file_route(file_path))
+        response = auth_api.request("GET", encoded_file_route(file_path))
         assert response.status_code == 404, response.text
     finally:
         if file_created:
-            assert_success(api.request("DELETE", encoded_file_route(file_path)))
+            assert_success(auth_api.request("DELETE", encoded_file_route(file_path)))
         if directory_created:
-            assert_success(api.request("DELETE", encoded_file_route(directory_path)))
+            assert_success(auth_api.request("DELETE", encoded_file_route(directory_path)))
 
 
-def test_file_child_of_regular_file_is_not_found(api, mounted_sd, sd_write_enabled):
+def test_file_child_of_regular_file_is_not_found(auth_api, mounted_sd, sd_write_enabled):
     file_path = f"/pytest-regular-file-{uuid.uuid4().hex}.txt"
     file_created = False
 
     try:
-        assert_success(api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=b"not a directory"))
+        assert_success(auth_api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=b"not a directory"))
         file_created = True
 
-        response = api.request("GET", f"/api/v1/sd_card/file{file_path}/child.txt")
+        response = auth_api.request("GET", f"/api/v1/sd_card/file{file_path}/child.txt")
         assert response.status_code == 404, response.text
     finally:
         if file_created:
-            assert_success(api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
+            assert_success(auth_api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
 
 
-def test_upload_accepts_explicit_zero_content_length(api, mounted_sd, raw_http_headers, sd_write_enabled):
+def test_upload_accepts_explicit_zero_content_length(auth_api, mounted_sd, raw_http_headers, sd_write_enabled):
+    raw_headers = authenticated_raw_headers(raw_http_headers, auth_api)
     file_path = f"/pytest-content-length-zero-{uuid.uuid4().hex}.txt"
     file_created = False
 
     try:
         # Raw transport makes the explicit header distinct from an omitted one.
-        response = raw_http_headers("PUT", encoded_file_route(file_path), ("Content-Length: 0",))
+        response = raw_headers("PUT", encoded_file_route(file_path), ("Content-Length: 0",))
         assert_raw_success(response)
         file_created = True
 
-        response = api.request("GET", encoded_file_route(file_path))
+        response = auth_api.request("GET", encoded_file_route(file_path))
         assert response.status_code == 200, response.text
         assert response.content == b""
     finally:
         if file_created:
-            assert_success(api.request("DELETE", encoded_file_route(file_path)))
+            assert_success(auth_api.request("DELETE", encoded_file_route(file_path)))
 
 
 @pytest.mark.parametrize(
@@ -169,61 +177,63 @@ def test_upload_accepts_explicit_zero_content_length(api, mounted_sd, raw_http_h
     ],
 )
 def test_upload_requires_a_valid_content_length_before_truncating(
-    api, mounted_sd, raw_http_headers, sd_write_enabled, headers
+    auth_api, mounted_sd, raw_http_headers, sd_write_enabled, headers
 ):
+    raw_headers = authenticated_raw_headers(raw_http_headers, auth_api)
     file_path = f"/pytest-content-length-{uuid.uuid4().hex}.txt"
     absent_file_path = f"/pytest-content-length-absent-{uuid.uuid4().hex}.txt"
     original_payload = b"must survive an invalid upload header\n"
     file_created = False
 
     try:
-        assert_success(api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=original_payload))
+        assert_success(auth_api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=original_payload))
         file_created = True
 
-        response = raw_http_headers("PUT", f"/api/v1/sd_card/file{file_path}", headers)
+        response = raw_headers("PUT", f"/api/v1/sd_card/file{file_path}", headers)
         assert_raw_content_length_error(response)
 
-        response = api.request("GET", f"/api/v1/sd_card/file{file_path}")
+        response = auth_api.request("GET", f"/api/v1/sd_card/file{file_path}")
         assert response.status_code == 200, response.text
         assert response.content == original_payload
 
-        response = raw_http_headers("PUT", f"/api/v1/sd_card/file{absent_file_path}", headers)
+        response = raw_headers("PUT", f"/api/v1/sd_card/file{absent_file_path}", headers)
         assert_raw_content_length_error(response)
 
-        response = api.request("GET", f"/api/v1/sd_card/file{absent_file_path}")
+        response = auth_api.request("GET", f"/api/v1/sd_card/file{absent_file_path}")
         assert response.status_code == 404, response.text
     finally:
         if file_created:
-            assert_success(api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
+            assert_success(auth_api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
 
 
 def test_oversized_upload_is_rejected_before_a_body_or_target_mutation(
-    api, mounted_sd, raw_http_headers, sd_write_enabled
+    auth_api, mounted_sd, raw_http_headers, sd_write_enabled
 ):
+    raw_headers = authenticated_raw_headers(raw_http_headers, auth_api)
     file_path = f"/pytest-content-length-large-{uuid.uuid4().hex}.txt"
     original_payload = b"must survive an oversized upload declaration\n"
     file_created = False
 
     try:
-        assert_success(api.request("PUT", encoded_file_route(file_path), data=original_payload))
+        assert_success(auth_api.request("PUT", encoded_file_route(file_path), data=original_payload))
         file_created = True
 
         # Deliberately send only the request headers. A 16 MiB + 1 declaration
         # must be rejected before the handler waits for or writes any body bytes.
-        response = raw_http_headers(
+        response = raw_headers(
             "PUT", encoded_file_route(file_path), ("Content-Length: 16777217",)
         )
         assert_raw_json_error(response, 413)
 
-        response = api.request("GET", encoded_file_route(file_path))
+        response = auth_api.request("GET", encoded_file_route(file_path))
         assert response.status_code == 200, response.text
         assert response.content == original_payload
     finally:
         if file_created:
-            assert_success(api.request("DELETE", encoded_file_route(file_path)))
+            assert_success(auth_api.request("DELETE", encoded_file_route(file_path)))
 
 
-def test_file_serving_uses_safe_headers_mime_and_disposition(api, mounted_sd, sd_write_enabled):
+def test_file_serving_uses_safe_headers_mime_and_disposition(auth_api, mounted_sd, sd_write_enabled):
     dirname = f"pytest-serving-{uuid.uuid4().hex}"
     directory_path = f"/{dirname}/"
     text_name = "report.JSON.TXT"
@@ -240,14 +250,14 @@ def test_file_serving_uses_safe_headers_mime_and_disposition(api, mounted_sd, sd
         assert response.headers.get("Cache-Control") == "no-store"
 
     try:
-        assert_success(api.request("PUT", encoded_file_route(directory_path), data=b""))
+        assert_success(auth_api.request("PUT", encoded_file_route(directory_path), data=b""))
         directory_created = True
         for filename, payload in files.items():
             file_path = f"{directory_path}{filename}"
-            assert_success(api.request("PUT", encoded_file_route(file_path), data=payload))
+            assert_success(auth_api.request("PUT", encoded_file_route(file_path), data=payload))
             created_files.add(file_path)
 
-        response = api.request("GET", encoded_file_route(f"{directory_path}{text_name}"))
+        response = auth_api.request("GET", encoded_file_route(f"{directory_path}{text_name}"))
         assert response.status_code == 200, response.text
         assert response.content == files[text_name]
         assert_security_headers(response)
@@ -255,13 +265,13 @@ def test_file_serving_uses_safe_headers_mime_and_disposition(api, mounted_sd, sd
         assert response.headers.get("Content-Disposition") == "inline"
 
         text_route = encoded_file_route(f"{directory_path}{text_name}")
-        response = api.request("GET", f"{text_route}?download=true")
+        response = auth_api.request("GET", f"{text_route}?download=true")
         assert response.status_code == 200, response.text
         assert_security_headers(response)
         assert "text/plain" in response.headers.get("Content-Type", "")
         assert response.headers.get("Content-Disposition") == 'attachment; filename="report.JSON.TXT"'
 
-        response = api.request("GET", encoded_file_route(f"{directory_path}{fallback_name}"))
+        response = auth_api.request("GET", encoded_file_route(f"{directory_path}{fallback_name}"))
         assert response.status_code == 200, response.text
         assert response.content == files[fallback_name]
         assert_security_headers(response)
@@ -269,12 +279,12 @@ def test_file_serving_uses_safe_headers_mime_and_disposition(api, mounted_sd, sd
         assert response.headers.get("Content-Disposition") == 'attachment; filename="download_name_unsafe.bin"'
     finally:
         for file_path in created_files:
-            assert_success(api.request("DELETE", encoded_file_route(file_path)))
+            assert_success(auth_api.request("DELETE", encoded_file_route(file_path)))
         if directory_created:
-            assert_success(api.request("DELETE", encoded_file_route(directory_path)))
+            assert_success(auth_api.request("DELETE", encoded_file_route(directory_path)))
 
 
-def test_copy_file_rejects_self_copy_without_truncating_source(api, mounted_sd, sd_write_enabled):
+def test_copy_file_rejects_self_copy_without_truncating_source(auth_api, mounted_sd, sd_write_enabled):
     dirname = f"pytest-copy-self-{uuid.uuid4().hex}"
     directory_path = f"/{dirname}/"
     file_path = f"{directory_path}source.txt"
@@ -283,28 +293,28 @@ def test_copy_file_rejects_self_copy_without_truncating_source(api, mounted_sd, 
     file_created = False
 
     try:
-        assert_success(api.request("PUT", f"/api/v1/sd_card/file{directory_path}", data=b""))
+        assert_success(auth_api.request("PUT", f"/api/v1/sd_card/file{directory_path}", data=b""))
         directory_created = True
-        assert_success(api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=payload))
+        assert_success(auth_api.request("PUT", f"/api/v1/sd_card/file{file_path}", data=payload))
         file_created = True
 
         case_alias_path = file_path.upper()
         for destination_path in (file_path, f"{file_path}/", case_alias_path):
-            response = api.request(
+            response = auth_api.request(
                 "POST",
                 "/api/v1/sd_card/copy",
                 json={"source": file_path, "destination": destination_path},
             )
             assert_json_error(response, 400)
 
-        response = api.request("GET", f"/api/v1/sd_card/file{file_path}")
+        response = auth_api.request("GET", f"/api/v1/sd_card/file{file_path}")
         assert response.status_code == 200, response.text
         assert response.content == payload
     finally:
         if file_created:
-            assert_success(api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
+            assert_success(auth_api.request("DELETE", f"/api/v1/sd_card/file{file_path}"))
         if directory_created:
-            assert_success(api.request("DELETE", f"/api/v1/sd_card/file{directory_path}"))
+            assert_success(auth_api.request("DELETE", f"/api/v1/sd_card/file{directory_path}"))
 
 
 @pytest.mark.pid_def_write
