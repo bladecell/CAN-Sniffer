@@ -51,7 +51,7 @@
   const finalText: Record<ClaimOutcome, string> = {
     committed: "The PIN is set.",
     expired: "No BOOT press within 60 seconds, so no PIN was set.",
-    conflict: "Another PIN setup started, so both were cancelled.",
+    conflict: "Another PIN setup is still in progress.",
     failed: "The device could not store the PIN. Nothing changed.",
     unknown: "The device gave no answer. If the PIN was set, log in with it.",
   };

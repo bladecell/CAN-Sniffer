@@ -300,7 +300,7 @@ auth::Result claimPost(const char* pin, size_t len, char* idOut)
   }
   else if (r == auth::Result::ClaimConflict)
   {
-    ESP_LOGW(TAG, "two claims at once: both cancelled");
+    ESP_LOGW(TAG, "claim refused: another claim is pending");
   }
   return r;
 }

@@ -322,23 +322,40 @@ void test_window_is_60_seconds_from_the_post(void)
   TEST_ASSERT_FALSE(h.core.status(0, 162 * kSec).pending);
 }
 
-void test_second_post_cancels_both(void)
+void test_second_post_preserves_first_claim_until_physical_confirmation(void)
 {
   Fixture f;
-  f.post("123456", 10 * kSec);
+  TEST_ASSERT_EQUAL(Result::Ok, f.post("123456", 10 * kSec));
   char firstId[kClaimIdLen + 1];
   memcpy(firstId, f.id, sizeof(firstId));
   TEST_ASSERT_EQUAL(Result::ClaimConflict, f.post("654321", 20 * kSec));
-  TEST_ASSERT_EQUAL(1, kdfCalls);  // the conflict path derives nothing
-  TEST_ASSERT_EQUAL(ClaimStatus::Conflict, f.core.claimStatus(firstId, 0, 21 * kSec).status);
-  TEST_ASSERT_FALSE(f.core.status(0, 21 * kSec).pending);
-  // the press that follows has nothing to commit
-  TEST_ASSERT_EQUAL(ClaimStatus::Conflict, f.core.claimStatus(firstId, 22 * kSec, 23 * kSec).status);
-  TEST_ASSERT_EQUAL(State::Unclaimed, f.core.state());
+  const ClaimView pending = f.core.claimStatus(firstId, 0, 21 * kSec);
+  TEST_ASSERT_EQUAL(ClaimStatus::Pending, pending.status);
+  TEST_ASSERT_EQUAL_UINT32(49, pending.expiresInS);
+  TEST_ASSERT_FALSE(pending.hasToken);
+  TEST_ASSERT_EQUAL_STRING(firstId, f.id);
+  TEST_ASSERT_EQUAL(1, kdfCalls);
   TEST_ASSERT_EQUAL(0, saves);
-  // both can start over
-  TEST_ASSERT_EQUAL(Result::Ok, f.post("123456", 30 * kSec));
-  TEST_ASSERT_EQUAL(ClaimStatus::Committed, f.poll(40 * kSec, 35 * kSec).status);
+  const ClaimView committed = f.core.claimStatus(firstId, 22 * kSec, 23 * kSec);
+  TEST_ASSERT_EQUAL(ClaimStatus::Committed, committed.status);
+  TEST_ASSERT_TRUE(committed.hasToken);
+  TEST_ASSERT_FALSE(f.poll(24 * kSec, 22 * kSec).hasToken);
+  TEST_ASSERT_EQUAL(1, saves);
+}
+
+void test_competing_claim_does_not_extend_original_expiry(void)
+{
+  Fixture f;
+  TEST_ASSERT_EQUAL(Result::Ok, f.post("123456", 10 * kSec));
+  TEST_ASSERT_EQUAL(Result::ClaimConflict, f.post("654321", 69 * kSec));
+  TEST_ASSERT_EQUAL_UINT32(1, f.poll(69 * kSec).expiresInS);
+  TEST_ASSERT_EQUAL(ClaimStatus::Pending, f.poll(70 * kSec).status);
+  const ClaimView expired = f.poll(71 * kSec, 71 * kSec);
+  TEST_ASSERT_EQUAL(ClaimStatus::Expired, expired.status);
+  TEST_ASSERT_FALSE(expired.hasToken);
+  TEST_ASSERT_EQUAL(0, saves);
+  TEST_ASSERT_EQUAL(Result::Ok, f.post("654321", 72 * kSec, 71 * kSec));
+  TEST_ASSERT_EQUAL(ClaimStatus::Pending, f.poll(73 * kSec, 71 * kSec).status);
 }
 
 void test_bad_format_post_leaves_a_pending_claim_alone(void)
@@ -439,17 +456,20 @@ void test_claim_status_ids_are_not_guessable_handles(void)
 void test_outcomes_are_forgotten_after_five_minutes_and_the_table_is_bounded(void)
 {
   Fixture f;
-  f.post("123456", 10 * kSec);
-  f.post("654321", 11 * kSec);  // conflict: first id remembered
-  char firstId[kClaimIdLen + 1];
-  memcpy(firstId, f.id, sizeof(firstId));
-  TEST_ASSERT_EQUAL(ClaimStatus::Unknown, f.core.claimStatus(firstId, 0, 11 * kSec + 301 * kSec).status);
-  // 6 conflicts in a row never overflow the table
-  for (int i = 0; i < 6; i++)
+  TEST_ASSERT_EQUAL(Result::Ok, f.post("123456", 10 * kSec));
+  TEST_ASSERT_EQUAL(ClaimStatus::Expired, f.poll(71 * kSec).status);
+  TEST_ASSERT_EQUAL(ClaimStatus::Expired, f.poll(371 * kSec).status);
+  TEST_ASSERT_EQUAL(ClaimStatus::Unknown, f.poll(372 * kSec).status);
+
+  char oldestId[kClaimIdLen + 1] = {};
+  for (int i = 0; i < 5; i++)
   {
-    TEST_ASSERT_EQUAL(Result::Ok, f.post("123456", (400 + 10 * i) * kSec));
-    TEST_ASSERT_EQUAL(Result::ClaimConflict, f.post("123456", (405 + 10 * i) * kSec));
+    const int64_t posted = (400 + 61 * i) * kSec;
+    TEST_ASSERT_EQUAL(Result::Ok, f.post("123456", posted));
+    if (i == 0) memcpy(oldestId, f.id, sizeof(oldestId));
+    TEST_ASSERT_EQUAL(ClaimStatus::Expired, f.poll(posted + 61 * kSec).status);
   }
+  TEST_ASSERT_EQUAL(ClaimStatus::Unknown, f.core.claimStatus(oldestId, 0, 705 * kSec).status);
 }
 
 // ---- login, replay, expiry, session limit ----------------------------------------------------------------------
@@ -789,9 +809,9 @@ void test_default_build_has_no_dev_bypass(void)
 // ---- HTTP mapping and Authorization parsing -------------------------------------------------------------------
 void test_http_mapping_covers_every_result(void)
 {
-  const Result all[] = {Result::Ok,           Result::Unavailable, Result::NotClaimed, Result::AlreadyClaimed,
-                        Result::ButtonRequired, Result::BadFormat, Result::BadPin,     Result::Backoff,
-                        Result::Unauthorized, Result::Internal};
+  const Result all[] = {Result::Ok,          Result::Unavailable, Result::NotClaimed, Result::AlreadyClaimed,
+                        Result::ButtonRequired, Result::ClaimConflict, Result::BadFormat, Result::BadPin,
+                        Result::Backoff,     Result::Unauthorized, Result::Internal};
   for (Result r : all)
   {
     const Http h = httpFor(r);
@@ -807,6 +827,8 @@ void test_http_mapping_covers_every_result(void)
   TEST_ASSERT_EQUAL_INT(503, httpFor(Result::Unavailable).status);
   TEST_ASSERT_EQUAL_INT(403, httpFor(Result::ButtonRequired).status);
   TEST_ASSERT_EQUAL_INT(409, httpFor(Result::AlreadyClaimed).status);
+  TEST_ASSERT_EQUAL_INT(409, httpFor(Result::ClaimConflict).status);
+  TEST_ASSERT_EQUAL_STRING("CLAIM_CONFLICT", httpFor(Result::ClaimConflict).code);
   TEST_ASSERT_EQUAL_INT(422, httpFor(Result::BadFormat).status);
 }
 
@@ -845,7 +867,8 @@ extern "C" void run_auth_core_tests(void)
   RUN_TEST(test_press_after_the_post_commits_and_hands_over_the_token_once);
   RUN_TEST(test_a_press_before_the_post_does_not_count);
   RUN_TEST(test_window_is_60_seconds_from_the_post);
-  RUN_TEST(test_second_post_cancels_both);
+  RUN_TEST(test_second_post_preserves_first_claim_until_physical_confirmation);
+  RUN_TEST(test_competing_claim_does_not_extend_original_expiry);
   RUN_TEST(test_bad_format_post_leaves_a_pending_claim_alone);
   RUN_TEST(test_post_after_the_press_but_before_anyone_polled_loses_to_the_first);
   RUN_TEST(test_post_on_claimed_or_unavailable_device);

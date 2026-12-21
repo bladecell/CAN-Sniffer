@@ -14,7 +14,7 @@
 //   1. claimPost(pin) derives the PIN hash and parks it in the one pending slot, stamped with the time of the post.
 //   2. A BOOT press after that stamp and within 60 s of it commits the parked PIN (settle(), run by every call that
 //      looks at the claim). The poster learns the outcome with claimStatus(id) and gets the session token there.
-// A second claimPost while one is pending refuses both: the slot is cleared and the first id reports Conflict.
+// A second claimPost while one is pending is refused without changing the first claim or its deadline.
 
 #include <cstddef>
 #include <cstdint>
@@ -40,7 +40,7 @@ enum class Result : uint8_t
   NotClaimed,      // 403: nothing to log in to yet
   AlreadyClaimed,  // 409
   ButtonRequired,  // 403: the BOOT button driver is not running, so a claim could never be confirmed
-  ClaimConflict,   // 409: another claim was pending; both are cancelled
+  ClaimConflict,   // 409: another claim is still pending
   BadFormat,       // 422: PIN is not six digits
   BadPin,          // 401
   Backoff,         // 429
@@ -53,7 +53,7 @@ enum class ClaimStatus : uint8_t
   Pending,    // waiting for a BOOT press
   Committed,  // PIN set; the token is delivered once
   Expired,    // no press within 60 s of the post
-  Conflict,   // a second claim arrived; both cancelled
+  Conflict,   // legacy wire result; no longer generated
   Failed,     // the press came but the record could not be stored; nothing changed
   Unknown,    // no such id (never issued, malformed or forgotten)
 };
@@ -154,8 +154,6 @@ public:
     }
     if (st == State::Unclaimed && pending_.used)
     {
-      remember(pending_.id, ClaimStatus::Conflict, nowUs);
-      pending_.used = false;
       p_.unlock();
       return Result::ClaimConflict;
     }
